@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26112706   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
 
@@ -7,7 +7,16 @@
 // TOC Global Variables
 // TOC Begin
 // TOC Loop
+// TOC Individual Recieve messages
+// TOC Individual Transmit messages
+// TOC Link entry messages
+// TOC Link interrogation
+// TOC Link entry helpers
+// TOC Link dispatch
 // TOC Link operations
+// TOC    This Device attempting to link to another device
+// TOC    Another device is attempting to link to this (or another) device
+// TOC Hardware setup and check
 //
 // PER-OUTPUT LINK TABLE (Nov 27, 2026, Gary's design): this file was
 // reworked around gblLink.entries[] - see z_WHAT_FullLink.h for the
@@ -197,6 +206,7 @@ void Rx_CMD_PWM01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    #endif
 }
 
+// TOC Link entry messages
 // *****************
 // TOC Link entry messages (Nov 27, 2026): SET_LINK_ENTRY_03 writes ONE
 // entry of the receiving device's link table. Directed only - a
@@ -264,6 +274,7 @@ void Tx_SET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry, uint8_t _outpu
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
+// TOC Link interrogation
 // *****************
 // TOC Link interrogation (Nov 27, 2026, Gary's semantics): a GET
 // directed at a unit gets THAT unit's entries; a GET broadcast to
@@ -438,6 +449,7 @@ void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    #endif
 }
 
+// TOC Link entry helpers
 // *****************
 // TOC Link entry helpers (Nov 27, 2026). These replace isLinkAvailable()
 // and the links[] array: the pairing machine's questions are now "is
@@ -514,6 +526,7 @@ bool WHAT_LinkClearPeer(uint16_t _peer)
   return _changed;
 }
 
+// TOC Link dispatch
 // *****************
 // TOC Link dispatch (Nov 27, 2026): match a staged value packet against
 // the entry table. Gary's rule: an output is driven by whichever of its
@@ -922,6 +935,7 @@ void WHAT_LinkCheck(void)
   }
 }
 
+// TOC Hardware setup and check
 void  WHAT_HardwareSetup(void)
 {
   // FULL LINK IMPLEMENTATION (Nov 26, 2026): both loops ran one past the
