@@ -1,4 +1,4 @@
-#define WHAT_NETWORK_VERSION 26112705
+#define WHAT_NETWORK_VERSION 26112901
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -11,8 +11,14 @@
 // ***************************
 // TableOfContents:
 // TOC Globals and definitions
+// TOC WHAT_Mix32 and the random pool
+// TOC Payload pack and unpack helpers
+// TOC Source in a child subtree
+// TOC Indicated lost child
+// TOC Control the network light
 // TOC Initialize the MRF24J
-// TOC Restore PREEMIE state
+// TOC Manual Restore PREEMIE state
+// TOC Complete the PREEMIE reset
 // TOC EEPROM initialization
 // TOC PREEMIE EEPROM Values
 // TOC EEPROM Storage
@@ -20,33 +26,44 @@
 // TOC SETUP
 // TOC  Register WHAT messages for reception
 // TOC LOOP
-//TOC Evaluate WHAT network state
+// TOC Evaluate WHAT network state
 // TOC PREEMIE operations
 // TOC    Request Joining Network
 // TOC    Creating a new network
 // TOC    Avoiding network conflicts
 // TOC    Network identified, waiting to be allowed
+// TOC    Accepted to existing network
 // TOC Adult operations
 // TOC    Child requesting addition to network
 // TOC    New child allowed to be added to network
 // TOC    This Device attempting to link to another device
-// TOC    Another device is attempting to link to a device
+// TOC    Another device is attempting to link to this (or another) device
 // TOC    Normal Adult operations
+// TOC Join cooldown
 // TOC Recieve MRF24J buffer
 // TOC Recieve raw MRF24J messages
 // TOC Indicate the network is alive
+// TOC Per-child liveness (PROPOSED, Nov 25, 2026)
+// TOC Liveness heartbeat (STEP 1, Nov 24, 2026)
+// TOC Lost-child watch (PROPOSED, Nov 25, 2026)
 
 // TOC Individual Recieve messages
       //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
 // TOC Identify the message type and act accordingly
   // TOC Rx Beacon message
   // TOC Rx Data message
-         //TOC THIS is where the matched message activates the callback.
+         //TOC THIS is where the recieved message activates the callback function.
   // TOC Rx Acknowledge message
   // TOC Rx MAC message (network creation/modification)
 // TOC Handle the recieve payload
 
 // TOC Individual Transmit messages
+// TOC Trunk claim check
+// TOC Abandon this device's parent
+// TOC Abandon received from a child
+// TOC Join completion and commit-on-confirm
+// TOC Proof: parent challenges a returning child
+// TOC Proof: answer a challenge, self-resign on rejection
 // TOC Check if the network is alive and give its status to the network status and light.
 // TOC Handle Light color based on network status
 
@@ -226,6 +243,7 @@ WHAT_Scratch gblScratch;
 // every proof in the join / abandon / (later) return and re-key flows is
 // WHAT_Mix32(latchkey, context, context) - the latchkey itself is transmitted
 // exactly once, inside the button-gated join, and never again.
+// TOC WHAT_Mix32 and the random pool
 uint32_t WHAT_Mix32(uint32_t _key, uint32_t _a, uint32_t _b)
 {
   uint32_t _z = _a ^ _key;
@@ -257,6 +275,7 @@ uint32_t WHAT_Random32(void)
 // field's first byte. In transmit builds that is the running _index counter;
 // in receive callbacks (whose _index points at the MID-length byte) the first
 // data field of a message is at _index + 3.
+// TOC Payload pack and unpack helpers
 void WHAT_PayloadPut32(uint8_t *_payload, uint8_t _index, uint32_t _value)
 {
   _payload[_index]     = (uint8_t)((_value >> 24) & 0xFF);
@@ -278,6 +297,7 @@ uint32_t WHAT_PayloadGet32(uint8_t *_payload, uint8_t _index)
 // across a seam only credits the seam child itself, never the grandparent.
 // That is enough for liveness: every device heartbeats when quiet, so each
 // direct child's own transmissions keep its slot fresh on their own.
+// TOC Source in a child subtree
 bool WHAT_SourceInChildSubtree(uint16_t _source, uint16_t _child)
 {
   if (_source == _child) return true;
@@ -303,6 +323,7 @@ bool WHAT_SourceInChildSubtree(uint16_t _source, uint16_t _child)
 // The replacement offer acts on exactly this slot, and it is recomputed at
 // the moment of the offer, so a child heard again in the meantime is never
 // replaced by mistake.
+// TOC Indicated lost child
 uint8_t WHAT_IndicatedLostChild(void)
 {
   uint8_t _worst = 0xFF;
@@ -310,7 +331,8 @@ uint8_t WHAT_IndicatedLostChild(void)
   for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
   {
     if (gblNetwork.children[_i].ChildAddress == 0xFFFF) continue;
-    if ((uint32_t)(millis() - gblNetwork.childLastHeard[_i]) <= (uint32_t)WHAT_CHILD_LOST_MS) continue;  // Heard recently enough - not lost.
+    // RETURN PROOF (Nov 29, 2026): a returned-but-unproven child still counts as lost - freshness alone no longer clears it; only a verified REPLY_PROOF_03 does (see the challenge engine in WHATHouseKeeping).
+    if (!gblNetwork.childUnproven[_i] && (uint32_t)(millis() - gblNetwork.childLastHeard[_i]) <= (uint32_t)WHAT_CHILD_LOST_MS) continue;  // Heard recently enough - not lost.
     if ((gblNetwork.children[_i].ChildAddress & 0x0FFF) == 0) return _i;  // A lost trunk child outranks all fill children.
     if (gblNetwork.childLastHeard[_i] < _worstHeard)
     {
@@ -411,6 +433,9 @@ void WHAT_begin(void)
   RegisterWHATMessage (PROPOSE_CHILD_NUMBER_05, &Rx_PROPOSE_CHILD_NUMBER_05); // This is an entry that will not change.
   RegisterWHATMessage (ABANDON_CHILD_05, &Rx_ABANDON_CHILD_05); // This is an entry that will not change.
   RegisterWHATMessage (REPLY_ABANDON_CONFIRM_03, &Rx_REPLY_ABANDON_CONFIRM_03); // This is an entry that will not change. (PROPOSED, Nov 25, 2026)
+  RegisterWHATMessage (REQUEST_PROOF_03, &Rx_REQUEST_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
+  RegisterWHATMessage (REPLY_PROOF_03, &Rx_REPLY_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
+  RegisterWHATMessage (REJECT_PROOF_03, &Rx_REJECT_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
   RegisterWHATMessage (NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03); // This is an entry that will not change. (STEP 1, Nov 24, 2026)
  
    // Trying to make these as re-usable messages.
@@ -788,11 +813,13 @@ void  WHATHouseKeeping(void)
   // TOC Lost-child watch (PROPOSED, Nov 25, 2026)
   // Keep the mailbox's lost indication current: the indicated child (worst
   // first - see WHAT_IndicatedLostChild) and whether any child is lost at
-  // all. The WHAT_NET_ALIVE state blinks the light RED while a child is
-  // lost - indication only; no button act follows from it (Gary's ruling,
-  // Nov 25, 2026). A child heard again clears its own flag here - nothing
-  // was ever erased, so a power outage that comes back needs no ceremony
-  // at all.
+  // all. The WHAT_NET_ALIVE state blinks the light YELLOW while a child is
+  // lost - the Amber alert (Gary, Nov 28, 2026; RED before Nov 29, 2026) -
+  // indication only; no button act follows from it (Gary's ruling,
+  // Nov 25, 2026). A child heard again no longer clears its own flag here:
+  // since the return proof build (Nov 29, 2026) it must first prove it
+  // holds the slot's latchkey - the challenge engine runs just below. Its
+  // record was never erased either way.
      {
        static uint16_t _st_lastLostAddress = 0xFFFF;  // For a one-time serial note when the indicated child changes.
        uint8_t _lostSlot = WHAT_IndicatedLostChild();
@@ -809,6 +836,63 @@ void  WHATHouseKeeping(void)
          #endif
        }
      }
+
+  // TOC Proof: parent challenges a returning child
+  // RETURN PROOF (Nov 29, 2026): when a child that was lost is heard again,
+  // it is not simply back (the pre-proof behavior): the parent challenges it
+  // to prove it holds the slot's latchkey, and the child counts as lost
+  // (Amber) until the proof verifies. This is what stops a replaced original
+  // from silently resuming its old address - its latchkey no longer matches
+  // the slot, so its proofs fail, while the replacement's verify. Detection
+  // here is only the trigger; the proof is the verdict. The trigger is
+  // return-from-lost only (Gary's rule): a parent that rebooted has seen no
+  // loss - its restored children sit inside their boot grace, unchallenged.
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == 0xFFFF) continue;
+    bool _fresh = ((uint32_t)(millis() - gblNetwork.childLastHeard[_i]) <= (uint32_t)WHAT_CHILD_LOST_MS);
+    if (!_fresh)
+    {
+      gblNetwork.childWasLost[_i] = true;   // Observed lost: arm the return challenge.
+      continue;
+    }
+    if (gblNetwork.childWasLost[_i] && !gblNetwork.childUnproven[_i])
+    { // Heard again after a loss: challenge before counting it as back.
+      gblNetwork.childWasLost[_i] = false;
+      gblNetwork.childUnproven[_i] = true;
+      gblNetwork.childProofNonce[_i] = 0;   // Force a fresh challenge below.
+      gblNetwork.childProofSentAt[_i] = 0;
+    }
+    if (gblNetwork.childUnproven[_i] && (gblNetwork.childProofNonce[_i] == 0 || (uint32_t)(millis() - gblNetwork.childProofSentAt[_i]) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    { // No challenge outstanding, or the last one went unanswered: (re-)challenge with a fresh nonce.
+      gblNetwork.childProofNonce[_i] = WHAT_Random32();
+      if (gblNetwork.childProofNonce[_i] == 0) gblNetwork.childProofNonce[_i] = 1;  // 0 means "none outstanding".
+      gblNetwork.childProofSentAt[_i] = millis();
+      WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+      _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
+      _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
+      _WHAT_Tx_Packet.destination = gblNetwork.children[_i].ChildAddress;   // Directed to the returning child.
+      _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+      uint8_t _pIndex = 0;
+      _WHAT_Tx_Packet.payload[_pIndex++] = 8; //Total payload length (including this byte)
+      _WHAT_Tx_Packet.payload[_pIndex++] = 7; //MID length (including this byte)
+      _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REQUEST_PROOF_03);
+      _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REQUEST_PROOF_03);
+      WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, gblNetwork.childProofNonce[_i]); _pIndex += 4;
+      WHAT_TransmitPacket(_WHAT_Tx_Packet);
+      #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+      Serial.print(F("Proof challenge sent to 0x")); Serial.println(gblNetwork.children[_i].ChildAddress,HEX);
+      #endif
+    }
+  }
+  // RETURN PROOF (Nov 29, 2026): child side - a rejection strike against my
+  // last answer expires if the parent stays silent past the reject window
+  // (an unsatisfied parent re-challenges within WHAT_PROOF_RETRY_MS, so
+  // silence past the window means my answer was accepted).
+  if (gblNetwork.proofRejectCount > 0 && (uint32_t)(millis() - gblNetwork.proofAnsweredAt) >= (uint32_t)WHAT_PROOF_REJECT_WINDOW_MS)
+  {
+    gblNetwork.proofRejectCount = 0;
+  }
   }
 }
 
@@ -1150,6 +1234,7 @@ bool gblRxFlags.f_NETWORK_JOIN_ABORT_03 = false;      // User abort of the accep
 bool gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;       // While a new network is forming, requests existing network to claim its PANID
 */
 
+// TOC Control the network light
 void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ double _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ double _Time2 )
 {
   // Consolidates all of the flash timers into one subroutine.
@@ -1254,6 +1339,7 @@ void Tx_REQUEST_ACK_03(void)
 // destination, so only a device actually holding that address can hear the
 // request, and its REPLY_ACKNOWLEDGE_03 then means "claimed". Silence means
 // the trunk address is free.
+// TOC Trunk claim check
 void Tx_TRUNK_CLAIM_CHECK(uint16_t _candidate)
 {
     WHAT_Packet _WHAT_Tx_Packet;
@@ -1291,6 +1377,7 @@ void Rx_REPLY_ACKNOWLEDGE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // once and called from the reset ritual (and its retries). The proof is
 // STEP 1's: WHAT_Mix32(my latchkey, my address, parent address) - the
 // latchkey itself never crosses the air.
+// TOC Abandon this device's parent
 void Tx_ABANDON_TO_PARENT(void)
 {
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
@@ -1316,9 +1403,141 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblRxFlags.f_REPLY_ABANDON_CONFIRM_03 = true;
 }
 
+// *****************
+// TOC Individual Recieve messages
+// TOC Proof: answer a challenge, self-resign on rejection
+// RETURN PROOF (Nov 29, 2026): my parent challenges me to prove I hold the
+// latchkey we share. Only my parent may challenge me, and only while I am
+// a member. The proof is WHAT_Mix32(my latchkey, the nonce, PANID | my
+// address) - the same construction as the join completion - so the key
+// itself never crosses the air.
+void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  if (gblMailbox.networkState != WHAT_NET_ALIVE) return;            // Only a member answers.
+  if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may challenge me (this build - the child-challenges-parent direction reuses these same messages in a later slice).
+  uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
+  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
+  _WHAT_Tx_Packet.destination = _WHAT_Rx_Packet.sourceaddress;   // Back to the challenger.
+  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+  uint8_t _pIndex = 0;
+  _WHAT_Tx_Packet.payload[_pIndex++] = 12; //Total payload length (including this byte)
+  _WHAT_Tx_Packet.payload[_pIndex++] = 11; //MID length (including this byte)
+  _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REPLY_PROOF_03);
+  _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REPLY_PROOF_03);
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(myLatchKeyNumber, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+  gblNetwork.proofLastNonce = _nonce;
+  gblNetwork.proofAnsweredAt = millis();
+  #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+  Serial.println(F("Proof challenge answered"));
+  #endif
+}
+
+// *****************
+// TOC Individual Recieve messages
+// TOC Proof: parent challenges a returning child
+// RETURN PROOF (Nov 29, 2026): a returning child answers my challenge. The
+// answer counts only against a nonce currently outstanding for its slot,
+// and the proof must equal WHAT_Mix32(the slot's latchkey, the nonce,
+// PANID | the child's address). Duplicate records for one address are real
+// (see Rx_ABANDON_CHILD_05), so EVERY slot carrying the address is tried:
+// the answer settles the first slot it verifies against. A verified child
+// is simply back - its record was never touched. If an outstanding attempt
+// verifies against no slot, the attempt is rejected by name
+// (REJECT_PROOF_03) and the slot stays unproven - still counted lost.
+void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+  uint32_t _proof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
+  if (_nonce == 0) return;
+  bool _attemptSeen = false;   // At least one slot holds this nonce outstanding.
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+    if (!gblNetwork.childUnproven[_i]) continue;              // Not under challenge - nothing to settle.
+    if (_nonce != gblNetwork.childProofNonce[_i]) continue;   // Not this slot's outstanding attempt.
+    _attemptSeen = true;
+    if (_proof == WHAT_Mix32(gblNetwork.children[_i].LatchKeyValue, _nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress))
+    { // Verified against this slot: the child is back.
+      gblNetwork.childUnproven[_i] = false;
+      gblNetwork.childProofNonce[_i] = 0;
+      #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+      Serial.print(F("Proof accepted from 0x")); Serial.println(_WHAT_Rx_Packet.sourceaddress,HEX);
+      #endif
+      return;
+    }
+  }
+  if (!_attemptSeen) return;   // Stale or foreign attempt - not ours to judge.
+  // The attempt was outstanding but verified against no slot carrying the
+  // address: reject THIS attempt (nonce + the exact proof that failed) and
+  // clear the attempted nonces, so the next retry cycle re-challenges fresh.
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress && gblNetwork.childProofNonce[_i] == _nonce) gblNetwork.childProofNonce[_i] = 0;
+  }
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
+  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
+  _WHAT_Tx_Packet.destination = _WHAT_Rx_Packet.sourceaddress;
+  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+  uint8_t _pIndex = 0;
+  _WHAT_Tx_Packet.payload[_pIndex++] = 12; //Total payload length (including this byte)
+  _WHAT_Tx_Packet.payload[_pIndex++] = 11; //MID length (including this byte)
+  _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REJECT_PROOF_03);
+  _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REJECT_PROOF_03);
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _proof); _pIndex += 4;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+  #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+  Serial.print(F("Proof FAILED from 0x")); Serial.println(_WHAT_Rx_Packet.sourceaddress,HEX);
+  #endif
+}
+
+// *****************
+// TOC Individual Recieve messages
+// TOC Proof: answer a challenge, self-resign on rejection
+// RETURN PROOF (Nov 29, 2026): my parent rejected my proof. The rejection
+// counts only if it names the nonce of my last answer AND the exact proof
+// I computed for it - a rejection of some other attempt, or one forged
+// without hearing my answer, is ignored. WHAT_PROOF_MAX_REJECTS counted
+// rejections in a row mean my claim to my address is dead - the classic
+// case is that I was replaced while I was away, and the slot now holds
+// the replacement's latchkey. I then resign on my own: wipe my identity
+// and return to preemie, no human reset needed (Gary's hara-kiri,
+// Nov 28, 2026). A device whose answers DO verify never climbs the count:
+// its parent accepts silently instead of rejecting.
+void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may reject me.
+  uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+  uint32_t _failedProof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
+  if (_nonce == 0 || _nonce != gblNetwork.proofLastNonce) return;   // Not my latest attempt.
+  if (_failedProof != WHAT_Mix32(myLatchKeyNumber, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)) return;  // Not the proof I sent.
+  gblNetwork.proofRejectCount++;
+  gblNetwork.proofLastNonce = 0;   // This attempt is settled - a duplicate reject must not count twice.
+  #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+  Serial.print(F("My proof was rejected (")); Serial.print(gblNetwork.proofRejectCount); Serial.println(F(")"));
+  #endif
+  if (gblNetwork.proofRejectCount >= WHAT_PROOF_MAX_REJECTS)
+  {
+    #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+    Serial.println(F("My claim to my address is dead - resigning to preemie."));
+    #endif
+    gblNetwork.proofRejectCount = 0;
+    WHAT_CompletePreemieReset();
+  }
+}
+
 // PROPOSED (Nov 25, 2026): the tail of the reset-to-preemie ritual, shared by
 // both exits of the abandon handshake (confirmed, and retries exhausted) so
 // the wipe itself can never drift between them.
+// TOC Complete the PREEMIE reset
 void WHAT_CompletePreemieReset(void)
 {
   WHAT_Default_EEPROM_Values();
@@ -1341,6 +1560,7 @@ void WHAT_CompletePreemieReset(void)
 // &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 
 // TOC Adult operations 
+// TOC Evaluate WHAT network state
 void WHAT_StateCheck(void)
 {
   #define _RQST_WAIT_TIME 60000 //Wait 30 seconds to allow user to push network button.
@@ -1966,7 +2186,7 @@ void WHAT_StateCheck(void)
         if(gblMailbox.networkState == WHAT_NETWORK_JOINING )//     case WHAT_NETWORK_JOINING:
         {
            default_case = false;  // Used to verify that one of the cases executed.
-        // TOC    Accepted to existing netowrk 
+        // TOC    Accepted to existing network 
             // A button on the network has permitted this preemie to join.
             // This preemie waits to allow several proposals, then responds with acceptance of the lowest proposed address.
             // the re-usable timer set in "WHAT_PRE_NETWORK_ALLOW_PREEMIE_04" will serve as a delay while the child proposal addresses are collected.
@@ -2184,6 +2404,7 @@ void WHAT_StateCheck(void)
             if (gblRxFlags.f_REQUEST_JOIN_NETWORK_03)   // A preemie is attempting to join the network.
             {
                 gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false; // Mark the reception flag as used so it is not duplicated.
+// TOC Join cooldown
                 // JOIN COOLDOWN (Nov 27, 2026, Gary): if a join engagement
                 // recently ended with no join, stay in NET_ALIVE and let the
                 // lamps rest. The one early exit is an allow heard from
@@ -2253,9 +2474,9 @@ void WHAT_StateCheck(void)
            {
            _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
            }
-           else if (gblMailbox.childLost)     // PROPOSED (Nov 25, 2026): a lost child outranks the alive blink - blink RED on the parent that lost one, until the child returns or a replacement takes its place. Indication only: no button act follows from it.
+           else if (gblMailbox.childLost)     // PROPOSED (Nov 25, 2026): a lost child outranks the alive blink - blink YELLOW (the Amber alert, Gary Nov 28, 2026; RED until Nov 29, 2026) on the parent that lost one, until the child returns and proves itself or a replacement takes its place. Indication only: no button act follows from it.
            {
-           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_RED,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
            }
            else if(f_gbl_t_NetworkAlive )     // Other nodes seen within the alive timeout - blink GREEN
            {
@@ -2883,6 +3104,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
 
 // *****************
 // TOC Individual Recieve messages
+// TOC Join completion and commit-on-confirm
 void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   //The parent confirmed the acceptance of the child.  Store the pertinent information.
@@ -3106,6 +3328,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
 
 // *****************
 // TOC Individual Recieve messages
+// TOC Abandon received from a child
 void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {  // One of this device's children is leaving it.
    // Clear the child information from the index.
