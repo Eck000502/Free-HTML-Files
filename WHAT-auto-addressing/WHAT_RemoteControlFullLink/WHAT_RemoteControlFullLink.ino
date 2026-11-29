@@ -1,4 +1,26 @@
-#define WHAT_REMOTECONTROL_VERSION 26112703   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
+
+// ***************************
+// TableOfContents:
+// TOC Pin assignments
+// TOC Setup
+// TOC Loop
+// TOC RemoteControl setup
+// TOC Link bench test
+// TOC FET output handlers
+// TOC Apply linked outputs
+// TOC Temperature
+// TOC IO setup
+// TOC Network button and light
+// TOC Supply voltage
+// TOC Read inputs
+// TOC PWM interrupt
+// TOC Monitor button light
+// TOC Simulated inputs
+// TOC Send data
+// TOC Periodic transmit
+// TOC App receive handlers
+// ***************************
 
 // FULL LINK MERGE (Nov 27, 2026, Gary's direction): WHAT_RemoteControl is
 // now the leading WHAT project, and this folder carries every innovation
@@ -88,6 +110,7 @@ WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 const char WHAT_Am_I[] PROGMEM  = {"WHAT Generic IO"};
 const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_LOW, 0xFET_HI "};
 
+// TOC Pin assignments
 // ************* Input/Output pin assignments *******************************
 // **************************************************************************
 // **************************************************************************
@@ -115,6 +138,7 @@ const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_L
   #define b_GREEN_RGB_PIN 4
   #define b_BLUE_RGB_PIN 3
   #define WHITE_RED_PERCENT 12   // White balance for WHAT_LIGHT_WHITE (added with the adopted base, Nov 26, 2026 - same value as WHAT_Remote): the red die runs much brighter than green/blue at the same drive, so full-on red makes "white" read as red. 12% produces the same 225 PWM value as Ben's Arduino calibration (red scaled to 30/255). Green/blue stay full.
+  #define YELLOW_RED_PERCENT 12   // Yellow balance for WHAT_LIGHT_YELLOW (the Amber alert, added Nov 29, 2026): red + green, blue off. Starting point is the same 12% as WHITE - Ben's calibration says red at 12% roughly matches green at full, which is what yellow wants. Tune on the bench if it reads green or orange.
   // ************* AtoD Calibration *******************************
  // #define MAX_A2D_VOLTS 0.833 // Call getSupplyVoltage routine to calculate this! 
   #define MAX_A2D_COUNTS 175.0
@@ -159,6 +183,7 @@ const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_L
 // *********************************************************************
 // *********************************************************************
 // *********************************************************************
+// TOC Setup
 void setup() {
   Serial.begin(115200);
   // put your setup code here, to run once:
@@ -218,6 +243,7 @@ void setup() {
 // *********************************************************************
 // *********************************************************************
 // *********************************************************************
+// TOC Loop
 void loop() {
   // put your main code here, to run repeatedly:
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state. (PORT Nov 24, 2026: call enabled - it was commented out, which left BOTH the network button unread and the RGB network light dark.)
@@ -252,6 +278,7 @@ void loop() {
 // *********************************************************************
 
 
+// TOC RemoteControl setup
 void  Setup_remoteControl(void)
 {
   // register messages
@@ -271,6 +298,7 @@ void  Setup_remoteControl(void)
 }
 
 #ifdef LINK_BENCH_TEST
+// TOC Link bench test
 void Loop_LinkBenchTest(void)
 {
   // Fire once, ~15 s after this unit first settles into NET_ALIVE:
@@ -290,6 +318,7 @@ void Loop_LinkBenchTest(void)
 }
 #endif
 
+// TOC FET output handlers
 void Rx_CMD_DIG01_04_FET (void)
 {
   // FULL LINK MERGE (Nov 27, 2026): this was the registered CMD_DIG01_04
@@ -356,6 +385,7 @@ void Rx_CMD_PWM01_04_FET (void)
   Serial.print(F("Rx PWM_OUT: ")); Serial.print(PWM_OUT_1); Serial.print(F(", ")); Serial.print(PWM_OUT_2); Serial.print(F(", ")); Serial.println(PWM_OUT_3);
 }
 
+// TOC Apply linked outputs
 void Loop_LinkApplyOutputs(void)
 {
   // FULL LINK (Nov 27, 2026): WHAT_LinkDispatch (in Loop_WHAT_LINK, just
@@ -387,12 +417,14 @@ void Loop_LinkApplyOutputs(void)
   }
 }
 
+// TOC Temperature
 void Setup_Tmptr(void)
 {
   pinMode(TMPTR1_PIN,INPUT);
 }
 
 // *************
+// TOC IO setup
 void Setup_Analog_In(void)
 {
   pinMode(ANALOG1_PIN,INPUT);
@@ -441,6 +473,7 @@ void Setup_COMM(void)
 // *********************************************************************
 // ***************  Loop Routines **************************************
 // *********************************************************************
+// TOC Network button and light
 void Loop_Network_Button_Light(void)    // checks the RAW button reserved for networking, and outputs the light state.
 {
   /*  This does not make sense at first, however by operating the network button and light
@@ -510,6 +543,12 @@ void Loop_Network_Button_Light(void)    // checks the RAW button reserved for ne
         digitalWrite(b_BLUE_RGB_PIN,LOW);
         // Adopted base (Nov 26, 2026): a preemie searching as a replacement shows steady WHITE.
         break;
+
+    case WHAT_LIGHT_YELLOW:
+        analogWrite(b_RED_RGB_PIN, 255 - ((YELLOW_RED_PERCENT * 255) / 100));  //Light Yellow (the Amber alert) - red dimmed to YELLOW_RED_PERCENT (active LOW: the PWM value is the OFF fraction, same convention as WHAT_LIGHT_WHITE).
+        digitalWrite(b_GREEN_RGB_PIN,LOW); 
+        digitalWrite(b_BLUE_RGB_PIN,HIGH);
+        break;
          
      default:
         Serial.print("Invalid Light State : 0x");Serial.println(gblMailbox.networkStateColor,HEX);
@@ -556,6 +595,7 @@ void Loop_Network_Button_Light(void)    // checks the RAW button reserved for ne
 //   }
 // }
 
+// TOC Supply voltage
 float getSupplyVoltage(void) {
     // Read 1.1V reference against AVcc
     // set the reference to Vcc and the multiplexer to the 1.1V internal bandgap
@@ -627,6 +667,7 @@ void Loop_Tmptr(void)
 
 
 // ***************
+// TOC Read inputs
 void Loop_ReadInputs(void)
 {
   #define ANALOG_DELAY 1000  
@@ -671,6 +712,7 @@ void Loop_ReadInputs(void)
 // *********************************************************************
 volatile uint8_t _pwmTick = 0;   // 0..99 within the current 2.5 ms cycle.
 
+// TOC PWM interrupt
 void Setup_PWMInterrupt(void)
 {
   // Timer2 in CTC mode: the 16 MHz clock / 8 prescaler = 2 MHz (0.5 us
@@ -707,6 +749,7 @@ ISR(TIMER2_COMPA_vect)
 
 
 // ***************
+// TOC Monitor button light
 void Loop_MonitorButtonLight(void)
 {
   // This will send an update of the button state every second, and immediately when it changes state.
@@ -747,6 +790,7 @@ void Loop_MonitorButtonLight(void)
 }
 
 // ***************
+// TOC Simulated inputs
 void Loop_SimulatedInputs(void)
 {
   // TEST (Nov 24, 2026, Gary's request): stands in for Loop_ReadInputs when
@@ -770,6 +814,7 @@ void Loop_SimulatedInputs(void)
   }
 }
 
+// TOC Send data
 void Loop_SendData(void)
 {
 
@@ -893,6 +938,7 @@ void Loop_SendData(void)
   }
 }
 /*
+// TOC Periodic transmit
 void PeriodicTx (void)
 {
   #define BCAST_RATE 5000
@@ -927,6 +973,7 @@ void PeriodicTx (void)
 // *********************************************************************
 /*
 //void RxLightControl (ZIG_Packet _ZigBee_Rx_Packet,uint8_t _index)
+// TOC App receive handlers
 void RxLightControl (WHAT_Packet _WHAT_Rx_Packet,uint8_t _index)
 {
   // This is a Light control MID
