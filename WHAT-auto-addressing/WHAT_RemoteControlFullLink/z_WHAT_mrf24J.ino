@@ -1,15 +1,19 @@
-#define WHAT_MRF24J_INO_VERSION 26112601   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_MRF24J_INO_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Initialize the MRF24J
+// TOC MRF24J loop
 // TOC Reset the MRF24J
 // TOC Get the PAN ID from the MRF24J
 // TOC Set the PAN ID to the MRF24J
 // TOC Set the source Address for this application
 // TOC Get the source Address from this application
+// TOC Set promiscuous mode
 // TOC Get the channel for this application
+// TOC Set the PA LNA
 // TOC Recieve MRF24J buffer
+// TOC Raw message buffer
 // TOC Transmit Message from buffer
 // TOC Put new message into buffer
 // TOC read from the buffer
@@ -46,6 +50,7 @@ void Mrf24j_begin (uint16_t _myPANID, uint16_t _mySourceAddress)
   //Mrf24j_set_bufferPHY(true);
 
 }
+// TOC MRF24J loop
 void Mrf24j_Loop(void)
 {
     RawMessageBuffer(); // see if any new messages have arrived.
@@ -120,6 +125,7 @@ const RegisterConfig initConfigs[] PROGMEM = {
 // Helper macro to calculate total items in flash array
 #define CONFIG_COUNT (sizeof(initConfigs) / sizeof(RegisterConfig))
 
+// TOC Reset the MRF24J
 void Mrf24j_reset(void) {
     bool allZeros = true;
     bool allFFs = true;
@@ -171,6 +177,7 @@ void Mrf24j_reset(void) {
 
 // *************************************************************************
 
+// TOC Get the PAN ID from the MRF24J
 uint16_t Mrf24j_get_pan(void)
 {
   uint16_t _ret =  Mrf24j_Read(MRF24J_PANIDH) * 0x100; // get the high byte and shift it into the upper byte of the return value
@@ -179,23 +186,27 @@ uint16_t Mrf24j_get_pan(void)
 }
 // *************************************************************************
 
+// TOC Set the PAN ID to the MRF24J
 void WHAT_set_pan(uint16_t _panid)
 {
   Mrf24j_Write(MRF24J_PANIDH, highByte(_panid));
   Mrf24j_Write(MRF24J_PANIDL, lowByte(_panid));
 }
 // *************************************************************************
+// TOC Set the source Address for this application
 void   WHAT_set_SourceAddress(uint16_t _mySourceAddress)  // Copied from mff24 library to this routine
 {
   Mrf24j_Write(MRF24J_SADRH , highByte(_mySourceAddress));
   Mrf24j_Write(MRF24J_SADRL , lowByte(_mySourceAddress));
 }
+// TOC Get the source Address from this application
 uint16_t WHAT_get_SourceAddress(void)  // Copied from mff24 library to this routine
 {
   return Mrf24j_Read(MRF24J_SADRH) * 0x100 + Mrf24j_Read(MRF24J_SADRL);
 }
 
 // *************************************************************************
+// TOC Set promiscuous mode
 void Mrf24j_set_promiscuous(boolean _enabled)
 {
   if (_enabled)
@@ -208,12 +219,14 @@ void Mrf24j_set_promiscuous(boolean _enabled)
 }
 // *************************************************************************
 
+// TOC Get the channel for this application
 void Mrf24j_set_channel(uint8_t _channel)
 {
   Mrf24j_Write(MRF24J_RFCTRL0, (((_channel - 11) << 4) | 0x03));
 }
 // *************************************************************************
 
+// TOC Set the PA LNA
 void Mrf24j_set_palna(bool _enabled)
 {
   if (_enabled)
@@ -249,6 +262,7 @@ bool WHAT_Buffer_RX( WHAT_Packet & _ptr_requested_msg, uint8_t _this_index)
 }
     // Ensure naming consistency for buffer limits
 
+// TOC Raw message buffer
 void RawMessageBuffer(void)
 {
     //uint8_t _mrf_intstat;
@@ -389,6 +403,7 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
 
 // *************************************************************************
 // *************************************************************************
+// TOC read from the buffer
 uint8_t Mrf24j_Read(uint16_t _address)
 {
   uint8_t _ret;
@@ -435,6 +450,7 @@ uint8_t Mrf24j_Read(uint16_t _address)
 }
 // *************************************************************************
 
+// TOC write to the MRF24J
 void Mrf24j_Write(uint16_t _address, uint8_t _data)
 {
   pinMode(WHAT_CHIP_SELECT, OUTPUT);
