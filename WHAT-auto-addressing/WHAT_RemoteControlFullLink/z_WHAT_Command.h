@@ -1,6 +1,19 @@
 #ifndef __WHATCommands_h_
 #define __WHATCommands_h_
-#define WHAT_COMMAND_VERSION 26112702
+#define WHAT_COMMAND_VERSION 26112901
+
+// ***************************
+// TableOfContents:
+// TOC One-byte commands
+// TOC Page F0 network commands
+// TOC Join requests from a preemie
+// TOC Join responses from the network
+// TOC Return proof commands
+// TOC Network and communications requests
+// TOC Replies
+// TOC Full link commands
+// TOC Page F1 security commands
+// ***************************
 
 //#include "z_WHAT_Command.h"
 
@@ -48,6 +61,7 @@
 #define TEMPERATURE01_DEG_F_03  0x67       // 1 byte length, 1 byte command, 1 byte of data (thus the 03 total bytes)(Signed Integer)
 
 // Destination specific controls. 
+// TOC One-byte commands
 #define CMD_ANALOG01_06 0x71       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
 #define CMD_ANALOG02_06 0x72       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
 #define CMD_ANALOG03_06 0x73       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
@@ -106,6 +120,7 @@
 #define DEFINED_COMMAND_PAGE 0xFB00	// Commands defined in FA are used in this page.
 #define UNDEFINED_PAGEFE 0xFE00  // Any users can send any proprietary commands they like on this page.  other devices will not necessarily accept these commands.
 
+// TOC Page F0 network commands
 // *************************************page F0 commands ***************************************
 // ************************************ Network Creation ***************************************
 /*
@@ -176,6 +191,7 @@
 *
 */
 
+// TOC Join requests from a preemie
 //New device joining network (preemie) (corresponding responses from network in the 0xF01? section)
 #define REQUEST_JOIN_NETWORK_03  0xF001 // 1 byte length, 2 byte command, 2 byte preemie temp ID, 1 byte flags   // preemie requests joining network listed in PANID (invalid for PAN 0xFFFF). STEP 1 (Nov 24, 2026): the temp ID is a random per-attempt ID that binds this join attempt - offers, the allow, and the accept must echo it, so a second preemie (or a jokester) cannot claim-jump the allow window. PROPOSED (Nov 25, 2026): a trailing flags byte was appended (older builds simply do not read it) - flag 0x01 means the preemie powered on with its network button held and is offering itself as a REPLACEMENT for a lost child; only the parent holding that lost record may answer it with a replacement offer, and only with its own network button.
 #define CHOOSE_NETWORK_05        0xF003 // 1 byte length, 2 byte command, 2 byte PANID - PANID of 0xFFFF must be used in transmission.  Other networks should send NETWORK_JOIN_ABORT_03 to stop trying to join this device.
@@ -183,6 +199,7 @@
 #define ACCEPT_PARENT_06         0xF005 // 1 byte length, 2 byte command, 2 byte parent, 4 byte latchkey, 1 byte relation type, 4 byte confirm nonce, 2 byte preemie temp ID // preemie accepts offer from parent, and proposes latch key value. STEP 1 (Nov 24, 2026): latchkey is now 32 bits and randomly generated (was 16 bits from millis()); the nonce lets the parent prove it holds the latchkey in NETWORK_JOIN_COMPLETE_03 without ever re-sending it; the temp ID must match the one in this preemie's REQUEST_JOIN_NETWORK_03.
 #define REQUEST_SECURITY_KEY_03  0xF007 // 1 byte length, 2 byte command   // Upon reciept of this message, the parent accepts this child.
 
+// TOC Join responses from the network
 //New device is joining network (mature response)  (see requests from child in the 0x0? section)
 #define NETWORK_ALERT_PREEMIE_03	  0xF011	  // 1 byte length, 2 byte command, 2 byte preemie temp ID  // A preemie is trying to gain access to the network. STEP 1 (Nov 24, 2026): carries the temp ID from the preemie's search, so members who missed the search itself can still bind their offers to this join attempt.
 #define NETWORK_ALLOW_PREEMIE_04	  0xF013	  // 1 byte length, 2 byte command, 1 byte confirm/deny, 2 byte preemie temp ID. Any network button can be pressed to allow the addition of a preemie.  this message provides that indication. STEP 1 (Nov 24, 2026): the temp ID echo lets the preemie verify this allow is for ITS join attempt.
@@ -194,8 +211,14 @@
 #define ABANDON_CHILD_05            0xF026   // 1 byte length, 2 byte command, 4 byte proof. (destination is parent address, source is child) STEP 1 (Nov 24, 2026): the proof is WHAT_Mix32(latchkey, child address, parent address) - the latchkey itself is no longer transmitted (the old format sent it in the clear).
 #define REPLY_ABANDON_CONFIRM_03    0xF028   // 1 byte length, 2 byte command. (destination is the leaving child, source is the parent) PROPOSED (Nov 25, 2026): the parent's answer to ABANDON_CHILD_05, sent only after the child's slot has been blanked AND saved to EEPROM - so a device resetting to preemie knows its release is durable before it wipes itself. The leaver re-sends its abandon a bounded number of times waiting for this, then resets anyway: leaving is a local act and is never hostage to the parent. No proof field - a forged confirm can only make the leaver wipe itself slightly early, which it was about to do regardless.
 
+// TOC Return proof commands
+#define REQUEST_PROOF_03            0xF02A   // 1 byte length, 2 byte command, 4 byte nonce. (destination is the claimant, source is the challenger) RETURN PROOF (Nov 29, 2026): a device holding a latchkey for the claimant's address asks the claimant to prove it holds the same key - sent when a lost child is heard again (return-from-lost), before the parent counts it as back. The nonce is fresh per challenge (WHAT_Random32), so an old answer can never be replayed against a new challenge.
+#define REPLY_PROOF_03              0xF02C   // 1 byte length, 2 byte command, 4 byte nonce echo, 4 byte proof. (destination is the challenger, source is the claimant) The proof is WHAT_Mix32(latchkey, nonce, PANID|claimant address) - the same construction as NETWORK_JOIN_COMPLETE_03, so the latchkey itself never crosses the air.
+#define REJECT_PROOF_03             0xF02E   // 1 byte length, 2 byte command, 4 byte nonce, 4 byte failed proof. (destination is the claimant, source is the challenger) RETURN PROOF (Nov 29, 2026): the challenger's answer when a REPLY_PROOF_03 does not verify. It names the failed attempt - the nonce and the exact proof value that failed - so the claimant can tell a genuine rejection of ITS answer from noise. A claimant whose own answers are rejected twice running concludes its claim to its address is dead and resigns itself to preemie (see Rx_REJECT_PROOF_03 in z_WHAT.ino).
+
 #define PARENT_GIVE_SECURITY_KEY_17 0xF030  //1 byte length, 2 byte command, 14 bytes with latchkey followed by security key.
 
+// TOC Network and communications requests
 // Network/communications information
 #define REQUEST_ACK_03              0xF040    // 1 byte length, 2 byte command // destination requested to reply with ACK.
 #define REQUEST_DATA01_0x           0xF041    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
@@ -212,6 +235,7 @@
 #define SWITCH_TO_STANDARD_COMM_02  0xF04E     // 1 byte length, 2 byte command //reciever replys with REPLY_STANDARD_COMM_02
 #define SWITCH_TO_TURBO_COMM_02     0xF04F     // 1 byte length, 2 byte command //reciever replys with REPLY_SWITCH_TO_TURBO_COMM_02
 
+// TOC Replies
 #define REPLY_ACKNOWLEDGE_03        0xF050    // 1 byte length, 2 byte command// Sent in response to REQUEST_ACK.  No data bytes.
 #define REPLY_TO_REQUEST_DATA01_xx  0xF051    // 1 Databyte is the command number of the request (for single-byte commands)
 #define REPLY_TO_REQUEST_DATA02_xx  0xF052    // 2 Databytes is the command number of the request (for multi-byte commands)
@@ -228,6 +252,7 @@
 #define REPLY_STANDARD_COMM_03        0xF05E  // 1 byte length, 2 byte command
 #define REPLY_SWITCH_TO_TURBO_COMM_03 0xF05F  // 1 byte length, 2 byte command
 
+// TOC Full link commands
 #define REQUEST_FULL_LINK_03        0xF060    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
 #define SET_LINK_ENTRY_03           0xF061    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
 #define GET_LINK_ENTRY_03           0xF062    // Per-output link table (Nov 27, 2026): interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Data: entry#, or 0xFF for all.
@@ -236,6 +261,7 @@
 #define REMOVE_FULL_LINK_03         0xF06E    // 1 byte length, 2 byte command. Formerly linked device was unlinked.
 #define REJECT_FULL_LINK_03         0xF06F    // 1 byte length, 2 byte command. Connected device's refusing response.
 
+// TOC Page F1 security commands
 // *************************************page F1 commands ***************************************
 // Page 1 commands are used entirely for security.
 // All devices must comply with the following security procedures: (These are built into the WHAT.ino file.)
