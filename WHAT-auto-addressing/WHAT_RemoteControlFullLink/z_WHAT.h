@@ -1,7 +1,23 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26112703
+#define WHAT_SOFTWARE_VERSION 26112901
+
+// ***************************
+// TableOfContents:
+// TOC Monitor switches
+// TOC Light colors
+// TOC Network states
+// TOC Mailbox
+// TOC Joining state
+// TOC Child record
+// TOC Network
+// TOC Heartbeat and lost timing
+// TOC Packet
+// TOC Queues
+// TOC Message registry
+// TOC Packet address map
+// ***************************
 // This revision requires library to set BBREG2 or it will not work. 
 
 //#include "z_WHAT.h"  // Wireless zigbee communications.
@@ -22,10 +38,12 @@
 // of this folder) so the application's own serial output is not buried. The
 // WHAT_Remote folder's copies keep these ON for bench work. The adopted base's
 // infrastructure prints are gated under these switches in this folder's copies.
+// TOC Monitor switches
 //#define RX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define TX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process.
+//#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone - with the full CHILD_MONITOR narrative on too, the Nano build no longer fits (32,874 bytes against the 30,720 ceiling, Nov 29, 2026).
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Off at Gary's request for a cleaner serial log; the raw packet dump (DX_ONLY) and the join narrative (CHILD_MONITOR) stay on.
 
@@ -121,14 +139,17 @@
 //#define NETWORK_LIGHT  A5
 //#define NETWORK_BUTTON A4
 
+// TOC Light colors
 enum WHAT_LedColor{
   WHAT_LIGHT_OFF,
   WHAT_LIGHT_RED,
   WHAT_LIGHT_GREEN,
   WHAT_LIGHT_BLUE,
-  WHAT_LIGHT_WHITE   // PROPOSED (Nov 25, 2026): all three channels on. A preemie that powered on with its network button held shows steady WHITE while searching - "I am available to replace a missing unit."
+  WHAT_LIGHT_WHITE,   // PROPOSED (Nov 25, 2026): all three channels on. A preemie that powered on with its network button held shows steady WHITE while searching - "I am available to replace a missing unit."
+  WHAT_LIGHT_YELLOW  // RETURN PROOF (Nov 29, 2026): red + green. The Amber alert (Gary, Nov 28, 2026): the parent of a lost child blinks YELLOW, changed from RED so a lost child reads as a warning rather than a failure. Appended at the END of this enum - existing values must never move.
 };
 
+// TOC Network states
 enum WHAT_State{
 
   WHAT_STARTUP,
@@ -180,12 +201,13 @@ enum WHAT_State{
 
 // Group: WHAT_Mailbox (instance gblMailbox) - the app <-> WHAT core interface.
 // Only the application layer and the WHAT core touch these, each in one direction.
+// TOC Mailbox
 struct WHAT_Mailbox
 {
   bool networkButton = 0;                    // App writes, WHAT reads: state of the physical or virtual network button.
   WHAT_State networkState = WHAT_STARTUP;    // WHAT writes, app may display: current network status.
   WHAT_LedColor networkStateColor = WHAT_LIGHT_OFF; // WHAT writes, app renders: network light color (RGB pins, or a screen section).
-  bool childLost = false;                    // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - at least one of this device's children has been silent past WHAT_CHILD_LOST_MS. The core blinks the network light RED while this is set; an app with a richer display may show more.
+  bool childLost = false;                    // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - at least one of this device's children has been silent past WHAT_CHILD_LOST_MS. The core blinks the network light YELLOW (the Amber alert, Gary Nov 28, 2026 - RED before Nov 29, 2026) while this is set; an app with a richer display may show more.
   uint16_t childLostAddress = 0xFFFF;        // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - the indicated lost child (a trunk child outranks fill children, then the longest-lost). This is the address a replacement offer carries if a replacement preemie is accepted; the indication itself authorizes nothing (Gary's ruling, Nov 25, 2026 - there is no button-erase).
 };
 WHAT_Mailbox gblMailbox;
@@ -205,6 +227,7 @@ WHAT_Mailbox gblMailbox;
 #define ChildMaxIndex 15
 // Group: WHAT_Joining (instance gblJoining) - an offer in progress while a preemie joins.
 // These only have meaning during joining; reset them together when a join ends or times out.
+// TOC Joining state
 struct WHAT_Joining
 {
   uint16_t panID = 0xFF;          // PANID of the network being joined.
@@ -230,6 +253,7 @@ WHAT_Joining gblJoining;
 // NOTE (Nov 2026 rename pass): _WHAT_Child_Used is no longer a global - it is a local
 // variable at its one call site in z_WHAT.ino (Gary's decision).
 
+// TOC Child record
 struct ChildType
 {
   uint16_t ChildAddress = 0xFFFF;
@@ -245,12 +269,22 @@ struct ChildType
 
 // Group: WHAT_Network (instance gblNetwork) - who I am, who my family is. Saved to EEPROM field-by-field.
 // (The macros above point into gblNetwork.children[0] - this device holds its own info there.)
+// TOC Network
 struct WHAT_Network
 {
   uint16_t panID = 0xFFFF;          // This is saved in and loaded from EEPROM
   uint16_t parentAddress = 0xFFFF;  // When I am adopted, I will record the parent's address
   ChildType children[ChildMaxIndex]; // each device can have up to 15 children. Index 0 is THIS device.
   uint32_t childLastHeard[ChildMaxIndex]; // PROPOSED (Nov 25, 2026): millis() of the last traffic heard from each child's subtree (slot 0 unused). RAM ONLY - never stored to EEPROM: a power cycle must not resurrect a stale "heard". WHAT_begin stamps restored children with the boot time, so each gets a full lost interval to reappear before it can be flagged.
+  // RETURN PROOF (Nov 29, 2026): parent-side challenge state, one set per child slot (slot 0 unused). RAM ONLY, like childLastHeard - a power cycle starts every child unchallenged inside its boot grace, and a parent that rebooted has seen no loss, so it issues no challenge (Gary's trigger rule: return-from-lost only).
+  uint32_t childProofNonce[ChildMaxIndex];   // The outstanding challenge nonce for this slot; 0 = no challenge outstanding.
+  uint32_t childProofSentAt[ChildMaxIndex];  // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
+  bool childUnproven[ChildMaxIndex];         // This child was lost and has been heard again, but has not yet proven it holds the slot's latchkey: it still counts as LOST (Amber) until a REPLY_PROOF_03 verifies.
+  bool childWasLost[ChildMaxIndex];          // This slot has been observed lost since the child was last proven - arms the return challenge when its traffic resumes.
+  // RETURN PROOF (Nov 29, 2026): child-side state for MY edge to my parent. RAM ONLY.
+  uint32_t proofLastNonce = 0;      // The nonce of the last challenge I answered (0 = none). A REJECT_PROOF_03 counts only if it names this nonce and the exact proof I computed for it.
+  uint32_t proofAnsweredAt = 0;     // millis() of my last answer - a rejection strike expires if no rejection follows within WHAT_PROOF_REJECT_WINDOW_MS.
+  uint8_t proofRejectCount = 0;     // Consecutive rejections of my answers. At WHAT_PROOF_MAX_REJECTS my claim to my address is dead and I resign to preemie (Gary's hara-kiri, Nov 28, 2026).
   bool hasChildren = false;         // quick check (during message forwarding) to see if this device has children.
                                     // This device does not need to forward any messages if it does not have children.
                                     // See WHAT.ino/RX_WHAT (after switch)
@@ -262,6 +296,7 @@ WHAT_Network gblNetwork;
 // NETWORK_HEARTBEAT_03 if the device has been transmit-quiet for the whole interval).
 // The network-alive timeout below is DERIVED from this (Gary's rule: 2 x heartbeat) -
 // one missed heartbeat is tolerated, two flip the alive light from green to blue.
+// TOC Heartbeat and lost timing
 #define WHAT_HEARTBEAT_INTERVAL_MS 10000
 
 // PROPOSED (Nov 25, 2026): a child counts as LOST when no traffic from its
@@ -269,9 +304,28 @@ WHAT_Network gblNetwork;
 // the same rule as the network-alive timeout (Gary, Nov 24, 2026: 2 x
 // heartbeat) - every member transmits at least once per heartbeat interval, so
 // two silent intervals mean the child is gone or out of range, never merely
-// quiet. A lost child that is heard again is simply back: its record and
-// latchkey were never touched.
+// quiet. A lost child that is heard again is NOT simply back since the
+// return proof build (Nov 29, 2026): it must first prove it holds the slot's
+// latchkey (see childUnproven above). Its record and latchkey are never
+// touched either way.
 #define WHAT_CHILD_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+
+// RETURN PROOF (Nov 29, 2026): an unanswered challenge is re-sent (with a
+// fresh nonce) after this long. The claimant's heartbeat guarantees traffic
+// in the meantime, so a live claimant answers within one retry cycle.
+#define WHAT_PROOF_RETRY_MS 5000
+// RETURN PROOF (Nov 29, 2026): a rejection strike against my last answer
+// expires after this long with no rejection. An unsatisfied parent
+// re-challenges within WHAT_PROOF_RETRY_MS, so silence past this window
+// means my answer was accepted.
+#define WHAT_PROOF_REJECT_WINDOW_MS 12000
+// RETURN PROOF (Nov 29, 2026): consecutive rejections of my answers before
+// I conclude my claim to my address is dead and resign to preemie. Two, not
+// one (Muse's hardening, Gary to veto): a single forged rejection - an
+// attacker echoing one overheard exchange - must not knock an honest device
+// off the network. A genuine claimant's next answer verifies; a replaced
+// original's never does, so it still resigns, one cycle later.
+#define WHAT_PROOF_MAX_REJECTS 2
 
 // The network-alive deadline stays a standalone global, NOT a member of gblNetwork:
 // its value is millis()+20000 - a runtime value, not a compile-time constant. Putting it
@@ -351,6 +405,7 @@ double gbl_t_flash = millis();   // Network-light blink timing, shared by the li
 #define WHAT_BEACON_MESSAGE frame_control = (MASK_FC_BEACON | MASK_FC_NO_SECURITY | MASK_FC_NOT_PENDING | MASK_FC_NO_ACK_REQ | MASK_FC_INTRAPAN | MASK_FC_DEST16BIT | MASK_FC_SRC16BIT)  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
 
 
+// TOC Packet
 struct WHAT_Packet
 {
   uint8_t frame_length = 5; //FrameControl,Seq#,PANID,Dest,Source
@@ -374,6 +429,7 @@ struct WHAT_Packet
 };
 //#define NumWHATTxMessages TX_BUFFER_DEPTH  // Make this muber bigger if a lot of different messages are being sent asynchronously.
 // Group: WHAT_Queues (instance gblQueues) - packets waiting to send, and the packet in hand.
+// TOC Queues
 struct WHAT_Queues
 {
   WHAT_Packet tx[TX_BUFFER_DEPTH];
@@ -386,6 +442,7 @@ WHAT_Queues gblQueues;
 
 //MID reception table
 #define NUM_MAX_MESSAGE_REGISTRATIONS 32
+// TOC Message registry
 struct WHATCallback
 {
   uint16_t MessageID;
@@ -430,6 +487,7 @@ WHAT_Registry gblRegistry;
 //double WAKE_Timer = millis(); // Global virtual Key Timer
 //bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
 
+// TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300
 #define WHAT_ADR_PACKETLENGTH WHAT_ADR_RxSTART
 #define WHAT_ADR_HEADERLENGTH WHAT_ADR_RxSTART + 1
