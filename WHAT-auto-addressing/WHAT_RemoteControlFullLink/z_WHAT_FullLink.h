@@ -1,6 +1,18 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26112705
+#define WHAT_FULLLINK_VERSION 26112901
+
+// ***************************
+// TableOfContents:
+// TOC Link configuration
+// TOC Link entry
+// TOC Link entry EEPROM layout
+// TOC Link IO
+// TOC Link state
+// TOC Link table
+// TOC Global Variables
+// TOC Link receive flags
+// ***************************
 
 /*
 #include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -57,6 +69,7 @@ device's ordinary value broadcasts are all a source ever sends.
 
 */
 
+// TOC Link configuration
 #define LINK_MONITOR  1   // ON in this folder (Nov 27, 2026): first bench of the entry-table build - the link narrative stays visible. Turn off for a production build.
 
 // These were originally only going to be DIGITAL values. PWM REPLACEMENT
@@ -88,6 +101,7 @@ device's ordinary value broadcasts are all a source ever sends.
 // lastValue is RAM only: the last value this entry's source sent, for
 // change detection (0xFF = nothing heard yet, so the first packet counts).
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
+// TOC Link entry
 struct WHAT_LinkEntry
 {
   uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
@@ -97,9 +111,11 @@ struct WHAT_LinkEntry
   uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
   uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
 };
+// TOC Link entry EEPROM layout
 #define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
 #define WHAT_LINK_ENTRY_MAGIC2 0x32   // '2' - entry table layout version 2 (the peer list was 1, implicitly).
 
+// TOC Link IO
 // Group: WHAT_LinkIO (instance gblLinkIO) - FullLink's input/output pin and value tables.
 struct WHAT_LinkIO
 {
@@ -124,6 +140,7 @@ WHAT_LinkIO gblLinkIO;
 //bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
 
 
+// TOC Link state
 enum WHAT_LINK_State{
   WHAT_NO_LINK,
   WHAT_PRE_LINKING_INITIATED,
@@ -135,6 +152,7 @@ enum WHAT_LINK_State{
   WHAT_LINK_COMPLETED
 };
 
+// TOC Link table
 // Group: WHAT_Link (instance gblLink) - FullLink state.
 struct WHAT_Link
 {
@@ -178,6 +196,7 @@ WHAT_Link gblLink;
 // TOC Global Variables
 // (gblLink.reusableSlot and gblLink.commandedOutputs moved into gblLink - Nov 2026 rename pass.)
 
+// TOC Link receive flags
 // Group: WHAT_LinkRxFlags (instance gblLinkRxFlags) - FullLink's "a message arrived" flags.
 // Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
 struct WHAT_LinkRxFlags
