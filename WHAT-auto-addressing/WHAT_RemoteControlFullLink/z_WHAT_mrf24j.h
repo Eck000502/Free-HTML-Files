@@ -1,13 +1,21 @@
 
 #ifndef __WHAT_MRF24J_h
 #define __WHAT_MRF24J_h
-#define WHAT_MRF24J_VERSION 26112401
+#define WHAT_MRF24J_VERSION 26112901
+
+// ***************************
+// TableOfContents:
+// TOC Radio receive buffer
+// TOC Packet address map
+// TOC Command byte offsets
+// ***************************
 
 #include <SPI.h>
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project.
 #include "z_mrf24j_Registers.h"
 
 #//define NumBufferRxMessages 4 // Make this number larger if "registering" more messages.
+// TOC Radio receive buffer
 // Group: WHAT_Radio (instance gblRadio) - the MRF24J receive buffer (physical layer seam).
 struct WHAT_Radio
 {
@@ -46,6 +54,7 @@ WHAT_Radio gblRadio;
 //double WAKE_Timer = millis(); // Global virtual Key Timer
 //bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
 
+// TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300
 #define WHAT_ADR_PACKETLENGTH WHAT_ADR_RxSTART
 #define WHAT_ADR_HEADERLENGTH WHAT_ADR_RxSTART + 1
@@ -62,6 +71,7 @@ WHAT_Radio gblRadio;
 #define WHAT_ADR_PAYLOADSTART WHAT_ADR_RxSTART + 10
 #define WHAT_ADR_PAYLOADLENGTH WHAT_ADR_PAYLOADSTART
 
+// TOC Command byte offsets
 #define COMMAND_NUM_BYTES _index
 #define COMMAND_MID (_index + 1)
 #define COMMAND_DB1 (_index + 2)
