@@ -2,7 +2,13 @@
 #ifndef __mrf24j_registers__
 #define __mrf24j_registers__
 
-#define MRF24J_REGISTERS_VERSION 26112401   // Revision: YYMMDD## - bump ## on any change to this file.
+#define MRF24J_REGISTERS_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
+
+// ***************************
+// TableOfContents:
+// TOC Frame control and GPIO values
+// TOC Register addresses
+// ***************************
 
 // MRF24j Register Names and Addresses
 // This is a definition of CONSTANTS that will be used by the ZIGBEE.Inc file so names can be used in stead of addresses.
@@ -22,6 +28,7 @@
                     //  Found in the 802.15.4-2011 spec by searching Frame Control
 #define  MRF24J_FrameControlDefault2 0b00010001  //  Reserved (2bits),DestinationMode, Frame Version, SourceAddressMode
                     //  Found in the 802.15.4-2011 spec by searching Frame Control
+// TOC Frame control and GPIO values
 #define  MRF24J_GPIO_Rx   0b00000000 //  MRF24J40 GPIO pins - Bit4-7 = N/C, Bit3=Rx,Bit2=Tx, Bit1=2.2vPower, Bit0=N/C 
 
   // *** NOTE, execute z_GPIO_2v_On 150uS prior to sending z_GPIO_Tx 
@@ -47,6 +54,7 @@
 
 // When determining the value,  Bit0 must be 0 to read/1 to WRITE, and for bit 8 0=short addresses/1=Long address.  
 // Short Address control registers
+// TOC Register addresses
 #define  MRF24J_RXMCR  0x00 //   /TxCRCEn,Reserved,/AckEn,Reserved,PANCOORD,COORD,/RxCRCEn,/DiscardRxErr
 #define  MRF24J_PANIDL 0x01 //  (address1)READ
 #define  MRF24J_PANIDH 0x02 //  (address2)READ
