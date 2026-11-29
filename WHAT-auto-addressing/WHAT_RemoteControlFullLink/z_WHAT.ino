@@ -1,4 +1,4 @@
-#define WHAT_NETWORK_VERSION 26112704
+#define WHAT_NETWORK_VERSION 26112705
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -1347,7 +1347,7 @@ void WHAT_StateCheck(void)
   #define _RQST_ACK_DELAY 5000  // wait 5 second after requesting an ACK before using the PANID
 
   #define _WHAT_NEW_CHILD_TIME_DELAY 60000 // Only stay in new child mode for 30 seconds if not accepted earlier.
-  #define WHAT_JOIN_COOLDOWN_MS 30000 // JOIN COOLDOWN (Nov 27, 2026, Gary): after a join engagement ends with no join, a member ignores preemie searches for this long (~15 searches at the ~2 s cadence; unkeyed - a preemie's temp ID rotates every search cycle) so the lamps rest between failed attempts. A button press or a heard allow clears it instantly - it only governs the nobody-is-trying case.
+  #define WHAT_JOIN_COOLDOWN_MS 30000 // JOIN COOLDOWN (Nov 27, 2026, Gary): after a join engagement ends with no join, a member ignores preemie searches for this long (~15 searches at the ~2 s cadence; unkeyed - a preemie's temp ID rotates every search cycle) so the lamps rest between failed attempts. A heard allow (a press on another member) clears it instantly; a local press does not - it cannot be sampled at the gate, and that clause was removed the same day (Gary's call).
 
   bool default_case = true;    // Each routine will mark this as false so if NONE are executed, default will be true.
   static uint8_t _st_AbandonTries = 0;  // PROPOSED (Nov 25, 2026): how many times the leaver has sent its ABANDON_CHILD_05 in the reset ritual's confirmation wait.
@@ -2186,16 +2186,22 @@ void WHAT_StateCheck(void)
                 gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false; // Mark the reception flag as used so it is not duplicated.
                 // JOIN COOLDOWN (Nov 27, 2026, Gary): if a join engagement
                 // recently ended with no join, stay in NET_ALIVE and let the
-                // lamps rest - unless a human is acting now: this device's own
-                // button press, or an allow heard from another member, clears
-                // the cooldown and engages immediately. The window is NOT keyed
-                // to the preemie's temp ID: a preemie draws a fresh temp ID on
-                // every return to searching, so a keyed cooldown can never
-                // match the next cycle (v1 was keyed; the Nov 27, 2026 bench
-                // showed instant re-engagement). Any preemie searching during
-                // the window waits it out - a press is the way in.
-                if ((gblJoining.joinCooldownUntil > millis())
-                    && (gblMailbox.networkButton != HIGH) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04)
+                // lamps rest. The one early exit is an allow heard from
+                // another member (a human pressed there): the allow flag is
+                // latched by the receiver, so this member engages at once.
+                // A LOCAL button press deliberately does NOT clear the
+                // window: this gate is only sampled when a search arrives,
+                // so a press between searches could never be seen here -
+                // v2 carried a press clause that could not fire, removed
+                // the same day at Gary's word (the window is only 30 s,
+                // and the press's real job is the allow inside an
+                // engagement). The window is NOT keyed to the preemie's
+                // temp ID either: a preemie draws a fresh temp ID on every
+                // return to searching, so a keyed cooldown can never match
+                // the next cycle (v1 was keyed; the Nov 27, 2026 bench
+                // showed instant re-engagement). Any preemie searching
+                // during the window waits it out.
+                if ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04)
                 {
                   #ifdef CHILD_MONITOR
                   Serial.println(F("Join cooldown - ignoring this preemie for now"));
@@ -2203,7 +2209,7 @@ void WHAT_StateCheck(void)
                 }
                 else
                 {
-                gblJoining.joinCooldownUntil = 0; // Engaging: any cooldown on this attempt is over.
+                gblJoining.joinCooldownUntil = 0; // Engaging: the cooldown is over.
                 gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
                 #ifdef CHILD_MONITOR
                 Serial.print(F("gblMailbox.networkState: WHAT_PRE_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
