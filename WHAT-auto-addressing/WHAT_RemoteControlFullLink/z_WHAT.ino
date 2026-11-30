@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26113002
+#define WHAT_NETWORK_VERSION 26113003
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -68,10 +68,15 @@
 // TOC Handle the recieve payload
 
 // TOC Individual Transmit messages
-// TOC Trunk claim check
+// TOC Claim check
+// TOC Start claim check
+// TOC Offer claim check (the guard)
 // TOC Abandon this device's parent
 // TOC Abandon received from a child
 // TOC Join completion and commit-on-confirm
+// TOC Birth announcement
+// TOC Birth relay check
+// TOC Join completion transmit
 // TOC Proof: parent challenges a returning child
 // TOC Proof: answer a challenge, self-resign on rejection
 // TOC Check if the network is alive and give its status to the network status and light.
@@ -438,6 +443,7 @@ void WHAT_begin(void)
   RegisterWHATMessage (REQUEST_JOIN_NETWORK_03, &Rx_REQUEST_JOIN_NETWORK_03); // This is an entry that will not change.
   RegisterWHATMessage (NETWORK_ALERT_PREEMIE_03, &Rx_NETWORK_ALERT_PREEMIE_03); // This is an entry that will not change.
   RegisterWHATMessage (PROPOSE_CHILD_NUMBER_05, &Rx_PROPOSE_CHILD_NUMBER_05); // This is an entry that will not change.
+  RegisterWHATMessage (NETWORK_JOIN_COMPLETE_03, &Rx_NETWORK_JOIN_COMPLETE_03); // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): registered permanently so EVERY member hears every birth - a member in an offer state stands down, and a member with children relays the birth down its subtree. (Before this it rode the reusable slot, armed only by a joining preemie in WHAT_PRE_CONFIRM_NEW_CHILD.)
   RegisterWHATMessage (ABANDON_CHILD_05, &Rx_ABANDON_CHILD_05); // This is an entry that will not change.
   RegisterWHATMessage (REPLY_ABANDON_CONFIRM_03, &Rx_REPLY_ABANDON_CONFIRM_03); // This is an entry that will not change. (PROPOSED, Nov 25, 2026)
   RegisterWHATMessage (REQUEST_PROOF_03, &Rx_REQUEST_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
@@ -491,6 +497,7 @@ void Loop_WHAT(void)
 
   WHAT_LinkDispatch();  // LINK TABLE IN THE BASE (Nov 30, 2026): match this pass's staged value packets against the entry table. (Before the split this ran from Loop_WHAT_LINK; the table is base infrastructure now, so its dispatch runs with the base loop. The app renders applied outputs after Loop_WHAT returns.)
   WHAT_LinkDumpCheck();  // Pace out REPLY packets for a pending GET.
+  WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
 
 
 }
@@ -1149,7 +1156,7 @@ void Rx_CMD_DIG01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.commandedOutputs = _WHAT_Rx_Packet.payload[_index + 3];
   gblLinkRxFlags.f_CMD_DIG01_04 = true;
    #ifdef LINK_VERBOSE
-   Serial.println(F("Rx Digital Command"));   // Arrival only (Nov 30, 2026), as for PWM above.
+   Serial.println(F("Rx Digital staged"));   // Arrival only (Nov 30, 2026): staging is not application - WHAT_LinkDispatch reports an applied change as "Rx Digital Command" under LINK_MONITOR. (Renamed Nov 30, 2026, so the arrival line and the applied line cannot be confused.)
    #endif
 }
 
@@ -1171,7 +1178,7 @@ void Rx_CMD_PWM01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   }
   gblLinkRxFlags.f_CMD_PWM01_04 = true;
    #ifdef LINK_VERBOSE
-   Serial.println(F("Rx PWM Command"));   // Arrival only (Nov 30, 2026): whether it changed anything is reported by WHAT_LinkDispatch under LINK_MONITOR.
+   Serial.println(F("Rx PWM staged"));   // Arrival only (Nov 30, 2026): whether it changed anything is reported by WHAT_LinkDispatch as "Rx PWM Command" under LINK_MONITOR. (Renamed Nov 30, 2026, so the arrival line and the applied line cannot be confused.)
    #endif
 }
 
@@ -1322,7 +1329,7 @@ void Rx_GET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.dumpEndPending = false;
   gblLink.dumpNextAt = millis() + (_broadcast ? (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS : 0);
   gblLink.dumpActive = true;
-   #ifdef LINK_VERBOSE
+   #ifdef LINK_MONITOR
    WHAT_MonHexC(F("GET entries from "), _WHAT_Rx_Packet.sourceaddress); WHAT_MonDec(F(" selector "), _selector);
    #endif
 }
@@ -1424,7 +1431,7 @@ void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.replyChannel = _WHAT_Rx_Packet.payload[_index + 9];
   gblLink.replyFlags = _WHAT_Rx_Packet.payload[_index + 10];
   gblLinkRxFlags.f_REPLY_LINK_ENTRY_03 = true;
-   #ifdef LINK_VERBOSE
+   #ifdef LINK_MONITOR
    if (gblLink.replyEntry >= 0xFF)
    {
      WHAT_MonHex(F("list end from "), gblLink.replyFrom);
@@ -1784,14 +1791,15 @@ void Tx_REQUEST_ACK_03(void)
 }
 
 // TOC Individual Transmit messages
-// PROPOSED (Nov 25, 2026): the trunk claim check. The same REQUEST_ACK_03
-// message founding uses, but addressed to ONE candidate trunk address on THIS
+// PROPOSED (Nov 25, 2026): the claim check. The same REQUEST_ACK_03
+// message founding uses, but addressed to ONE candidate address on THIS
 // network: the MAC receive filter passes directed traffic only to its
 // destination, so only a device actually holding that address can hear the
 // request, and its REPLY_ACKNOWLEDGE_03 then means "claimed". Silence means
-// the trunk address is free.
-// TOC Trunk claim check
-void Tx_TRUNK_CLAIM_CHECK(uint16_t _candidate)
+// the address is free. (Nov 30, 2026: renamed from Tx_TRUNK_CLAIM_CHECK -
+// the guard now claim-checks every offered address, not only trunks.)
+// TOC Claim check
+void Tx_CLAIM_CHECK(uint16_t _candidate)
 {
     WHAT_Packet _WHAT_Tx_Packet;
     WHAT_TxStart(_WHAT_Tx_Packet, false, _candidate, mySourceAddress, REQUEST_ACK_03, 4);   // Ask the candidate address itself. (Its copied length bytes were the 3/2 bug - fixed Nov 25, 2026.)
@@ -1801,13 +1809,34 @@ void Tx_TRUNK_CLAIM_CHECK(uint16_t _candidate)
     #endif
 }
 
+// TOC Start claim check
+// CLAIM CHECK START (Nov 30, 2026): the shared arming for one claim check -
+// record the candidate, clear the answer flag, set the silence deadline,
+// ask the address (Tx_CLAIM_CHECK), and aim the reusable registry slot at
+// the reply. Called from both candidate paths in Tx_PROPOSE_CHILD_NUMBER_05
+// (trunk and fill), so the arming exists in exactly one place.
+void WHAT_StartClaimCheck(uint16_t _candidate, bool _isTrunk, uint8_t _slot)
+{
+  gblJoining.claimCandidate = _candidate;
+  gblJoining.claimIsTrunk = _isTrunk;
+  gblJoining.claimSlot = _slot;
+  gblJoining.ackSourceAddress = 0xFFFF;
+  gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;
+  gblJoining.claimDeadline = millis() + WHAT_CLAIM_CHECK_MS;
+  gblJoining.claimPending = true;
+  gblJoining.claimPassed = false;
+  Tx_CLAIM_CHECK(_candidate);
+  gblRegistry.message[gblRegistry.reusableSlot].MessageID = REPLY_ACKNOWLEDGE_03;
+  gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_REPLY_ACKNOWLEDGE_03;
+}
+
 // TOC Individual Recieve messages 
 // gblRegistry.reusableSlot 
 void Rx_REPLY_ACKNOWLEDGE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
 // Rx Message flags
   gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = true;       // While a new network is forming, requests existing network to claim its PANID
-  gblJoining.ackSourceAddress = _WHAT_Rx_Packet.sourceaddress;  // PROPOSED (Nov 25, 2026): who answered. The trunk claim check matches this against its candidate; founding ignores the field.
+  gblJoining.ackSourceAddress = _WHAT_Rx_Packet.sourceaddress;  // PROPOSED (Nov 25, 2026): who answered. The claim check matches this against claimCandidate; founding ignores the field.
     #ifdef CHILD_MONITOR
     WHAT_MonDec(F("ack from PAN "), _WHAT_Rx_Packet.pan_id);
     //Serial.print(F("Undefined Preemie state : ")); Serial.println(gblMailbox.networkState,HEX);
@@ -2809,8 +2838,7 @@ void WHAT_StateCheck(void)
       if(gblMailbox.networkState == WHAT_PRE_CONFIRM_NEW_CHILD )//       case WHAT_PRE_CONFIRM_NEW_CHILD:
       {
            default_case = false;  // Used to verify that one of the cases executed.
-          gblRegistry.message[gblRegistry.reusableSlot].MessageID = NETWORK_JOIN_COMPLETE_03;
-          gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_NETWORK_JOIN_COMPLETE_03; // Message callback set here to collect the responses
+          // BIRTH ANNOUNCEMENT (Nov 30, 2026): NETWORK_JOIN_COMPLETE_03 is registered permanently (see WHAT_begin), so no reusable-slot arming is needed here - the permanent callback validates the proof and sets the same flag this state waits on.
           gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
            gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 = false;    // Clear the message flag so only new messages will be used.
         gblScratch.timer1 = millis() + 1000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirm window never got set, so 'Join timed out' fired almost immediately.
@@ -3168,10 +3196,13 @@ void WHAT_StateCheck(void)
           // Inform the network that this device has a child spot open while a preemie is trying to join.
           gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; // clear the message flag when it is used.
           gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY;  //This state will only remain active a short time.
-          // PROPOSED (Nov 25, 2026): a new offer attempt re-runs any trunk claim check from scratch.
-          gblJoining.trunkCandidate = 0xFFFF;
-          gblJoining.trunkClaimPending = false;
-          gblJoining.trunkClaimPassed = false;
+          // PROPOSED (Nov 25, 2026): a new offer attempt re-runs any claim check from scratch.
+          gblJoining.claimCandidate = 0xFFFF;
+          gblJoining.claimPending = false;
+          gblJoining.claimPassed = false;
+          gblJoining.claimIsTrunk = false;   // THE GUARD (Nov 30, 2026): no candidate is under check yet, and none has been found claimed this attempt.
+          gblJoining.claimSkipMask = 0;
+          gblJoining.claimExhausted = false;
           // Send out a proposal for a child
           Tx_PROPOSE_CHILD_NUMBER_05();
           // There are seperate state machines for preemies and members, each handle the NETWORK_ALLOW_PREEMIE_04 state, but in different state machines.
@@ -3186,24 +3217,49 @@ void WHAT_StateCheck(void)
       // The network has approved for the new child to be added and THIS device has an available child slot.
       // A proposed child address was sent.  The child will now decide which parent it wants.
       
-      // PROPOSED (Nov 25, 2026): a trunk offer waits on its ACK claim check first.
-      if (gblJoining.trunkClaimPending)
+      // PROPOSED (Nov 25, 2026): an offer waits on its ACK claim check first.
+      // THE GUARD (Nov 30, 2026): every offered address is claim-checked -
+      // trunk candidates since Nov 25, 2026, fill candidates from today.
+      if (gblJoining.claimExhausted)
+      { // Every fill candidate this attempt was already claimed (on the air,
+        // or standing in my own table): there is nothing safe to offer.
+        gblJoining.claimExhausted = false;
+        #ifdef CHILD_MONITOR
+          Serial.println(F("no child to offer"));
+        #endif
+        gblMailbox.networkState = WHAT_PRE_NET_ALIVE;
+      }
+      if (gblJoining.claimPending)
       {
-        if (gblRxFlags.f_REPLY_ACKNOWLEDGE_03 && (gblJoining.ackSourceAddress == gblJoining.trunkCandidate))
-        { // The trunk address itself answered - it is already claimed. Make no offer.
-          gblJoining.trunkClaimPending = false;
+        if (gblRxFlags.f_REPLY_ACKNOWLEDGE_03 && (gblJoining.ackSourceAddress == gblJoining.claimCandidate))
+        { // The address itself answered - it is already claimed.
+          gblJoining.claimPending = false;
           gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;
-          #ifdef CHILD_MONITOR
-            Serial.print(F("Trunk address already claimed: 0x")); Serial.println(gblJoining.trunkCandidate,HEX);
-          #endif
-          gblMailbox.networkState = WHAT_PRE_NET_ALIVE;
+          if (gblJoining.claimIsTrunk)
+          { // A claimed trunk ends the offer - there is no next trunk to try.
+            #ifdef CHILD_MONITOR
+              Serial.print(F("Trunk address already claimed: 0x")); Serial.println(gblJoining.claimCandidate,HEX);
+            #endif
+            gblMailbox.networkState = WHAT_PRE_NET_ALIVE;
+          }
+          else
+          { // THE GUARD: a claimed fill address is SKIPPED, not fatal - mask
+            // its slot and let the proposer hunt the next candidate (which
+            // gets its own claim check). If none is left, the proposer sets
+            // claimExhausted and the check above stands this state down.
+            #ifdef CHILD_MONITOR
+              WHAT_MonHex(F("claimed - skipping "), gblJoining.claimCandidate);
+            #endif
+            gblJoining.claimSkipMask |= ((uint16_t)1 << gblJoining.claimSlot);
+            Tx_PROPOSE_CHILD_NUMBER_05();
+          }
         }
-        else if (millis() >= gblJoining.trunkClaimDeadline)
-        { // Silence for the full window: the trunk address is free. Offer it now.
-          gblJoining.trunkClaimPending = false;
-          gblJoining.trunkClaimPassed = true;
+        else if (millis() >= gblJoining.claimDeadline)
+        { // Silence for the full window: the address is free. Offer it now.
+          gblJoining.claimPending = false;
+          gblJoining.claimPassed = true;
           Tx_PROPOSE_CHILD_NUMBER_05();
-          gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY;  // Fresh window for the preemie to accept the trunk offer.
+          gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY;  // Fresh window for the preemie to accept the offer.
         }
       }
 
@@ -3236,16 +3292,13 @@ void WHAT_StateCheck(void)
             //Serial.println(F("Child accepted."));
             //Serial.println(F("PANID\tMyChild\tmyLatchkey\tmyRelationship"));
             //Serial.print(gblNetwork.panID);Serial.print(gblNetwork.children[_myChild_available_Index].ChildAddress);Serial.print(gblNetwork.children[_myChild_available_Index].LatchKeyValue);Serial.println(gblNetwork.children[_myChild_available_Index].RelationshipType);
-             WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
              // Broadcast (the Birth Announcement): the unconfirmed child's address
              // is still FFFF, so the broadcast copy is the one it can receive.
-             // (The hand-rolled total was 11/10 with a phantom byte - Nov 25, 2026.)
-             uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, NETWORK_JOIN_COMPLETE_03, 10);
-            _WHAT_Tx_Packet.payload[_index++] = highByte(gblScratch.u16_1);  // FIX (Nov 24, 2026): child address, handed off by Rx_ACCEPT_PARENT_06 - the broadcast announcement is the copy an unconfirmed child can actually receive (its address is still FFFF, so the directed copy is filtered out).
-            _WHAT_Tx_Packet.payload[_index++] = lowByte(gblScratch.u16_1);
-            // STEP 1 (Nov 24, 2026): the same proof as the directed copy - WHAT_Mix32(latchkey, confirm nonce, PANID | child address), from the u32 hand-offs - instead of the latchkey itself.
-            WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _index, WHAT_Mix32(gblScratch.u32_1, gblScratch.u32_2, (((uint32_t)gblNetwork.panID) << 16) | gblScratch.u16_1)); _index += 4;
-           WHAT_TransmitPacket(_WHAT_Tx_Packet);
+             // (Built by Tx_JOIN_COMPLETE_03 since Nov 30, 2026; the child address
+             // and the proof inputs are handed off by Rx_ACCEPT_PARENT_06 in the
+             // scratch fields - the proof is WHAT_Mix32(latchkey, confirm nonce,
+             // PANID | child address), never the latchkey itself.)
+             Tx_JOIN_COMPLETE_03(0xFFFF, mySourceAddress, gblScratch.u16_1, WHAT_Mix32(gblScratch.u32_1, gblScratch.u32_2, (((uint32_t)gblNetwork.panID) << 16) | gblScratch.u16_1));
            #ifdef CHILD_MONITOR
            Serial.print(F("\nbirth announcement"));
            #endif
@@ -3575,23 +3628,16 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         WHAT_MonHexC(F("PAN "), gblNetwork.panID); WHAT_MonHexC(F(" child "), gblNetwork.children[_myChild_available_Index].ChildAddress); WHAT_MonHexC(F(" key "), gblNetwork.children[_myChild_available_Index].LatchKeyValue); WHAT_MonHex(F(" rel "), gblNetwork.children[_myChild_available_Index].RelationshipType);
         #endif
 
-      // Indicate that the parent accepts the child also!
-      // #define NETWORK_JOIN_COMPLETE_03    0xF020   // 1 byte length, 2 byte command  // Sent by new parent (Birth Announcement)
-        WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-        _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-        _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-        _WHAT_Tx_Packet.destination = gblNetwork.children[_myChild_available_Index].ChildAddress;   // Send this to the child.
-        _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-        uint8_t _index = 0;
-        _WHAT_Tx_Packet.payload[_index++] = 10; //Total payload length (including this byte) - FIX (Nov 25, 2026, pre-approved by Gary): was 11 - see the broadcast copy in WHAT_NEW_CHILD_OFFER for the phantom-byte note.
-        _WHAT_Tx_Packet.payload[_index++] = 9; //MID size (for the 2nd message) - FIX (Nov 25, 2026): was 10, same phantom byte.
-        _WHAT_Tx_Packet.payload[_index++] = highByte(NETWORK_JOIN_COMPLETE_03);// 1 byte length, 2 byte command, 2 byte child address, 4 byte proof // Any device that has open child slots replies to request (REQUEST_JOIN_NETWORK_02).
-        _WHAT_Tx_Packet.payload[_index++] = lowByte(NETWORK_JOIN_COMPLETE_03); //in order to support multibyte MIDs, put the high byte first.
-        _WHAT_Tx_Packet.payload[_index++] = highByte(_WHAT_Rx_Packet.sourceaddress);  // FIX (Nov 24, 2026): the child address and latchkey the format calls for were never sent, so the child's confirmation check could never pass.
-        _WHAT_Tx_Packet.payload[_index++] = lowByte(_WHAT_Rx_Packet.sourceaddress);
-        // STEP 1 (Nov 24, 2026): a PROOF replaces the latchkey echo - WHAT_Mix32(latchkey, the child's confirm nonce, PANID | child address). Only a parent that actually received and stored the latchkey can produce it, and the latchkey itself never crosses the air a second time.
-        WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _index, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress)); _index += 4;
-         WHAT_TransmitPacket(_WHAT_Tx_Packet);
+      // Indicate that the parent accepts the child also! The directed copy of
+      // NETWORK_JOIN_COMPLETE_03, sent to the child (the broadcast Birth
+      // Announcement follows in WHAT_NEW_CHILD_OFFER). Built by
+      // Tx_JOIN_COMPLETE_03 since Nov 30, 2026 (it was hand-rolled here -
+      // see that builder for the phantom-byte history). STEP 1 (Nov 24,
+      // 2026): the proof is WHAT_Mix32(latchkey, the child's confirm nonce,
+      // PANID | child address) - only a parent that actually received and
+      // stored the latchkey can produce it, and the latchkey itself never
+      // crosses the air a second time.
+        Tx_JOIN_COMPLETE_03(gblNetwork.children[_myChild_available_Index].ChildAddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
 
           WHAT_StoreEEPROM();
       }
@@ -3627,6 +3673,28 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
     }
 }
 
+// TOC Join completion transmit
+// JOIN COMPLETION TRANSMIT (Nov 30, 2026): the three constructions of
+// NETWORK_JOIN_COMPLETE_03 - the directed copy to the newborn (in
+// Rx_ACCEPT_PARENT_06), the broadcast Birth Announcement (in
+// WHAT_NEW_CHILD_OFFER), and a member's relay of a heard birth (in
+// WHAT_BirthRelayCheck) - share this one builder, so the packet's
+// length bytes and payload layout live in exactly one place. (The
+// directed copy was hand-rolled until today - the last hand-written
+// length bytes in the join path, and the site of the Nov 25, 2026
+// phantom-byte fix. The Add-to-Tx direction Gary endorsed Nov 29,
+// 2026: a builder that owns the length bytes cannot grow a phantom
+// byte at one site only.)
+void Tx_JOIN_COMPLETE_03(uint16_t _destination, uint16_t _source, uint16_t _child, uint32_t _proof)
+{
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, _destination, _source, NETWORK_JOIN_COMPLETE_03, 10);
+  _WHAT_Tx_Packet.payload[_index++] = highByte(_child);
+  _WHAT_Tx_Packet.payload[_index++] = lowByte(_child);
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _index, _proof); _index += 4;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+
 // *****************
 // TOC Individual Recieve messages
 // TOC Join completion and commit-on-confirm
@@ -3640,6 +3708,44 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // NETWORK_JOIN_COMPLETE_03 payload layout: length, MID length, command, 2 byte child address, 4 byte proof.
   uint16_t _Rx_ChildAddress = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
   uint32_t _Rx_Proof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 5);  // STEP 1: proof at +5..+8.
+  // TOC Birth announcement
+  // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary's rule): this message is a
+  // network-wide event, not only the newborn's commit trigger - it is
+  // registered permanently, so every member hears every birth. A member
+  // (address set, and not the announcer - a relay of my own birth coming
+  // back to me carries my own source and is skipped) does two things
+  // with a birth: (1) if it is sitting in a join offer state, it stands
+  // down to NetAlive at once - the searching preemie has been born
+  // somewhere, so its own engagement is over (NO cooldown: the
+  // engagement ended in a join, just not through this member); (2) if
+  // it has children of its own, it owes the birth one re-transmission
+  // down its subtree, staged here and sent by WHAT_BirthRelayCheck, so
+  // members beyond the announcer's range hear it too. The newborn
+  // itself still holds address 0xFFFF at this moment, so it skips both
+  // duties and only runs the commit validation below.
+  if ((mySourceAddress < 0xFFFF) && (_WHAT_Rx_Packet.sourceaddress != mySourceAddress))
+  {
+    if ((gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ) || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER) || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER))
+    {
+      gblJoining.claimPending = false;      // A claim check in flight is moot - the engagement is over.
+      gblJoining.claimPassed = false;
+      gblJoining.replaceOffer = false;      // Mirror the offer-timeout cleanup: no stale arming survives the engagement.
+      gblJoining.heardReplaceIntent = false;
+      #ifdef CHILD_MONITOR
+        WHAT_MonHex(F("birth - standing down "), _Rx_ChildAddress);
+      #endif
+      gblMailbox.networkState = WHAT_PRE_NET_ALIVE;
+    }
+    bool _haveChild = false;
+    for (uint8_t _ci = 1; _ci < ChildMaxIndex; _ci++) { if (gblNetwork.children[_ci].ChildAddress < 0xFFFF) { _haveChild = true; break; } }
+    if (_haveChild && !((_Rx_ChildAddress == gblJoining.lastBirthChild) && ((millis() - gblJoining.lastBirthAt) < WHAT_BIRTH_DEDUPE_MS)))
+    {
+      gblJoining.birthChild = _Rx_ChildAddress;
+      gblJoining.birthSource = _WHAT_Rx_Packet.sourceaddress;
+      gblJoining.birthProof = _Rx_Proof;
+      gblJoining.birthRelayPending = true;
+    }
+  }
   // STEP 1 (Nov 24, 2026): the parent proves it holds the latchkey by mixing
   // it with the confirm nonce this device sent in its ACCEPT - the latchkey
   // itself is never re-transmitted, so this check replaces the old
@@ -3653,6 +3759,28 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 
   }
 
+}
+
+// TOC Birth relay check
+// BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): the send half of the relay -
+// the receive hook in Rx_NETWORK_JOIN_COMPLETE_03 only stages the birth
+// (callbacks in this codebase set up work; the loop performs it). The
+// re-transmission is faithful: broadcast, the ORIGINAL parent's source
+// address, the child address and proof verbatim - the same construction
+// as the announcer's own broadcast copy in WHAT_NEW_CHILD_OFFER. A
+// member that missed the original hears the birth; a newborn that
+// missed its own announcement can still validate the relayed copy and
+// commit from it.
+void WHAT_BirthRelayCheck(void)
+{
+  if (!gblJoining.birthRelayPending) return;
+  gblJoining.birthRelayPending = false;
+  Tx_JOIN_COMPLETE_03(0xFFFF, gblJoining.birthSource, gblJoining.birthChild, gblJoining.birthProof);
+  gblJoining.lastBirthChild = gblJoining.birthChild;
+  gblJoining.lastBirthAt = millis();
+  #ifdef CHILD_MONITOR
+    WHAT_MonHex(F("birth relayed "), gblJoining.birthChild);
+  #endif
 }
 
 // *****************
@@ -3699,10 +3827,22 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
   while((_i < 16) & (_myChild_available_Index ==0))
   {
     // Check each index. If the source address is available (0xFFFF), capture that index, and stop the loop.
-    if( gblNetwork.children[_i].ChildAddress < 0xFFFF) {_i++;}else{_myChild_available_Index = _i;}
+    // THE GUARD (Nov 30, 2026): a slot masked in claimSkipMask was already found claimed during this attempt - skip it too.
+    if( gblNetwork.children[_i].ChildAddress < 0xFFFF) {_i++;}
+    else if (gblJoining.claimSkipMask & ((uint16_t)1 << _i)) {_i++;}
+    else{_myChild_available_Index = _i;}
     //Serial.print("Address/_i");Serial.print(gblNetwork.children[_i].ChildAddress);Serial.println(_i);
   }
   
+  if (_myChild_available_Index == 0)
+  {
+    // THE GUARD (Nov 30, 2026): no unmasked blank slot - either the table is
+    // full, or every remaining candidate was found claimed this attempt.
+    // Either way there is nothing to offer; the offer state reads this and
+    // stands down instead of waiting out its timer.
+    gblJoining.claimExhausted = true;
+  }
+
   if ((_myChild_available_Index >0) & (_myChild_available_Index < 16)) //if the index is 16, then no slots available.  Address 0 is indistinguishable from parent, and is not allowed.
   {
     // Child slot is available.
@@ -3766,11 +3906,11 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
         #endif
         return;
       #endif
-      if (gblJoining.trunkClaimPassed && (gblJoining.trunkCandidate == _trunkCandidate))
+      if (gblJoining.claimPassed && (gblJoining.claimCandidate == _trunkCandidate))
       {
         gblJoining.sourceAddress = _trunkCandidate;  // Claim check passed - offer the trunk address (transmit block below).
       }
-      else if (gblJoining.trunkClaimPending)
+      else if (gblJoining.claimPending)
       {
         return;  // Claim check still running - the WHAT_NEW_CHILD_OFFER state resolves it.
       }
@@ -3778,17 +3918,8 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       {
         // Start the claim check: ask the candidate address for an ACK and wait
         // out the silence window (the same 5 s founding uses, _RQST_ACK_DELAY).
-        gblJoining.trunkCandidate = _trunkCandidate;
-        gblJoining.ackSourceAddress = 0xFFFF;
-        gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;
-        gblJoining.trunkClaimDeadline = millis() + 5000;
-        gblJoining.trunkClaimPending = true;
-        Tx_TRUNK_CLAIM_CHECK(_trunkCandidate);
-        gblRegistry.message[gblRegistry.reusableSlot].MessageID = REPLY_ACKNOWLEDGE_03;
-        gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_REPLY_ACKNOWLEDGE_03;
-        #ifdef CHILD_MONITOR
-          WHAT_MonHex(F("claim check "), _trunkCandidate);
-        #endif
+        // (A claimed trunk ends the offer - there is no next trunk to skip to.)
+        WHAT_StartClaimCheck(_trunkCandidate, true, 0xFF);
         return;
       }
     }
@@ -3798,6 +3929,33 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       gblJoining.sourceAddress = (_myChild_available_Index) << ( ((_myPath > 0x0) * 4) + ((_myPath > 0x0F) * 4) );
       //Serial.print("Calc child address "); Serial.println(_proposed_child_address,HEX);
       gblJoining.sourceAddress |= mySourceAddress; // This incorporates the parent address (and its trunk digit) into the child's address.
+      // TOC Offer claim check (the guard)
+      // THE GUARD (Nov 30, 2026, Gary's cover from Nov 28, 2026, smallest
+      // first): before this address is offered, ask the address itself to
+      // claim itself - the same claim check the trunk path uses. My child
+      // table cannot see every holder: a child whose parent was replaced -
+      // or whose parent left and rejoined, as unit3 did on the bench today
+      // - holds its address while the new parent's table stands blank, and
+      // offering that address would mint a duplicate. A holder sitting in
+      // NetAlive answers a directed REQUEST_ACK (its registry slot parks
+      // on that message); silence for WHAT_CLAIM_CHECK_MS frees the
+      // address. A claimed fill address is SKIPPED by the offer state (its
+      // slot is masked in claimSkipMask), never offered.
+      if (gblJoining.claimPassed && (gblJoining.claimCandidate == gblJoining.sourceAddress))
+      {
+        // Claim check passed - fall through and offer it (transmit block below).
+      }
+      else if (gblJoining.claimPending)
+      {
+        return;  // A claim check is still running - the WHAT_NEW_CHILD_OFFER state resolves it.
+      }
+      else
+      {
+        // Start the claim check: ask the candidate address for an ACK and
+        // wait out the silence window (WHAT_CLAIM_CHECK_MS).
+        WHAT_StartClaimCheck(gblJoining.sourceAddress, false, _myChild_available_Index);
+        return;
+      }
     }
     // *******  NOTE:  This gblJoining.sourceAddress is checked when recieving ACCEPT_PARENT_06 *********** // 
     //Serial.print("mySource"); Serial.println(mySourceAddress,HEX);
