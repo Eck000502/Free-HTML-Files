@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26113001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
 
@@ -163,8 +163,8 @@ void Rx_CMD_DIG01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.commandedDigMask = _WHAT_Rx_Packet.payload[_index + 2];
   gblLink.commandedOutputs = _WHAT_Rx_Packet.payload[_index + 3];
   gblLinkRxFlags.f_CMD_DIG01_04 = true;
-   #ifdef LINK_MONITOR
-   Serial.println(F("Rx Digital Command"));
+   #ifdef LINK_VERBOSE
+   Serial.println(F("Rx Digital Command"));   // Arrival only (Nov 30, 2026), as for PWM above.
    #endif
 }
 
@@ -185,8 +185,8 @@ void Rx_CMD_PWM01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     gblLink.commandedPWM[_channel - 1] = _WHAT_Rx_Packet.payload[_index + 3];
   }
   gblLinkRxFlags.f_CMD_PWM01_04 = true;
-   #ifdef LINK_MONITOR
-   Serial.println(F("Rx PWM Command"));
+   #ifdef LINK_VERBOSE
+   Serial.println(F("Rx PWM Command"));   // Arrival only (Nov 30, 2026): whether it changed anything is reported by WHAT_LinkDispatch under LINK_MONITOR.
    #endif
 }
 
@@ -537,6 +537,9 @@ void WHAT_LinkDispatch(void)
         }
       }
       if (_applied) gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED = true;
+       #ifdef LINK_MONITOR
+       if (_applied) Serial.println(F("Rx PWM Command"));   // Change-only (Nov 30, 2026, Gary): a broadcast that changed no output stays silent.
+       #endif
       // A broadcast that matched nothing is simply not for this device.
     }
   }
@@ -573,6 +576,9 @@ void WHAT_LinkDispatch(void)
         }
       }
       if (_applied) gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED = true;
+       #ifdef LINK_MONITOR
+       if (_applied) Serial.println(F("Rx Digital Command"));   // Change-only (Nov 30, 2026), as for PWM above.
+       #endif
       // A broadcast that matched nothing is simply not for this device.
     }
   }
