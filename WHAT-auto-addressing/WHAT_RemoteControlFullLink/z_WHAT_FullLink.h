@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26112901
+#define WHAT_FULLLINK_VERSION 26112902
 
 // ***************************
 // TableOfContents:
@@ -71,6 +71,7 @@ device's ordinary value broadcasts are all a source ever sends.
 
 // TOC Link configuration
 #define LINK_MONITOR  1   // ON in this folder (Nov 27, 2026): first bench of the entry-table build - the link narrative stays visible. Turn off for a production build.
+//#define LINK_VERBOSE  1   // SIZE (Nov 29, 2026): the entry-table dumps (set / GET / reply listings). Split out of LINK_MONITOR so the link story fits the Nano with the other monitors on; works with or without LINK_MONITOR.
 
 // These were originally only going to be DIGITAL values. PWM REPLACEMENT
 // (Nov 27, 2026, Gary's call): the link carries each input as a 0-100
