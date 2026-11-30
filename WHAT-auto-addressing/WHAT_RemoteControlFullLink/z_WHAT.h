@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26113003
+#define WHAT_SOFTWARE_VERSION 26113004
 
 // ***************************
 // TableOfContents:
@@ -48,8 +48,8 @@
 //#define RX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define TX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
-//#define CHILD_MONITOR true   // Gives serial monitor text during linking process.
-//#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR.
+#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it.
+#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
 #define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build.
 //#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
@@ -234,7 +234,7 @@ WHAT_Mailbox gblMailbox;
 #ifdef AUTO_ADDRESSING
 
 #define ChildMaxIndex 15
-#define WHAT_CLAIM_CHECK_MS 5000 // CLAIM CHECK (Nov 25, 2026 trunk; Nov 30, 2026 the guard): how long an offerer listens for a REPLY_ACKNOWLEDGE_03 after asking a candidate address to claim itself - the same 5 s silence window founding uses. Silence means the address is free to offer.
+#define WHAT_CLAIM_CHECK_MS 2000 // CLAIM CHECK (Nov 25, 2026 trunk; Nov 30, 2026 the guard): how long an offerer listens for a REPLY_ACKNOWLEDGE_03 after asking a candidate address to claim itself. Silence means the address is free to offer. SHORTENED 5000 -> 2000 (Nov 30, 2026, Gary): the preemie collects offers for only 5 s from the ALLOW, so a 5 s check landed the PROPOSE at/past the window's close and the join failed on the bench; a live holder answers a directed check within milliseconds (its registry sits parked on REQUEST_ACK), so 2 s keeps a wide margin and lands the offer ~2 s into the window.
 #define WHAT_BIRTH_DEDUPE_MS 10000 // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): a member with children re-transmits a birth once; copies of the same birth (the original plus other members' relays) arriving within this window do not trigger a second relay.
 // Group: WHAT_Joining (instance gblJoining) - an offer in progress while a preemie joins.
 // These only have meaning during joining; reset them together when a join ends or times out.
