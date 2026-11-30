@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_MRF24J_h
 #define __WHAT_MRF24J_h
-#define WHAT_MRF24J_VERSION 26112901
+#define WHAT_MRF24J_VERSION 26112902
 
 // ***************************
 // TableOfContents:
