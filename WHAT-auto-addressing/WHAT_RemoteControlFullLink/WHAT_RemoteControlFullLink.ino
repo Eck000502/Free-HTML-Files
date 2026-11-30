@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26113001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -51,6 +51,8 @@
 // control messages are BROADCAST - on a two-board bench that behaves exactly like the
 // old fixed peer link; on a bigger network, every member hears and decides.
 #define TRANSMIT_DELAY 500
+#define SEND_ON_CHANGE_PERCENT 5   // Send-on-change (Nov 30, 2026, Gary): Loop_SendData transmits when any channel's percent has moved at least this much since the last send...
+#define TRANSMIT_REFRESH 10000     // ...or when this many ms have passed since the last send (slow refresh: missed packets self-heal, and a unit that just joined still learns the current values).
 
 #define PWM_TICKS_PER_CYCLE 100  // Interrupt PWM (Nov 26, 2026): the Timer2 ISR ticks every 25 us; 100 ticks = one 2.5 ms cycle = 400 Hz, and 1 tick = 1% of duty. (Replaces SOFTWARE_PWM_PERIOD_MS - the old loop-driven software PWM ran at 100 ms / 10 Hz.)
 
@@ -831,17 +833,19 @@ void Loop_SendData(void)
 {
 
   static unsigned long _transmit_delay = millis();
+  static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;   // Last transmitted percents (0xFF = never sent, so the first check always sends).
+  static unsigned long _st_lastSendAt = 0;   // millis() of the last transmission, for the slow refresh.
 
   if(_transmit_delay <= millis())
   {
+    _transmit_delay = millis() + TRANSMIT_DELAY;  // Re-arm the check first: every path below (gate, no-change, send) leaves it set.
     // PORT (Nov 24, 2026, Gary's call): joined-only send gate. A device that has not
     // joined a network yet (still a preemie, address 0xFFFF) stays silent - the old
     // code had no network state and broadcast unconditionally, which would let two
     // un-joined boards drive each other's FETs during setup.
     if(mySourceAddress >= 0xFFFF)
     {
-      _transmit_delay = millis() + TRANSMIT_DELAY;  // Check again next cycle.
-      return;
+      return;  // (The check timer was re-armed at the top of this pass.)
     }
     WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
     _WHAT_Tx_Packet.WHAT_DATA_MESSAGE; 
@@ -850,9 +854,18 @@ void Loop_SendData(void)
     _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // PORT: my auto-addressed identity (was the hardcoded SOURCEADDRESS define).
 
     uint8_t _index = 1;
-    uint8_t _AnalogToPWM;
+    // SEND-ON-CHANGE (Nov 30, 2026, Gary's call): the percents are computed first,
+    // and the packet below is built and sent only when one of them has moved at
+    // least SEND_ON_CHANGE_PERCENT since the last send - or when TRANSMIT_REFRESH
+    // ms have passed since the last send (the slow refresh). Before this, the app
+    // broadcast every TRANSMIT_DELAY whether or not anything had changed.
     uint16_t _supply_mV = getSupplyMillivolts();  // One supply snapshot for all three channels (the float code re-measured per channel).
-    _transmit_delay = millis() + TRANSMIT_DELAY;  // reset the timer.
+    uint8_t _pwm1 = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // INTEGER MATH (Nov 30, 2026): the + _supply_mV/2 term IS the Nov 26, 2026 rounding fix (was +0.5 before the float conversion, which truncated - 29.97% was sent as 29). Values still round to the nearest percent.
+    uint8_t _pwm2 = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
+    uint8_t _pwm3 = (uint8_t)constrain(((uint32_t)analog_mV3 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
+    bool _moved = (abs((int)_pwm1 - (int)_st_sent1) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm2 - (int)_st_sent2) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm3 - (int)_st_sent3) >= SEND_ON_CHANGE_PERCENT);
+    if (!_moved && ((millis() - _st_lastSendAt) < TRANSMIT_REFRESH)) return;   // Nothing to say, and the refresh is not due.
+    _st_sent1 = _pwm1; _st_sent2 = _pwm2; _st_sent3 = _pwm3; _st_lastSendAt = millis();
     // Serial.print("Channel:");Serial.println(mrf.read_long(MRF_RFCON0));
     //Build payload
     //#define PAYLOAD_SIZE 10 //(Including this byte)
@@ -866,23 +879,20 @@ void Loop_SendData(void)
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in1 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 1;
-    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // INTEGER MATH (Nov 30, 2026): the + _supply_mV/2 term IS the Nov 26, 2026 rounding fix (was +0.5 before the float conversion, which truncated - 29.97% was sent as 29). Values still round to the nearest percent.
-    _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
-    uint8_t _sent1 = _AnalogToPWM;  // Kept so the print after the send can show the actual values transmitted.
+    _WHAT_Tx_Packet.payload[_index++] = _pwm1;   // Data Value (percent, computed above)
+    uint8_t _sent1 = _pwm1;  // Kept so the print after the send can show the actual values transmitted.
 
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in2 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 2;
-    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
-    _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
-    uint8_t _sent2 = _AnalogToPWM;
+    _WHAT_Tx_Packet.payload[_index++] = _pwm2;   // Data Value
+    uint8_t _sent2 = _pwm2;
 
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in3 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 3;
-    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV3 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
-    _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
-    uint8_t _sent3 = _AnalogToPWM;
+    _WHAT_Tx_Packet.payload[_index++] = _pwm3;   // Data Value
+    uint8_t _sent3 = _pwm3;
 
     // // Send the temperature from the local sensor:
     // _WHAT_Tx_Packet.payload[_index++] = 3;        // Length of the temperature message
@@ -941,11 +951,12 @@ void Loop_SendData(void)
     _WHAT_Tx_Packet.payload[0] = _index; // The total payload length is captured in the first byte of the payload.
 
     WHAT_TransmitPacket(_WHAT_Tx_Packet);
-    // Show the actual values just transmitted (was a bare "sent message").
-    { static uint8_t _lastSent1 = 0xFF, _lastSent2 = 0xFF, _lastSent3 = 0xFF;   // Log diet (Nov 29, 2026): print on change only - the identical repeats drowned the monitor narrative. (Percents run 0-100, so 0xFF is a safe never-sent sentinel.)
-    if ((_sent1 != _lastSent1) || (_sent2 != _lastSent2) || (_sent3 != _lastSent3))
-    { _lastSent1 = _sent1; _lastSent2 = _sent2; _lastSent3 = _sent3;
-    Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); } }
+    // Show the values just transmitted when they moved (Nov 29, 2026 log diet:
+    // print on change only - the identical repeats drowned the monitor narrative.
+    // Nov 30, 2026: the send decision above already knows they moved; a
+    // slow-refresh retransmission of unchanged values stays silent.)
+    if (_moved)
+    { Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); }
   }
 }
 /*
