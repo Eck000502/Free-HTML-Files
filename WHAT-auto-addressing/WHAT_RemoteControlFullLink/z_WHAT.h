@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26112902
+#define WHAT_SOFTWARE_VERSION 26113002
 
 // ***************************
 // TableOfContents:
@@ -16,6 +16,12 @@
 // TOC Packet
 // TOC Queues
 // TOC Message registry
+// TOC Link configuration
+// TOC Link entry
+// TOC Link entry EEPROM layout
+// TOC Link IO
+// TOC Link table
+// TOC Link receive flags
 // TOC Packet address map
 // ***************************
 // This revision requires library to set BBREG2 or it will not work. 
@@ -45,6 +51,8 @@
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process.
 //#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
+#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build.
+//#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Off at Gary's request for a cleaner serial log; the raw packet dump (DX_ONLY) and the join narrative (CHILD_MONITOR) stay on.
 
@@ -320,13 +328,13 @@ WHAT_Network gblNetwork;
 // re-challenges within WHAT_PROOF_RETRY_MS, so silence past this window
 // means my answer was accepted.
 #define WHAT_PROOF_REJECT_WINDOW_MS 12000
-// RETURN PROOF (Nov 29, 2026): consecutive rejections of my answers before
-// I conclude my claim to my address is dead and resign to preemie. Two, not
-// one (Muse's hardening, Gary to veto): a single forged rejection - an
-// attacker echoing one overheard exchange - must not knock an honest device
-// off the network. A genuine claimant's next answer verifies; a replaced
-// original's never does, so it still resigns, one cycle later.
-#define WHAT_PROOF_MAX_REJECTS 2
+// RETURN PROOF (Nov 29, 2026): counted rejections of my answers before I
+// conclude my claim to my address is dead and resign to preemie. ONE
+// (Nov 30, 2026, Gary's ruling - the two-strike hardening is vetoed): a
+// counted rejection is bound to a live challenge's nonce, so it cannot be
+// sent accidentally, and a jokester who can forge one rejection can forge
+// two just as easily. One is a trustworthy signal.
+#define WHAT_PROOF_MAX_REJECTS 1
 
 // The network-alive deadline stays a standalone global, NOT a member of gblNetwork:
 // its value is millis()+20000 - a runtime value, not a compile-time constant. Putting it
@@ -487,6 +495,105 @@ WHAT_Registry gblRegistry;
 #define ZIG_WAKE_TIMEOUT 1000
 //double WAKE_Timer = millis(); // Global virtual Key Timer
 //bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
+
+// TOC Link configuration
+// LINK TABLE IN THE BASE (Nov 30, 2026, Gary's split): the per-output link
+// table lives in the base now, present in every WHAT device by default.
+// The doctrine (Gary, Nov 30, 2026): an app SENDS its inputs freely, but
+// its outputs respond only per this table - plus commands directed at the
+// device itself, which stay open ("a device that can never receive
+// commands is of limited use"). The over-the-air SET/GET/REPLY that
+// configure the table live in the base too, so a capable device (a Teensy
+// app, a computer) can configure even the simplest node - Gary's
+// cheapest mesh-chain unit: no I/O for the pairing ritual, but its one
+// relay still answers to buttons anywhere on the network. Only the
+// button PAIRING ritual stayed in z_WHAT_FullLink, included by folders
+// whose devices have the I/O to dance.
+#define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
+#define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
+#define WHAT_MAX_LINK_ENTRIES 16  // PER-OUTPUT LINK TABLE (Nov 27, 2026): entries in gblLink.entries[].
+
+// TOC Link entry
+// PER-OUTPUT LINK TABLE (Nov 27, 2026, Gary's design): one entry = one
+// output's subscription - the output, the source address it listens to,
+// the command it watches, and which of the source's channels it follows.
+// Several entries may name the same output (x-way control); an output is
+// driven by whichever of its sources CHANGED last - each entry remembers
+// the last value its source sent, and a re-sent unchanged value has no
+// vote. A value entry ADOPTS its new value on change; an entry flagged
+// TOGGLE flips its output on change instead (the hallway switch case).
+#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
+struct WHAT_LinkEntry
+{
+  uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
+  uint16_t source = 0xFFFF;   // The address this output listens to. 0xFFFF = blank entry.
+  uint16_t command = 0;       // The message ID watched (e.g. CMD_PWM01_04, CMD_DIG01_04).
+  uint8_t channel = 0;        // Which of the source's channels this output follows (1-based).
+  uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
+  uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
+};
+// TOC Link entry EEPROM layout
+// EEPROM stores output/source/command/channel/flags (7 bytes per entry,
+// 16 entries = 112 bytes, behind a 2-byte magic at EEPROM_LINK_LOCATION).
+// lastValue is RAM only (0xFF at boot = nothing heard yet, so the first
+// packet from a source counts as a change).
+#define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
+#define WHAT_LINK_ENTRY_MAGIC2 0x32   // '2' - entry table layout version 2 (the peer list was 1, implicitly).
+
+// TOC Link IO
+// Group: WHAT_LinkIO (instance gblLinkIO) - the link layer's input/output value tables.
+struct WHAT_LinkIO
+{
+  uint8_t inputPin[NUM_INPUTS];     // Pin number
+  uint8_t inputValue[NUM_INPUTS];   // Value read for the given pin.
+  uint8_t outputPin[NUM_OUTPUTS];   // Pin number
+  volatile uint8_t outputValue[NUM_OUTPUTS]; // Value for the given pin. (volatile: read by the app's PWM timer ISR in the RemoteControl build.)
+};
+WHAT_LinkIO gblLinkIO;
+
+// TOC Link table
+// Group: WHAT_Link (instance gblLink) - the entry table and its working state.
+struct WHAT_Link
+{
+  WHAT_LinkEntry entries[WHAT_MAX_LINK_ENTRIES];   // PER-OUTPUT LINK TABLE (Nov 27, 2026) - see WHAT_LinkEntry.
+  uint8_t lastAdoptedLevel[NUM_OUTPUTS] = {0xFF, 0xFF, 0xFF};   // RAM only: the last level a VALUE entry adopted per output (0xFF = never) - a TOGGLE entry flips back to this.
+  uint8_t commandedOutputs = 0;  // Staging: the STATES byte of a received CMD_DIG01_04 (its MASK byte is commandedDigMask).
+  uint8_t commandedDigMask = 0;  // Staging: the MASK byte of a received CMD_DIG01_04 - a channel whose mask bit is clear is not being commanded and produces no change.
+  uint8_t commandedPWM[NUM_OUTPUTS];  // Staging: a received packet's per-channel PWM values (0-100), by channel-1. WHAT_LinkDispatch matches them against the entry table.
+  uint16_t commandedSource = 0xFFFF;   // Staging: the source address of the staged value packet, captured WITH the values - gblJoining.sourceAddress is shared scratch that a later packet in the same receive batch could overwrite before dispatch runs.
+  uint16_t commandedDestination = 0xFFFF;   // Staging: the staged packet's destination, captured with it. It decides how dispatch treats the packet (Gary's rule, Nov 27, 2026): DIRECTED at this device (== mySourceAddress) applies directly; BROADCAST (0xFFFF) applies only through the entry table.
+  // GET/REPLY dump state (Nov 27, 2026): a received GET arms this; WHAT_LinkDumpCheck() paces the REPLY packets out (one per entry, then an end-of-list marker) so a broadcast GET does not make every unit answer in the same instant.
+  bool     dumpActive = false;
+  uint16_t dumpRequester = 0xFFFF;
+  uint8_t  dumpSelector = 0xFF;   // Entry# asked for, or 0xFF = all entries.
+  uint8_t  dumpNextEntry = 0;
+  uint32_t dumpNextAt = 0;
+  bool     dumpEndPending = false;
+  // The last REPLY heard, staged for the asking app (replyEntry 0xFF = that unit's end-of-list marker).
+  uint16_t replyFrom = 0xFFFF;
+  uint8_t  replyEntry = 0xFF;
+  uint8_t  replyOutput = 0xFF;
+  uint16_t replySource = 0xFFFF;
+  uint16_t replyCommand = 0xFFFF;
+  uint8_t  replyChannel = 0xFF;
+  uint8_t  replyFlags = 0xFF;
+  uint8_t reusableSlot = 0xFF;   // The link layer's own reusable registry slot: armed to receive REPLY_LINK_ENTRY_03 when this device sends a GET (the one window the device itself opens - Gary's rotation rule), parked on the holding function otherwise.
+};
+WHAT_Link gblLink;
+
+// TOC Link receive flags
+// Group: WHAT_LinkRxFlags (instance gblLinkRxFlags) - the link table's "a message arrived" flags.
+// Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
+struct WHAT_LinkRxFlags
+{
+  bool f_CMD_DIG01_04 = false;   // A digital command arrived and is staged (commandedDigMask / commandedOutputs).
+  bool f_CMD_PWM01_04 = false;   // A PWM command arrived and is staged (commandedPWM).
+  bool f_LINK_OUTPUTS_APPLIED = false;   // WHAT_LinkDispatch changed at least one output from the entry table - the app renders gblLinkIO.outputValue[].
+  bool f_LINK_LEGACY_PWM = false;   // A PWM packet arrived DIRECTED at this device - the app applies it directly (all channels), bypassing the table.
+  bool f_LINK_LEGACY_DIG = false;   // A digital packet arrived DIRECTED at this device - the app applies it directly, bypassing the table.
+  bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
+};
+WHAT_LinkRxFlags gblLinkRxFlags;
 
 // TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300
