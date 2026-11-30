@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
 
@@ -96,15 +96,7 @@ void Tx_REQUEST_FULL_LINK(void)
   Serial.println(F("Tx REQUEST_FULL_LINK"));
    #endif
     WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-    _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-    _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source ddress of this device.
-    uint8_t _index = 0;
-    _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = 3; //MID length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = highByte(REQUEST_FULL_LINK_03);
-    _WHAT_Tx_Packet.payload[_index++] = lowByte(REQUEST_FULL_LINK_03);
+    WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, REQUEST_FULL_LINK_03, 4);   // Send this to all devices.
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
@@ -138,15 +130,7 @@ void Tx_REJECT_FULL_LINK_03 (void)
   Serial.println(F("Tx REJECT_FULL_LINK"));
    #endif
     WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-    _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-    _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-    uint8_t _index = 0;
-    _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = 3; //MID length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = highByte(REJECT_FULL_LINK_03);
-    _WHAT_Tx_Packet.payload[_index++] = lowByte(REJECT_FULL_LINK_03);
+    WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, REJECT_FULL_LINK_03, 4);   // Send this to all devices.
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
@@ -238,10 +222,8 @@ void Rx_SET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     _e->output = _output; _e->source = _source; _e->command = _command; _e->channel = _channel; _e->flags = _flags; _e->lastValue = 0xFF;  // lastValue reset: the next packet from the (new) source counts as a change.
   }
   _EEPROM_store_links();  // Persist the table (the function keeps its Nov 24 name; it stores the entry table now).
-   #ifdef LINK_MONITOR
-   Serial.print(F("Link entry ")); Serial.print(_entry); Serial.print(F(" <- out ")); Serial.print(_e->output);
-   Serial.print(F(" src 0x")); Serial.print(_e->source,HEX); Serial.print(F(" cmd 0x")); Serial.print(_e->command,HEX);
-   Serial.print(F(" ch ")); Serial.print(_e->channel); Serial.print(F(" flags 0x")); Serial.println(_e->flags,HEX);
+   #ifdef LINK_VERBOSE
+   WHAT_MonDecC(F("entry "), _entry); WHAT_MonDecC(F(" out "), _e->output); WHAT_MonHexC(F(" src "), _e->source); WHAT_MonHexC(F(" cmd "), _e->command); WHAT_MonDecC(F(" ch "), _e->channel); WHAT_MonHex(F(" flags "), _e->flags);
    #endif
 }
 
@@ -319,9 +301,8 @@ void Rx_GET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.dumpEndPending = false;
   gblLink.dumpNextAt = millis() + (_broadcast ? (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS : 0);
   gblLink.dumpActive = true;
-   #ifdef LINK_MONITOR
-   Serial.print(F("Rx GET link entries, asker 0x")); Serial.print(_WHAT_Rx_Packet.sourceaddress,HEX);
-   Serial.print(F(" selector ")); Serial.println(_selector);
+   #ifdef LINK_VERBOSE
+   WHAT_MonHexC(F("GET entries from "), _WHAT_Rx_Packet.sourceaddress); WHAT_MonDec(F(" selector "), _selector);
    #endif
 }
 
@@ -379,15 +360,7 @@ void Tx_REPLY_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry)
     _flags = gblLink.entries[_entry].flags;
   }
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = _destination;   // Directed back to the asker.
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _index = 0;
-  _WHAT_Tx_Packet.payload[_index++] = 12; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_index++] = 11; //Block length (including this byte): 1 + 2 MID + 8 data
-  _WHAT_Tx_Packet.payload[_index++] = highByte(REPLY_LINK_ENTRY_03);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(REPLY_LINK_ENTRY_03);
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);   // Directed back to the asker.
   _WHAT_Tx_Packet.payload[_index++] = _entry;
   _WHAT_Tx_Packet.payload[_index++] = _output;
   _WHAT_Tx_Packet.payload[_index++] = lowByte(_source);
@@ -406,15 +379,7 @@ void Tx_GET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _selector)
   // entry#, or 0xFF for all. Byte count: 1 data byte after a 2-byte
   // MID; block 4; total 5.
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = _destination;
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _index = 0;
-  _WHAT_Tx_Packet.payload[_index++] = 5; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_index++] = 4; //Block length (including this byte): 1 + 2 MID + 1 data
-  _WHAT_Tx_Packet.payload[_index++] = highByte(GET_LINK_ENTRY_03);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(GET_LINK_ENTRY_03);
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_03, 5);
   _WHAT_Tx_Packet.payload[_index++] = _selector;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
@@ -431,20 +396,14 @@ void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblLink.replyChannel = _WHAT_Rx_Packet.payload[_index + 9];
   gblLink.replyFlags = _WHAT_Rx_Packet.payload[_index + 10];
   gblLinkRxFlags.f_REPLY_LINK_ENTRY_03 = true;
-   #ifdef LINK_MONITOR
+   #ifdef LINK_VERBOSE
    if (gblLink.replyEntry >= 0xFF)
    {
-     Serial.print(F("Link list end from 0x")); Serial.println(gblLink.replyFrom,HEX);
+     WHAT_MonHex(F("list end from "), gblLink.replyFrom);
    }
    else
    {
-     Serial.print(F("Link entry from 0x")); Serial.print(gblLink.replyFrom,HEX);
-     Serial.print(F(" #")); Serial.print(gblLink.replyEntry);
-     Serial.print(F(" out ")); Serial.print(gblLink.replyOutput);
-     Serial.print(F(" src 0x")); Serial.print(gblLink.replySource,HEX);
-     Serial.print(F(" cmd 0x")); Serial.print(gblLink.replyCommand,HEX);
-     Serial.print(F(" ch ")); Serial.print(gblLink.replyChannel);
-     Serial.print(F(" flags 0x")); Serial.println(gblLink.replyFlags,HEX);
+     WHAT_MonHexC(F("entry from "), gblLink.replyFrom); WHAT_MonDecC(F(" #"), gblLink.replyEntry); WHAT_MonDecC(F(" out "), gblLink.replyOutput); WHAT_MonHexC(F(" src "), gblLink.replySource); WHAT_MonHexC(F(" cmd "), gblLink.replyCommand); WHAT_MonDecC(F(" ch "), gblLink.replyChannel); WHAT_MonHex(F(" flags "), gblLink.replyFlags);
    }
    #endif
 }
@@ -649,7 +608,7 @@ void WHAT_LinkCheck(void)
           else
           {
             #ifdef LINK_MONITOR
-            Serial.println(F("No Link Entries Available"));
+            Serial.println(F("no link entries"));
             #endif
           }
        }
@@ -661,13 +620,13 @@ void WHAT_LinkCheck(void)
           gblLink.linkTimer = millis() + _WHAT_NEW_LINK_HELD_TIME_DELAY; // Network button must be held for a while before acting on the link.
           gblLink.state = WHAT_PRE_LINK_REQUESTED;
           #ifdef LINK_MONITOR
-           Serial.print(F("gblMailbox.networkState: WHAT_PRE_LINK_REQUESTED ")); Serial.println(gblMailbox.networkState);
+           WHAT_MonDec(F("networkState "), gblMailbox.networkState);
           #endif
         }
         else
         {
           #ifdef LINK_MONITOR
-           Serial.println(F("No Available Link Entries"));
+           Serial.println(F("no link entries"));
           #endif
         }
       }
@@ -686,7 +645,7 @@ void WHAT_LinkCheck(void)
         if(WHAT_LinkClearPeer(gblJoining.sourceAddress))
         {
           #ifdef LINK_MONITOR
-            Serial.print(F("Link removed by peer: 0x")); Serial.println(gblJoining.sourceAddress,HEX);
+            WHAT_MonHex(F("link removed by "), gblJoining.sourceAddress);
           #endif
         }
       }
@@ -744,7 +703,7 @@ void WHAT_LinkCheck(void)
         gblLinkRxFlags.f_REMOVE_FULL_LINK_03 = false;
         WHAT_LinkClearPeer(gblJoining.sourceAddress);  // (Persists inside, if anything was cleared.)
         #ifdef LINK_MONITOR
-          Serial.println(F("Link removed by peer while waiting"));
+          Serial.println(F("link removed while waiting"));
         #endif
         gblMailbox.networkStateColor = WHAT_LIGHT_RED;
         gblLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it RED for several seconds.
@@ -802,7 +761,7 @@ void WHAT_LinkCheck(void)
         { // for some reason, there are no longer availble link entries on this device.
             gblMailbox.networkStateColor = WHAT_LIGHT_RED;
             #ifdef LINK_MONITOR
-              Serial.println(F("No Link entries available suddenly"));
+              Serial.println(F("no entries suddenly"));
             #endif
             gblLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
             gblLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
@@ -854,7 +813,7 @@ void WHAT_LinkCheck(void)
         _WHAT_Tx_Packet.payload[_index++] = lowByte(ACCEPT_FULL_LINK_03);
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
       #ifdef LINK_MONITOR
-           Serial.print(F("Link Accepted to : 0x"));Serial.println(gblJoining.sourceAddress,HEX);
+           WHAT_MonHex(F("link accepted to "), gblJoining.sourceAddress);
       #endif
         gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
         gblLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
@@ -888,7 +847,7 @@ void WHAT_LinkCheck(void)
         gblLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
         gblLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
         #ifdef LINK_MONITOR
-        Serial.print(F("Unlink :0x"));Serial.println(gblJoining.sourceAddress,HEX);
+        WHAT_MonHex(F("unlink "), gblJoining.sourceAddress);
         #endif
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -927,7 +886,7 @@ void WHAT_LinkCheck(void)
     default:
         // If in an invalid state, revert to no link.
         #ifdef LINK_MONITOR
-        Serial.print(F("Undefined LINK state : ")); Serial.println(gblLink.state,DEC);
+        WHAT_MonDec(F("undefined link state "), gblLink.state);
         #endif
         gblLink.state = WHAT_NO_LINK;  //
       break;
@@ -970,7 +929,7 @@ void WHAT_HardwareCheck(void)
   // WHAT_LinkDispatch(); this function only transmits.
   uint8_t _this_InputPercent[NUM_INPUTS];   // This pass's input values, 0-100.
   static uint8_t _st_lastSentPercent[NUM_INPUTS] = {0xFF, 0xFF, 0xFF};   // Last TRANSMITTED values - 0xFF forces a first send so a freshly linked peer syncs.
-  static double  _st_transmission_delay = millis();       // Limit I/O updates using this timer.
+  static unsigned long _st_transmission_delay = millis();       // Limit I/O updates using this timer.
 
   for (uint8_t _i = 0; _i < NUM_INPUTS; _i++)
   {
@@ -1007,7 +966,7 @@ void WHAT_HardwareCheck(void)
     _st_transmission_delay = millis() + _WHAT_LINK_INPUT_UPDATE_RATE;
 
      #ifdef LINK_MONITOR
-     Serial.println(F("Linked Input Update Sent : "));
+     Serial.println(F("linked update sent"));
      #endif
 
   }
