@@ -3890,10 +3890,14 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    }// End while looking for child entry.
    if(_released)
    { // FORGET ON ABANDON (Nov 30, 2026, Gary's ruling): the release is
-     // durable and the leaver confirmed - now tell the whole network to
-     // drop its link entries for this address, so the leaver's
-     // authority leaves with it. (Abandon only: a lost declaration
-     // never sends this - see FORGET_ADDRESS_03 in z_WHAT_Command.h.)
+     // durable and the leaver confirmed - now drop the leaver's link
+     // authority everywhere. Mine first: this device is a holder like
+     // any other (a parent can hold entries naming its own child -
+     // unit0's ghost entries naming 1000 were exactly that), and my
+     // own broadcast below cannot reach my own table. Then tell the
+     // whole network. (Abandon only: a lost declaration never sends
+     // this - see FORGET_ADDRESS_03 in z_WHAT_Command.h.)
+     WHAT_LinkClearPeer(_WHAT_Rx_Packet.sourceaddress);
      Tx_FORGET_ADDRESS_03(_WHAT_Rx_Packet.sourceaddress);
    }
    if(_addressSeen && !_released)
