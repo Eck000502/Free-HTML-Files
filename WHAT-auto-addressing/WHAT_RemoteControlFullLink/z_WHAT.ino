@@ -1,4 +1,5 @@
-#define WHAT_NETWORK_VERSION 26112901
+
+#define WHAT_NETWORK_VERSION 26112902
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -13,6 +14,9 @@
 // TOC Globals and definitions
 // TOC WHAT_Mix32 and the random pool
 // TOC Payload pack and unpack helpers
+// TOC Tx packet start helper
+// TOC Child slot search helpers
+// TOC Monitor print helpers
 // TOC Source in a child subtree
 // TOC Indicated lost child
 // TOC Control the network light
@@ -225,8 +229,8 @@
 // RULE: a scratch value must never be expected to survive a call to another function that uses scratch.
 struct WHAT_Scratch
 {
-  double timer1 = millis();
-  double timer2 = millis();
+  unsigned long timer1 = millis();
+  unsigned long timer2 = millis();
   uint8_t u8_1  = 0xFF;
   uint16_t u16_1  = 0xFFFF;
   uint16_t u16_2  = 0xFFFF;
@@ -406,20 +410,19 @@ void WHAT_begin(void)
   WHAT_EEPROM();  // restore any WHAT parameters from EEPROM (Source address/PANID, etc...)
 
   gblMailbox.networkState = WHAT_STARTUP;
-  #ifdef CHILD_MONITOR
-  Serial.print(F("Network State set to 'WHAT_STARTUP' "));Serial.println(gblMailbox.networkState,DEC);
+  #ifdef CHILD_VERBOSE
+  WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
 
-  Serial.println(F("PANID\tmySourceAddress\tgblNetwork.parentAddress\tmyLatchkey\tgblMailbox.networkState"));
-  Serial.print(gblNetwork.panID,HEX);Serial.print(F(" \t"));Serial.print(mySourceAddress,HEX);Serial.print(F(" \t\t"));Serial.print(gblNetwork.parentAddress,HEX);Serial.print(F(" \t"));Serial.print(myLatchKeyNumber,HEX);Serial.print(F(" \t\t\t"));Serial.println(gblMailbox.networkState,HEX);
+  WHAT_MonHexC(F("PAN "), gblNetwork.panID); WHAT_MonHexC(F(" me "), mySourceAddress); WHAT_MonHexC(F(" parent "), gblNetwork.parentAddress); WHAT_MonHexC(F(" key "), myLatchKeyNumber); WHAT_MonHex(F(" state "), gblMailbox.networkState);
   #ifdef __WHAT_FULLLINK_h
     // (Nov 27, 2026: prints the entry table's active entries - the peer list is gone.)
-    Serial.print(F("LinkEntries:"));
+    Serial.print(F("entries:"));
     for(uint8_t _i=0; _i<WHAT_MAX_LINK_ENTRIES; _i++)
     {
-      if(gblLink.entries[_i].source != 0xFFFF){ Serial.print(F(" ")); Serial.print(_i); Serial.print(F(":out")); Serial.print(gblLink.entries[_i].output); Serial.print(F("/0x")); Serial.print(gblLink.entries[_i].source,HEX); }
+      if(gblLink.entries[_i].source != 0xFFFF){ WHAT_MonDecC(F(" "), _i); WHAT_MonDecC(F(":out"), gblLink.entries[_i].output); WHAT_MonHexC(F("/"), gblLink.entries[_i].source); }
     }
   #endif
-  Serial.println(F(" "));
+  Serial.println();
   #endif
   mrf.init();
   Mrf24j_begin (gblNetwork.panID, mySourceAddress);
@@ -443,7 +446,7 @@ void WHAT_begin(void)
   RegisterWHATMessage (NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04); // This is an entry that will not change. (FIX, Nov 27, 2026: registered permanently - a MEMBER must hear another member's allow so it can offer a child too (Gary's design: any member offers when any member's button is pressed; the preemie chooses the lowest address). It used to be reachable only through the reusable slot a waiting preemie parks, so members never heard it and only the pressed unit could offer.)
   gblRegistry.reusableSlot = RegisterWHATMessage (0xFFFF, &holdingFunction); // This entry can be re-used during network adoption.
       #ifdef RX_MONITOR
-      Serial.print(F("gblRegistry.reusableSlot :"));Serial.println(gblRegistry.reusableSlot);
+      WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
       #endif
   gblMailbox.networkButton = LOW;
    gblMailbox.networkState = WHAT_STARTUP;
@@ -458,7 +461,7 @@ void WHAT_begin(void)
       gblNetwork.hasChildren = true;
       gblNetwork.childLastHeard[_i] = millis();  // PROPOSED (Nov 25, 2026): a restored child gets a full lost interval from boot to reappear before it can be flagged lost.
       #ifdef RX_MONITOR
-      Serial.print(F("Has Children:"));Serial.println(_i);
+      WHAT_MonDec(F("has children "), _i);
       #endif
    } 
   }
@@ -757,7 +760,7 @@ void WHAT_PayloadHandler(void)
         {
          #ifdef MATCH_MONITOR
           Serial.print(F("MID Match. Index:"));Serial.print(_i); Serial.print(F("MID:"));Serial.println(_thisMessageID, HEX);
-          Serial.print(F("gblMailbox.networkState:")); Serial.println(gblMailbox.networkState, DEC);
+          WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
           #endif  
          (* gblRegistry.message[_i].callback)(gblQueues.rxPacket, _index);
          //TOC THIS is where the recieved message activates the callback function.
@@ -831,7 +834,7 @@ void  WHATHouseKeeping(void)
          #ifdef CHILD_MONITOR
          if (gblMailbox.childLost)
          {
-           Serial.print(F("Child lost: 0x")); Serial.println(gblMailbox.childLostAddress,HEX);
+           WHAT_MonHex(F("child lost "), gblMailbox.childLostAddress);
          }
          #endif
        }
@@ -869,19 +872,11 @@ void  WHATHouseKeeping(void)
       if (gblNetwork.childProofNonce[_i] == 0) gblNetwork.childProofNonce[_i] = 1;  // 0 means "none outstanding".
       gblNetwork.childProofSentAt[_i] = millis();
       WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-      _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-      _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-      _WHAT_Tx_Packet.destination = gblNetwork.children[_i].ChildAddress;   // Directed to the returning child.
-      _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-      uint8_t _pIndex = 0;
-      _WHAT_Tx_Packet.payload[_pIndex++] = 8; //Total payload length (including this byte)
-      _WHAT_Tx_Packet.payload[_pIndex++] = 7; //MID length (including this byte)
-      _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REQUEST_PROOF_03);
-      _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REQUEST_PROOF_03);
+      uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, gblNetwork.children[_i].ChildAddress, mySourceAddress, REQUEST_PROOF_03, 8);   // Directed to the returning child.
       WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, gblNetwork.childProofNonce[_i]); _pIndex += 4;
       WHAT_TransmitPacket(_WHAT_Tx_Packet);
       #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-      Serial.print(F("Proof challenge sent to 0x")); Serial.println(gblNetwork.children[_i].ChildAddress,HEX);
+      WHAT_MonHex(F("proof challenge "), gblNetwork.children[_i].ChildAddress);
       #endif
     }
   }
@@ -975,8 +970,8 @@ void  WHAT_EEPROM(void)
   if (_temp == USED_EEPROM_VALUE)
   {
 // TOC EEPROM retrieval
-    #ifdef CHILD_MONITOR
-    Serial.println(F("Restoring from EEPROM"));
+    #ifdef CHILD_VERBOSE
+    Serial.println(F("EEPROM restore"));
     #endif
     // Values have already been saved and updated in EEPROM.
     // Retrieve the EEPROM values to be used instead of default values
@@ -1054,8 +1049,8 @@ void  WHAT_EEPROM(void)
 // TOC EEPROM Storage
 void WHAT_StoreEEPROM(void)
 {
-  #ifdef CHILD_MONITOR
-  Serial.print(F("Saving to EEPROM. Starting Address: 0x"));Serial.println(EEPROM_myPANIDL_LOCATION,HEX);
+  #ifdef CHILD_VERBOSE
+  WHAT_MonHex(F("EEPROM save at "), EEPROM_myPANIDL_LOCATION);
   #endif
   //Serial.print("gblNetwork.panID:");Serial.print(gblNetwork.panID,HEX);
   EEPROM.write(EEPROM_myPANIDL_LOCATION, lowByte(gblNetwork.panID)); EEPROM.write(EEPROM_myPANIDH_LOCATION, highByte(gblNetwork.panID));
@@ -1091,8 +1086,8 @@ void _EEPORM_store_children (void)
     EEPROM.write(_EEPROM_Child_Location++, lowByte(gblNetwork.children[_i].Security)); EEPROM.write(_EEPROM_Child_Location++, highByte(gblNetwork.children[_i].Security));
     //Serial.println(_EEPROM_Child_Location,HEX);
    }
-   #ifdef CHILD_MONITOR
-   Serial.print(F("End _EEPROM_Location. Adr: 0x"));Serial.println(_EEPROM_Child_Location,HEX);
+   #ifdef CHILD_VERBOSE
+   WHAT_MonHex(F("EEPROM end "), _EEPROM_Child_Location);
    #endif
 }
 
@@ -1235,7 +1230,7 @@ bool gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;       // While a new network is 
 */
 
 // TOC Control the network light
-void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ double _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ double _Time2 )
+void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint16_t _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ uint16_t _Time2 )
 {
   // Consolidates all of the flash timers into one subroutine.
   //static double gbl_t_flash = millis();
@@ -1293,7 +1288,7 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    }
       #ifdef DX_ONLY
         Serial.println(F("gblRxFlags.f_REQUEST_JOIN_NETWORK_03"));
-        Serial.print(F("gblMailbox.networkState:")); Serial.println(gblMailbox.networkState, DEC);
+        WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
       #endif
 
 }
@@ -1313,21 +1308,16 @@ void Tx_REQUEST_ACK_03(void)
 {        
     //gblNetwork.panID = (uint16_t) millis();  // Make up a new PANID based on the timer.  This will be a pretty random value.
     WHAT_Packet _WHAT_Tx_Packet;
-    _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-    // Now send the ACK request
-    //WHAT_set_pan(gblNetwork.panID);
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;      // Use the desired PANID so only that PANID will reply (if it is already used)
-    _WHAT_Tx_Packet.destination = 0xFFFF;  // Send to ANY device with this PANID.
-    _WHAT_Tx_Packet.sourceaddress = 0xFFFF;  // no source address claimed yet, in case another network has this address.
-    uint8_t _index = 0;
-    _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte) - FIX (Nov 25, 2026): was 3, which cut the 2-byte MID in half on the air (the transmitter sizes the frame from this byte), so no holder could ever match the request and reply. The same numbers were in the original code.
-    _WHAT_Tx_Packet.payload[_index++] = 3; //MID length (including this byte) - FIX (Nov 25, 2026): was 2.
-    _WHAT_Tx_Packet.payload[_index++] = highByte(REQUEST_ACK_03);
-    _WHAT_Tx_Packet.payload[_index++] = lowByte(REQUEST_ACK_03);
+    // Now send the ACK request: to ANY device with this PANID, from an
+    // unclaimed source. (Its hand-rolled length bytes were 3/2 in the
+    // original code, cutting the MID in half on the air - fixed Nov 25,
+    // 2026. WHAT_TxStart writes total / total-1, the same fix, kept in
+    // one place.)
+    WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, 0xFFFF, REQUEST_ACK_03, 4);
     //Serial.print(F("Tx_REQUEST_ACK_03: ")); Serial.print(_WHAT_Tx_Packet.payload[0],HEX);Serial.print(_WHAT_Tx_Packet.payload[1],HEX);Serial.print(_WHAT_Tx_Packet.payload[2],HEX);Serial.print(_WHAT_Tx_Packet.payload[3],HEX);
       WHAT_TransmitPacket(_WHAT_Tx_Packet);
         #ifdef CHILD_MONITOR
-        Serial.print(F("Asking for ACK on :0x")); Serial.println(gblNetwork.panID,HEX);
+        WHAT_MonHex(F("ack request PAN "), gblNetwork.panID);
         //Serial.print(F("Undefined Preemie state : ")); Serial.println(gblMailbox.networkState,HEX);
       #endif
 }
@@ -1343,18 +1333,10 @@ void Tx_REQUEST_ACK_03(void)
 void Tx_TRUNK_CLAIM_CHECK(uint16_t _candidate)
 {
     WHAT_Packet _WHAT_Tx_Packet;
-    _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;      // This network.
-    _WHAT_Tx_Packet.destination = _candidate;       // Ask the candidate address itself.
-    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-    uint8_t _index = 0;
-    _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte) - FIX (Nov 25, 2026): was 3 (copied from Tx_REQUEST_ACK_03), which cut the 2-byte MID in half on the air; the bench claim check's silence proved nothing until this was fixed.
-    _WHAT_Tx_Packet.payload[_index++] = 3; //MID length (including this byte) - FIX (Nov 25, 2026): was 2.
-    _WHAT_Tx_Packet.payload[_index++] = highByte(REQUEST_ACK_03);
-    _WHAT_Tx_Packet.payload[_index++] = lowByte(REQUEST_ACK_03);
+    WHAT_TxStart(_WHAT_Tx_Packet, false, _candidate, mySourceAddress, REQUEST_ACK_03, 4);   // Ask the candidate address itself. (Its copied length bytes were the 3/2 bug - fixed Nov 25, 2026.)
     WHAT_TransmitPacket(_WHAT_Tx_Packet);
     #ifdef CHILD_MONITOR
-    Serial.print(F("Tx Trunk Claim Check to: 0x")); Serial.println(_candidate,HEX);
+    WHAT_MonHex(F("claim check "), _candidate);
     #endif
 }
 
@@ -1366,7 +1348,7 @@ void Rx_REPLY_ACKNOWLEDGE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = true;       // While a new network is forming, requests existing network to claim its PANID
   gblJoining.ackSourceAddress = _WHAT_Rx_Packet.sourceaddress;  // PROPOSED (Nov 25, 2026): who answered. The trunk claim check matches this against its candidate; founding ignores the field.
     #ifdef CHILD_MONITOR
-    Serial.print(F("Recieve ACK from :0x")); Serial.println(_WHAT_Rx_Packet.pan_id);
+    WHAT_MonDec(F("ack from PAN "), _WHAT_Rx_Packet.pan_id);
     //Serial.print(F("Undefined Preemie state : ")); Serial.println(gblMailbox.networkState,HEX);
     #endif
 }
@@ -1381,15 +1363,7 @@ void Rx_REPLY_ACKNOWLEDGE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Tx_ABANDON_TO_PARENT(void)
 {
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = gblNetwork.parentAddress;
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _index = 0;
-  _WHAT_Tx_Packet.payload[_index++] = 8; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_index++] = 7; //MID length (including this byte)
-  _WHAT_Tx_Packet.payload[_index++] = highByte(ABANDON_CHILD_05);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(ABANDON_CHILD_05);
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, gblNetwork.parentAddress, mySourceAddress, ABANDON_CHILD_05, 8);
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _index, WHAT_Mix32(myLatchKeyNumber, mySourceAddress, gblNetwork.parentAddress)); _index += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
@@ -1418,22 +1392,14 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may challenge me (this build - the child-challenges-parent direction reuses these same messages in a later slice).
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = _WHAT_Rx_Packet.sourceaddress;   // Back to the challenger.
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _pIndex = 0;
-  _WHAT_Tx_Packet.payload[_pIndex++] = 12; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_pIndex++] = 11; //MID length (including this byte)
-  _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REPLY_PROOF_03);
-  _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REPLY_PROOF_03);
+  uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REPLY_PROOF_03, 12);   // Back to the challenger.
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(myLatchKeyNumber, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
   gblNetwork.proofLastNonce = _nonce;
   gblNetwork.proofAnsweredAt = millis();
   #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-  Serial.println(F("Proof challenge answered"));
+  Serial.println(F("proof answered"));
   #endif
 }
 
@@ -1467,7 +1433,7 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       gblNetwork.childUnproven[_i] = false;
       gblNetwork.childProofNonce[_i] = 0;
       #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-      Serial.print(F("Proof accepted from 0x")); Serial.println(_WHAT_Rx_Packet.sourceaddress,HEX);
+      WHAT_MonHex(F("proof accepted "), _WHAT_Rx_Packet.sourceaddress);
       #endif
       return;
     }
@@ -1481,20 +1447,12 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress && gblNetwork.childProofNonce[_i] == _nonce) gblNetwork.childProofNonce[_i] = 0;
   }
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = _WHAT_Rx_Packet.sourceaddress;
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _pIndex = 0;
-  _WHAT_Tx_Packet.payload[_pIndex++] = 12; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_pIndex++] = 11; //MID length (including this byte)
-  _WHAT_Tx_Packet.payload[_pIndex++] = highByte(REJECT_PROOF_03);
-  _WHAT_Tx_Packet.payload[_pIndex++] = lowByte(REJECT_PROOF_03);
+  uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REJECT_PROOF_03, 12);
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _proof); _pIndex += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
   #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-  Serial.print(F("Proof FAILED from 0x")); Serial.println(_WHAT_Rx_Packet.sourceaddress,HEX);
+  WHAT_MonHex(F("proof FAILED "), _WHAT_Rx_Packet.sourceaddress);
   #endif
 }
 
@@ -1522,12 +1480,12 @@ void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   gblNetwork.proofRejectCount++;
   gblNetwork.proofLastNonce = 0;   // This attempt is settled - a duplicate reject must not count twice.
   #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-  Serial.print(F("My proof was rejected (")); Serial.print(gblNetwork.proofRejectCount); Serial.println(F(")"));
+  WHAT_MonDec(F("proof rejected "), gblNetwork.proofRejectCount);
   #endif
   if (gblNetwork.proofRejectCount >= WHAT_PROOF_MAX_REJECTS)
   {
     #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
-    Serial.println(F("My claim to my address is dead - resigning to preemie."));
+    Serial.println(F("claim dead - resigning"));
     #endif
     gblNetwork.proofRejectCount = 0;
     WHAT_CompletePreemieReset();
@@ -1544,11 +1502,11 @@ void WHAT_CompletePreemieReset(void)
   WHAT_StoreEEPROM();
 
   #ifdef CHILD_MONITOR
-  Serial.println(F("Preemie state restored."));
+  Serial.println(F("preemie restored"));
   #endif
   gblMailbox.networkState = WHAT_PREEMIE_RESTORED;  //
   #ifdef CHILD_MONITOR
-   Serial.println(F("gblMailbox.networkState: WHAT_PREEMIE_RESTORED ")); Serial.println(WHAT_PREEMIE_RESTORED);
+   WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
   #endif
   gblScratch.timer2 = millis()+ 1000; // Give happy indication for a second once restored.
   _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 50 );
@@ -1559,7 +1517,129 @@ void WHAT_CompletePreemieReset(void)
 // &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 // &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 
-// TOC Adult operations 
+
+// TOC Tx packet start helper
+// SIZE (Nov 29, 2026): every transmit routine used to hand-roll the same
+// packet preamble - frame type, PAN, destination, source, the two length
+// bytes and the message ID. WHAT_TxStart writes it once; the caller adds
+// its data words at the returned index and calls WHAT_TransmitPacket.
+// The length bytes are total / total-1 everywhere (the Nov 25, 2026 claim
+// check bug was a hand-rolled copy that got them wrong).
+uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength)
+{
+  if (_dataFrame) { _pkt.WHAT_DATA_MESSAGE; } else { _pkt.WHAT_MAC_MESSAGE; }
+  _pkt.pan_id = gblNetwork.panID;
+  _pkt.destination = _destination;
+  _pkt.sourceaddress = _source;
+  _pkt.payload[0] = _totalLength;        // Total payload length (including this byte)
+  _pkt.payload[1] = _totalLength - 1;    // Block length (including this byte)
+  _pkt.payload[2] = highByte(_mid);
+  _pkt.payload[3] = lowByte(_mid);
+  return 4;
+}
+
+// TOC Child slot search helpers
+// SIZE (Nov 29, 2026): the child table used to be scanned by hand at many
+// sites, each slightly different. These two are the shared forms. Slot 0
+// is this device itself and can never match either search (its address is
+// its own - never a child's, never 0xFFFF), so both start at slot 1.
+uint8_t WHAT_FindChild(uint16_t _address)
+{
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == _address) return _i;
+  }
+  return 0xFF;
+}
+uint8_t WHAT_FirstBlankChild(void)
+{
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == 0xFFFF) return _i;
+  }
+  return 0xFF;
+}
+
+// TOC Monitor print helpers
+// SIZE (Nov 29, 2026): the monitor narrative used to spend 3-5 Serial
+// calls per line. These print a whole line in one call: a label, one
+// value, and (for the non-C forms) the newline. The C forms leave the
+// line open so a following helper can continue it. Called only from
+// monitor-guarded code; with every monitor off they are never called
+// and the linker strips them.
+void WHAT_MonHex(const __FlashStringHelper* _label, uint16_t _value)
+{
+  Serial.print(_label); Serial.println(_value, HEX);
+}
+void WHAT_MonHexC(const __FlashStringHelper* _label, uint16_t _value)
+{
+  Serial.print(_label); Serial.print(_value, HEX);
+}
+void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value)
+{
+  Serial.print(_label); Serial.println(_value);
+}
+void WHAT_MonDecC(const __FlashStringHelper* _label, uint32_t _value)
+{
+  Serial.print(_label); Serial.print(_value);
+}
+
+// State names for WHAT_MonState, in WHAT_State order (z_WHAT.h). Short
+// forms, in Gary's vocabulary where he has one (NetAlive, PreemieSeen,
+// ChildOffer). The state NUMBER prints too - Gary reads it in the logs,
+// and the enum's numbers must never move.
+static const char _stName00[] PROGMEM = "Startup";
+static const char _stName01[] PROGMEM = "PreInvalid";
+static const char _stName02[] PROGMEM = "CheckReset";
+static const char _stName03[] PROGMEM = "ResetInitiated";
+static const char _stName04[] PROGMEM = "ResetPending";
+static const char _stName05[] PROGMEM = "ResetAwaiting";
+static const char _stName06[] PROGMEM = "PreemieRestored";
+static const char _stName07[] PROGMEM = "PreSearch";
+static const char _stName08[] PROGMEM = "Searching";
+static const char _stName09[] PROGMEM = "NetworkSeen";
+static const char _stName10[] PROGMEM = "SeenWait";
+static const char _stName11[] PROGMEM = "Creating";
+static const char _stName12[] PROGMEM = "Created";
+static const char _stName13[] PROGMEM = "PreAllow";
+static const char _stName14[] PROGMEM = "Joining";
+static const char _stName15[] PROGMEM = "PreAbort";
+static const char _stName16[] PROGMEM = "Abort";
+static const char _stName17[] PROGMEM = "PreConfirm";
+static const char _stName18[] PROGMEM = "ConfirmChild";
+static const char _stName19[] PROGMEM = "ChildConfirmed";
+static const char _stName20[] PROGMEM = "PreemieSeen";
+static const char _stName21[] PROGMEM = "ChildOffer";
+static const char _stName22[] PROGMEM = "ChildAllowed";
+static const char _stName23[] PROGMEM = "PreOffer";
+static const char _stName24[] PROGMEM = "Offering";
+static const char _stName25[] PROGMEM = "PreAck";
+static const char _stName26[] PROGMEM = "NoNetwork";
+static const char _stName27[] PROGMEM = "PreError";
+static const char _stName28[] PROGMEM = "NetworkError";
+static const char _stName29[] PROGMEM = "ErrorWait";
+static const char _stName30[] PROGMEM = "PreNetAlive";
+static const char _stName31[] PROGMEM = "NetAlive";
+static const char _stName32[] PROGMEM = "Linking";
+static const char _stName33[] PROGMEM = "ReplaceIntent";
+static const char _stName34[] PROGMEM = "AwaitConfirm";
+static const char* const WHAT_STATE_NAMES[] PROGMEM = {
+  _stName00, _stName01, _stName02, _stName03, _stName04, _stName05, _stName06,
+  _stName07, _stName08, _stName09, _stName10, _stName11, _stName12, _stName13,
+  _stName14, _stName15, _stName16, _stName17, _stName18, _stName19, _stName20,
+  _stName21, _stName22, _stName23, _stName24, _stName25, _stName26, _stName27,
+  _stName28, _stName29, _stName30, _stName31, _stName32, _stName33, _stName34
+};
+void WHAT_MonState(void)
+{
+  uint8_t _s = (uint8_t) gblMailbox.networkState;
+  Serial.print(_s); Serial.print(F(" "));
+  if (_s < 35) { Serial.println((const __FlashStringHelper*) pgm_read_word(&WHAT_STATE_NAMES[_s])); }
+  else { Serial.println(); }
+}
+
+
+// TOC Adult operations
 // TOC Evaluate WHAT network state
 void WHAT_StateCheck(void)
 {
@@ -1628,7 +1708,7 @@ void WHAT_StateCheck(void)
     {
           default_case = false;  // Used to verify that one of the cases executed.
         #ifdef CHILD_MONITOR
-         Serial.println(F("Checking for PreemieReset"));
+         Serial.println(F("check preemie reset"));
         #endif
         if (gblMailbox.networkButton == HIGH) // Button is active high
         {
@@ -1636,14 +1716,14 @@ void WHAT_StateCheck(void)
           gblScratch.timer2 = millis()+ 10000; // NETWORK button must be released and re-pressed before this time expires.
           gblMailbox.networkState = WHAT_RESET_PREMIE_INITIATED;  // Have the network light reflect the potential PREEMIE reset status.
           #ifdef CHILD_MONITOR
-            Serial.print(F("gblMailbox.networkState: WHAT_RESET_PREMIE_INITIATED ")); Serial.println(gblMailbox.networkState);
+            WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
           #endif
 
         }
         else // Button is not pressed.
         {
           #ifdef CHILD_MONITOR
-          Serial.println(F("PreemieReset NOT initiated"));
+          Serial.println(F("preemie reset not initiated"));
           #endif
 
           if( (mySourceAddress < 0xFFFF) | (gblNetwork.parentAddress< 0xFFFF))
@@ -1678,7 +1758,7 @@ void WHAT_StateCheck(void)
       { // Button held for at least the minimum hold time - replacement intent declared.
         gblJoining.replaceIntent = true;
         #ifdef CHILD_MONITOR
-          Serial.println(F("Button held at power on: replacement intent"));
+          Serial.println(F("button held - replace intent"));
         #endif
         gblMailbox.networkState = WHAT_PRE_PREEMIE_NETWORK_SEARCH;
       }
@@ -1696,10 +1776,10 @@ void WHAT_StateCheck(void)
         { // Button was held for at least the minimum hold time.
           // Transition for waiting for it to be released.
           //gblScratch.timer2 <= millis() + 2000;
+         gblMailbox.networkState = WHAT_RESET_PREMIE_PENDING;
          #ifdef CHILD_MONITOR
-         Serial.print(F("gblMailbox.networkState: WHAT_RESET_PREMIE_PENDING ")); Serial.println(WHAT_RESET_PREMIE_PENDING);
-        #endif
-          gblMailbox.networkState = WHAT_RESET_PREMIE_PENDING;
+         WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
+         #endif
 
         }
       }
@@ -1725,7 +1805,7 @@ void WHAT_StateCheck(void)
         { // Button was never released.
           // The network button is not functioning properly.
           #ifdef CHILD_MONITOR
-            Serial.println(F("Network Button was never released. "));
+            Serial.println(F("button never released"));
             #endif
            gblMailbox.networkState = WHAT_PRE_NETWORK_ERROR;  //
         }
@@ -1734,7 +1814,7 @@ void WHAT_StateCheck(void)
       { // the button was release before the timer expired.  Now it must be pressed again to restore the preemie.
            gblMailbox.networkState = WHAT_RESET_PREMIE_AWAITING_ACTIVATION;
         #ifdef CHILD_MONITOR
-         Serial.println(F("gblMailbox.networkState: WHAT_RESET_PREMIE_AWAITING_ACTIVATION ")); Serial.println(WHAT_RESET_PREMIE_AWAITING_ACTIVATION);
+         WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
         #endif
       }
     // TOC Handle Light color based on network status
@@ -1766,7 +1846,7 @@ void WHAT_StateCheck(void)
       if (gblMailbox.networkButton == HIGH) // Button is active high
       { //The button was pressed again.  Reset to PREEMIE mode.
         #ifdef CHILD_MONITOR
-        Serial.println(F("Reset Preemie criteria complete"));
+        Serial.println(F("reset criteria complete"));
         #endif
         // preemie creation criteria met.   restore to preemie state, and continue with program initialization
         // PROPOSED (Nov 25, 2026): the abandon is now a handshake, not a
@@ -1782,7 +1862,7 @@ void WHAT_StateCheck(void)
         gblScratch.timer1 = millis() + 2000; // Time to wait for the confirmation before re-sending.
         gblMailbox.networkState = WHAT_RESET_PREMIE_AWAITING_CONFIRM;  //
         #ifdef CHILD_MONITOR
-         Serial.println(F("gblMailbox.networkState: WHAT_RESET_PREMIE_AWAITING_CONFIRM ")); Serial.println(WHAT_RESET_PREMIE_AWAITING_CONFIRM);
+         WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
         #endif
 
       }// End if the button was pressed.
@@ -1792,7 +1872,7 @@ void WHAT_StateCheck(void)
         { // Button was never released.
           // The network button is not functioning properly.
           #ifdef CHILD_MONITOR
-          Serial.println(F("Network Button -not- re-pressed"));
+          Serial.println(F("button not re-pressed"));
           #endif
            gblMailbox.networkState = WHAT_PRE_NETWORK_ERROR;  //
         }
@@ -1814,7 +1894,7 @@ void WHAT_StateCheck(void)
       { // The parent has released the slot, durably. Wipe and restore preemie state.
         gblRxFlags.f_REPLY_ABANDON_CONFIRM_03 = false; // clear the message flag when it is used.
         #ifdef CHILD_MONITOR
-          Serial.println(F("Abandon confirmed by parent"));
+          Serial.println(F("abandon confirmed"));
         #endif
         WHAT_CompletePreemieReset();
       }
@@ -1826,13 +1906,13 @@ void WHAT_StateCheck(void)
           _st_AbandonTries++;
           gblScratch.timer1 = millis() + 2000;
           #ifdef CHILD_MONITOR
-            Serial.println(F("No abandon confirmation yet - re-sent"));
+            Serial.println(F("abandon re-sent"));
           #endif
         }
         else
         {
           #ifdef CHILD_MONITOR
-            Serial.println(F("No abandon confirmation - resetting anyway"));
+            Serial.println(F("abandon unconfirmed - resetting"));
           #endif
           WHAT_CompletePreemieReset();
         }
@@ -1874,7 +1954,7 @@ void WHAT_StateCheck(void)
             gblMailbox.networkState = WHAT_PREEMIE_NETWORK_SEARCH;  // request joining any network that might be availble.
 
           #ifdef CHILD_MONITOR
-          Serial.print(F("gblMailbox.networkState: WHAT_PREEMIE_NETWORK_SEARCH ")); Serial.println(WHAT_PREEMIE_NETWORK_SEARCH);
+          WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
           #endif
     }//    break;      
 
@@ -1905,7 +1985,7 @@ void WHAT_StateCheck(void)
               _WHAT_Tx_Packet.payload[_index++] = gblJoining.replaceIntent ? 1 : 0;  // PROPOSED (Nov 25, 2026): flags byte - 0x01 = this preemie offers itself as a replacement for a lost child (button held at power on). Appended at the end, so older builds reading the temp ID at its fixed offset are unaffected.
               WHAT_TransmitPacket(_WHAT_Tx_Packet);
               #ifdef CHILD_MONITOR
-              Serial.println(F("Tx WHAT_PREEMIE_NETWORK_SEARCH ")); Serial.println(millis());
+              WHAT_MonDec(F("searching "), millis());
               #endif
  
                // TOC Handle Light color based on network status
@@ -1949,14 +2029,14 @@ void WHAT_StateCheck(void)
                 gblJoining.tempID = (uint16_t)WHAT_Random32();  // Re-roll my temp ID.
                 _ThisDeviceFounds = false;
                 #ifdef CHILD_MONITOR
-                  Serial.println(F("Temp ID matches other preemie - re-rolled mine, still searching"));
+                  Serial.println(F("temp ID match - re-rolled"));
                 #endif
               }
               else if (gblJoining.heardTempID < gblJoining.tempID)
               {
                 _ThisDeviceFounds = false;  // The other preemie holds the lower temp ID - it founds.
                 #ifdef CHILD_MONITOR
-                  Serial.println(F("Other preemie has lower temp ID - it founds, still searching"));
+                  Serial.println(F("other preemie lower - it founds"));
                 #endif
               }
               if (_ThisDeviceFounds)
@@ -1978,8 +2058,8 @@ void WHAT_StateCheck(void)
                       
                   // Start a delay timer.  If it expires with no ACK reply, this PANID is acceptable.
                 gblScratch.timer1 = millis() + _RQST_ACK_DELAY;
-                #ifdef CHILD_MONITOR
-                Serial.print(F("Creating Network @ ")); Serial.println(gblNetwork.panID, HEX);
+                #ifdef CHILD_VERBOSE
+                WHAT_MonHex(F("creating PAN "), gblNetwork.panID);
                 #endif
                 gblMailbox.networkState = WHAT_NETWORK_CREATING;  //Creating network, and delaying to see if this PANID is already used.
               } // End if this device won the founding tiebreak.
@@ -1991,7 +2071,7 @@ void WHAT_StateCheck(void)
                   gblRxFlags.f_NETWORK_ALERT_PREEMIE_03 = false; // clear the message flag when it is used.
                   gblMailbox.networkState = WHAT_NETWORK_SEEN;
                   #ifdef CHILD_MONITOR
-                    Serial.print(F("A Network Seen: ")); //Serial.println(millis(), HEX);
+                    Serial.print(F("network seen"));
                   #endif
                }
       }//  break;
@@ -2022,7 +2102,7 @@ void WHAT_StateCheck(void)
           // Start a delay timer.  If it expires with no ACK reply, this PANID is acceptable.
           gblScratch.timer1 = millis() + _RQST_ACK_DELAY;
         #ifdef CHILD_MONITOR
-        Serial.print(F("Trying new PANID : ")); Serial.println(millis());
+        WHAT_MonDec(F("new PANID "), millis());
         #endif
         }
         if (gblScratch.timer1 <= millis())
@@ -2030,7 +2110,7 @@ void WHAT_StateCheck(void)
           //Use the current PANID and leave PREEMIE mode.
           //Serial.print(gblScratch.timer1); Serial.print(" <- Timer     millis-> "); Serial.println(millis());
           #ifdef CHILD_MONITOR
-          Serial.print(F("Network Created. PANID: 0x")); Serial.println(gblNetwork.panID, HEX);
+          WHAT_MonHex(F("network created PAN "), gblNetwork.panID);
           #endif
           //WHAT_Default_EEPROM_Values();
           mySourceAddress = 0;  // When forming a new network, start with the address 0x0000
@@ -2044,7 +2124,7 @@ void WHAT_StateCheck(void)
           //Serial.print("Pre-Store PANID:0x"); Serial.println(gblNetwork.panID);
           WHAT_StoreEEPROM();
           #ifdef CHILD_MONITOR
-          Serial.println(F("EEPROM Stored"));
+          Serial.println(F("EEPROM stored"));
           #endif
 
           //gblMailbox.networkState = WHAT_PRE_NET_ALIVE; // Control will transition to the program loop from here.
@@ -2083,7 +2163,7 @@ void WHAT_StateCheck(void)
         // TOC    Network identified, waiting to be allowed 
               gblScratch.timer1 = millis() + 60000; // During this time, collects offered child addresses and waits for network button press.
               #ifdef CHILD_MONITOR
-              Serial.println(F("PREEMIE sees network : ")); //Serial.println(millis());
+              Serial.println(F("preemie sees network"));
               #endif
               // This is the initial run through for this state.
               // Keep an eye out for offered child slots.
@@ -2094,8 +2174,8 @@ void WHAT_StateCheck(void)
               gblRegistry.message[gblRegistry.reusableSlot].MessageID = NETWORK_ALLOW_PREEMIE_04;  // these are prospective parents offering free addresses.
               gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_NETWORK_ALLOW_PREEMIE_04; // Message callback set here to collect the responses
              gblMailbox.networkStateColor = gblJoining.replaceIntent ? WHAT_LIGHT_WHITE : WHAT_LIGHT_OFF;  // PROPOSED FIX (Nov 26, 2026): keep the replacement WHITE unbroken through this entry pass too.
-             #ifdef CHILD_MONITOR
-                Serial.print(F("gblRegistry.reusableSlot: ")); Serial.println(gblRegistry.reusableSlot);
+             #ifdef CHILD_VERBOSE
+             WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
                 //Serial.print(F("Response Timeout : ")); Serial.println(millis());
               #endif
                gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false;   // Clear the message reception flag.
@@ -2112,7 +2192,7 @@ void WHAT_StateCheck(void)
               // When the LONG timeout occurs, revert to the request state.
               gblMailbox.networkState = WHAT_PRE_PREEMIE_NETWORK_SEARCH;
               #ifdef CHILD_MONITOR
-              Serial.print(F("Network Button not pressed : ")); Serial.println(millis());
+              WHAT_MonDec(F("button not pressed "), millis());
               #endif
             }
             if(gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04)
@@ -2120,8 +2200,8 @@ void WHAT_StateCheck(void)
               // Get a parent address from the new network.
               //Serial.println(F("Preemie gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04"));
               gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; // clear the message flag when it is used.
-              #ifdef CHILD_MONITOR
-                Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID,HEX);
+              #ifdef CHILD_VERBOSE
+              WHAT_MonHex(F("offered PAN "), gblJoining.panID);
                 //Serial.print(F("Response Timeout : ")); Serial.println(millis());
               #endif
                if (gblJoining.panID < 0xFFFF) // Only do this if a PANID was offered.
@@ -2141,7 +2221,7 @@ void WHAT_StateCheck(void)
                   gblMailbox.networkState = WHAT_PRE_NETWORK_ERROR; //Give the lamp color/text that indicates that the connection was aborted. (FIX, Nov 27, 2026: moved out of the #ifdef CHILD_MONITOR below - a state change must not depend on a monitor switch; same defect species as the FullLink REJECT fix. The print stays gated.)
                 #ifdef CHILD_MONITOR
                   //Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID);
-                  Serial.println(F("gblRxFlags.f_NETWORK_JOIN_ABORT_03")); 
+                  Serial.println(F("join abort flag"));
                 #endif
                 }
                 // TOC Handle Light color based on network status
@@ -2178,7 +2258,7 @@ void WHAT_StateCheck(void)
           gblScratch.timer1 = millis() + 5000;   // Wait this amount of time before accepting the lowest offered source address.
           gblMailbox.networkState = WHAT_NETWORK_JOINING;
           #ifdef CHILD_MONITOR
-          Serial.print(F("gblMailbox.networkState = WHAT_NETWORK_JOINING")); Serial.println(gblMailbox.networkState,DEC);
+          WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
           #endif
        }//break;
 
@@ -2194,8 +2274,8 @@ void WHAT_StateCheck(void)
               {
                 //Serial.println(F("Allow Preemie Timer Expired"));
                 //Serial.print(F("Offered PANID,PARENT,CHILD:"));Serial.print(gblJoining.panID,HEX);Serial.print(",");Serial.print(gblJoining.parent,HEX);Serial.print(",");Serial.println(gblJoining.sourceAddress,HEX);
-               #ifdef CHILD_MONITOR
-                Serial.print(F("Joining. Offered PANID:0x")); Serial.println(gblJoining.panID,HEX);
+               #ifdef CHILD_VERBOSE
+               WHAT_MonHex(F("joining PAN "), gblJoining.panID);
                 //Serial.print(F("Response Timeout : ")); Serial.println(millis());
               #endif
                if(gblJoining.sourceAddress < 0xFFFF)
@@ -2234,10 +2314,9 @@ void WHAT_StateCheck(void)
 
                   // FIX (Nov 24, 2026): no WHAT_StoreEEPROM() here - the identity is only
                   // committed (globals + EEPROM) when the join is confirmed.
-                  #ifdef CHILD_MONITOR
-                  Serial.println(F("Tx Parent Chosen"));
-                  Serial.println(F("PANID\tmySourceAddress\tmyLatchKeyNumber\tmyParentAddress"));
-                  Serial.print(gblJoining.panID,HEX);Serial.print(F("\t"));Serial.print(gblJoining.sourceAddress,HEX);Serial.print(F("\t"));Serial.print(myLatchKeyNumber,HEX);Serial.print(F("\t"));Serial.println(gblJoining.parent,HEX);
+                  #ifdef CHILD_VERBOSE
+                  Serial.println(F("parent chosen"));
+                  WHAT_MonHexC(F("PAN "), gblJoining.panID); WHAT_MonHexC(F(" child "), gblJoining.sourceAddress); WHAT_MonHexC(F(" key "), myLatchKeyNumber); WHAT_MonHex(F(" parent "), gblJoining.parent);
                   #endif
                   //gblMailbox.networkButton = LOW;   // indicate that the button is used so it will not roll into the next function.
                   gblMailbox.networkState = WHAT_PRE_CONFIRM_NEW_CHILD;  // Network light to indicate someone else's network was sucessfully joined.
@@ -2249,7 +2328,7 @@ void WHAT_StateCheck(void)
                     gblMailbox.networkState = WHAT_STARTUP;  //blip of red indication network was not joined.
               #ifdef CHILD_MONITOR
                 //Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID);
-                Serial.print(F("No child address offered: ")); Serial.println(millis());
+                WHAT_MonDec(F("no child offered "), millis());
               #endif
                 }
               }
@@ -2286,7 +2365,7 @@ void WHAT_StateCheck(void)
             gblMailbox.networkState = WHAT_PRE_NETWORK_ABORT;  //blip of red indication network was not joined.
             #ifdef CHILD_MONITOR
             //Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID);
-            Serial.print(F("Join timed out : ")); Serial.println(millis());
+            WHAT_MonDec(F("join timeout "), millis());
             #endif
           }
         // If an abort message is recieved, return to the beginning.
@@ -2297,14 +2376,14 @@ void WHAT_StateCheck(void)
             gblMailbox.networkState = WHAT_PRE_NETWORK_ABORT;  //blip of red indication network was not joined.
             #ifdef CHILD_MONITOR
             //Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID);
-            Serial.print(F("Join Abort : ")); Serial.println(millis());
+            WHAT_MonDec(F("join abort "), millis());
            #endif
           }
           if(gblRxFlags.f_NETWORK_JOIN_COMPLETE_03)
           {
             gblScratch.timer1 = millis() + 1000;     // Just hold the light red for 1 second to indicate the network join aborted.
             #ifdef CHILD_MONITOR
-            Serial.print(F("Network join confirmed ")); Serial.println(millis());
+            WHAT_MonDec(F("join confirmed "), millis());
             #endif
             // FIX (Nov 24, 2026): commit the tentative identity only now that the parent
             // has confirmed this device was added. Before this moment the device was
@@ -2320,9 +2399,7 @@ void WHAT_StateCheck(void)
             // PROPOSED trial (Nov 25, 2026): Gary asked for the assigned address
             // to be printed once the assignment is complete (here, post-commit).
             #ifdef CHILD_MONITOR
-            Serial.print(F("Address assigned: 0x")); Serial.print(mySourceAddress,HEX);
-            Serial.print(F("  Parent: 0x")); Serial.print(gblNetwork.parentAddress,HEX);
-            Serial.print(F("  PAN: 0x")); Serial.println(gblNetwork.panID,HEX);
+            WHAT_MonHexC(F("assigned "), mySourceAddress); WHAT_MonHexC(F(" parent "), gblNetwork.parentAddress); WHAT_MonHex(F(" PAN "), gblNetwork.panID);
             #endif
           // gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 50 );
@@ -2390,8 +2467,10 @@ void WHAT_StateCheck(void)
               gblMailbox.networkState = WHAT_NET_ALIVE;
  
               #ifdef CHILD_MONITOR
-               Serial.print(F("gblMailbox.networkStateColor:")); Serial.println(gblMailbox.networkStateColor,DEC);
-               Serial.print(F("gblMailbox.networkState: WHAT_NET_ALIVE ")); Serial.println(gblMailbox.networkState);
+               WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
+               #endif
+               #ifdef CHILD_VERBOSE
+               WHAT_MonDec(F("color "), gblMailbox.networkStateColor);
               #endif
       }//  break;
 /**********************************************************************************/
@@ -2425,7 +2504,7 @@ void WHAT_StateCheck(void)
                 if ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04)
                 {
                   #ifdef CHILD_MONITOR
-                  Serial.println(F("Join cooldown - ignoring this preemie for now"));
+                  Serial.println(F("join cooldown - ignoring"));
                   #endif
                 }
                 else
@@ -2433,7 +2512,7 @@ void WHAT_StateCheck(void)
                 gblJoining.joinCooldownUntil = 0; // Engaging: the cooldown is over.
                 gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
                 #ifdef CHILD_MONITOR
-                Serial.print(F("gblMailbox.networkState: WHAT_PRE_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
+                WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
                 #endif
                 }
             }
@@ -2516,7 +2595,7 @@ void WHAT_StateCheck(void)
         gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY; // allow 30 seconds for a network button to be pressed.
        gblMailbox.networkState = WHAT_NEW_CHILD_REQ;  // In alll cases change to the new state.
         #ifdef CHILD_MONITOR
-        Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
+        WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
         #endif
        }//break;
 
@@ -2556,7 +2635,7 @@ void WHAT_StateCheck(void)
           WHAT_TransmitPacket(_WHAT_Tx_Packet);
 
             #ifdef CHILD_MONITOR
-            Serial.print(F("gblMailbox.networkButton Pressed: ")); Serial.println(gblMailbox.networkButton);
+            WHAT_MonDec(F("button "), gblMailbox.networkButton);
             #endif
          }
         
@@ -2572,7 +2651,7 @@ void WHAT_StateCheck(void)
              gblJoining.replaceOffer = true;
              gblJoining.replaceSlot = WHAT_IndicatedLostChild();
              #ifdef CHILD_MONITOR
-               Serial.print(F("Replacement offered for lost child: 0x")); Serial.println(gblNetwork.children[gblJoining.replaceSlot].ChildAddress,HEX);
+               WHAT_MonHex(F("replacement offered "), gblNetwork.children[gblJoining.replaceSlot].ChildAddress);
              #endif
              gblMailbox.networkState = WHAT_PRE_NEW_CHILD_OFFER; //
          }
@@ -2588,7 +2667,7 @@ void WHAT_StateCheck(void)
              else
              {
               #ifdef CHILD_MONITOR
-              Serial.println(F("Child not available to offer"));
+              Serial.println(F("no child to offer"));
               #endif
               gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ; // 
              }
@@ -2596,7 +2675,7 @@ void WHAT_StateCheck(void)
          if(gblRxFlags.f_REQUEST_JOIN_NETWORK_03)
          {
            #ifdef CHILD_MONITOR
-           Serial.println(F("Preemie is still requesting join.  reTx allow."));
+           Serial.println(F("still requesting - reTx allow"));
            #endif
           gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
          }
@@ -2604,7 +2683,7 @@ void WHAT_StateCheck(void)
          if (gblScratch.timer1 <= millis()) //Timer set when a child request is seen.  there is 30seconds to connect.
          { // If the timer expires while in this state, return to normal operations.
            #ifdef CHILD_MONITOR
-           Serial.println(F("\n Allow timer expired"));
+           Serial.println(F("allow expired"));
            #endif
            gblJoining.joinCooldownUntil = millis() + WHAT_JOIN_COOLDOWN_MS;   // JOIN COOLDOWN (Nov 27, 2026): this engagement ended with no join - arm the quiet window.
            gblMailbox.networkState = WHAT_PRE_NET_ALIVE; // Reset to the "normal" state when the timer expires.
@@ -2679,7 +2758,7 @@ void WHAT_StateCheck(void)
       if (gblScratch.timer1 <= millis()) //Timer set when a network button was pressed.  there is 30seconds to connect.
         {
             #ifdef CHILD_MONITOR
-            Serial.println(F("New Child Timeout"));
+            Serial.println(F("new child timeout"));
             #endif
             gblJoining.replaceOffer = false;        // PROPOSED (Nov 25, 2026): the attempt is over - disarm any replacement offer and forget the heard intent.
             gblJoining.heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): the next attempt latches its own.
@@ -2691,28 +2770,23 @@ void WHAT_StateCheck(void)
           gblRxFlags.f_ACCEPT_PARENT_06 = false;    // clear the message flag when it is used.
           // whether the device accepted THIS device as a parent or not, indicate that this state is completed.
           #ifdef CHILD_MONITOR
-          Serial.println(F("New Child Accepted"));
+          Serial.println(F("new child accepted"));
           #endif
             //Serial.println(F("Child accepted."));
             //Serial.println(F("PANID\tMyChild\tmyLatchkey\tmyRelationship"));
             //Serial.print(gblNetwork.panID);Serial.print(gblNetwork.children[_myChild_available_Index].ChildAddress);Serial.print(gblNetwork.children[_myChild_available_Index].LatchKeyValue);Serial.println(gblNetwork.children[_myChild_available_Index].RelationshipType);
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
-            _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-            _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-            _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-            _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-             uint8_t _index = 0;
-             _WHAT_Tx_Packet.payload[_index++] = 10; //Total payload length (including this byte) - FIX (Nov 25, 2026, pre-approved by Gary): was 11, one more than the fields written (length, MID length, command, child address, 4-byte proof = 10), so an undefined buffer byte rode at the end of every JOIN_COMPLETE. Receivers parse at fixed offsets and never read it, which is why joins confirmed anyway.
-             _WHAT_Tx_Packet.payload[_index++] = 9; //MID length (including this byte) - FIX (Nov 25, 2026): was 10, same phantom byte.
-             _WHAT_Tx_Packet.payload[_index++] = highByte(NETWORK_JOIN_COMPLETE_03);
-            _WHAT_Tx_Packet.payload[_index++] = lowByte(NETWORK_JOIN_COMPLETE_03);
+             // Broadcast (the Birth Announcement): the unconfirmed child's address
+             // is still FFFF, so the broadcast copy is the one it can receive.
+             // (The hand-rolled total was 11/10 with a phantom byte - Nov 25, 2026.)
+             uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, NETWORK_JOIN_COMPLETE_03, 10);
             _WHAT_Tx_Packet.payload[_index++] = highByte(gblScratch.u16_1);  // FIX (Nov 24, 2026): child address, handed off by Rx_ACCEPT_PARENT_06 - the broadcast announcement is the copy an unconfirmed child can actually receive (its address is still FFFF, so the directed copy is filtered out).
             _WHAT_Tx_Packet.payload[_index++] = lowByte(gblScratch.u16_1);
             // STEP 1 (Nov 24, 2026): the same proof as the directed copy - WHAT_Mix32(latchkey, confirm nonce, PANID | child address), from the u32 hand-offs - instead of the latchkey itself.
             WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _index, WHAT_Mix32(gblScratch.u32_1, gblScratch.u32_2, (((uint32_t)gblNetwork.panID) << 16) | gblScratch.u16_1)); _index += 4;
            WHAT_TransmitPacket(_WHAT_Tx_Packet);
            #ifdef CHILD_MONITOR
-           Serial.print(F("\nBirth Announcement: "));
+           Serial.print(F("\nbirth announcement"));
            #endif
            gblScratch.timer1 = millis() + 2000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirmed-state hold time never got set.
           gblMailbox.networkState = WHAT_NEW_CHILD_CONFIRMED; // return to normal light operation.
@@ -2726,7 +2800,7 @@ void WHAT_StateCheck(void)
             default_case = false;  // Used to verify that one of the cases executed.
        // Something unexpected happened.  Flash the red light for a bit, then return to preemie check.
           #ifdef CHILD_MONITOR
-          Serial.println(F("WHAT Network Error: ")); 
+          Serial.println(F("network error"));
           #endif
           gblScratch.timer1 = millis() + 5000; // Keep it green for several seconds.
           gblMailbox.networkState = WHAT_NETWORK_ERROR;  //blip of red indication network was not joined.
@@ -2742,7 +2816,7 @@ void WHAT_StateCheck(void)
               if (gblScratch.timer1 <= millis()) //Timer set when a network button was pressed.  there is 30seconds to connect.
               {
                   #ifdef CHILD_MONITOR
-                  Serial.println(F("Returning to Startup. ")); 
+                  Serial.println(F("returning to startup"));
                   #endif
                 gblMailbox.networkState = WHAT_STARTUP;  //After the red light expires, return to the startup state.
               }
@@ -2769,7 +2843,7 @@ void WHAT_StateCheck(void)
        // If in an invalid state, revert to being a preemie.
          #ifdef CHILD_MONITOR
          //Serial.print(F("Offered PANID:0x")); Serial.println(gblJoining.panID);
-         Serial.print(F("Undefined state : ")); Serial.println(gblMailbox.networkState,DEC);
+         WHAT_MonState();   // SIZE (Nov 29, 2026): an unknown state prints its number alone (no name in the table).
        #endif
        //gblMailbox.networkState = WHAT_PRE_REQUEST_JOIN_NETWORK_03; // If nothing offered a child slot, return to being a preemie.
        gblMailbox.networkState = WHAT_PRE_NETWORK_ERROR;  //blip of red indication network was not joined.
@@ -2844,21 +2918,16 @@ void WHAT_StateCheck(void)
  
 uint8_t  isChildAvailable(void)
 {    
-    uint8_t _blankspot = 0xFF;
-    uint8_t _WHAT_Child_Empty = 0x0;
-   // Child is being requested. see if there is an available slot..
-    for (uint8_t _i=0;_i<ChildMaxIndex;_i++)
-    {
-      #ifdef CHILD_MONITOR
-        //Serial.println(gblNetwork.children[_i].ChildAddress,HEX);
-      #endif
-      if(gblNetwork.children[_i].ChildAddress == gblJoining.sourceAddress) _WHAT_Child_Empty = _i; // This is already a child of this parent.
-      if((_blankspot == 0xFF) & (gblNetwork.children[_i].ChildAddress == 0xFFFF)) _blankspot = _i; // Keep track of the first blank spot
-    }
-    if(_WHAT_Child_Empty == 0){ _WHAT_Child_Empty = _blankspot;} // if not already linked, use the blank spot.
+    // Child is being requested: the slot is the requester's existing record
+    // if it already has one, else the first blank slot, else 0xFF (none).
+    // (SIZE, Nov 29, 2026: was a hand-rolled whole-table scan; the shared
+    // helpers scan from slot 1 - slot 0 is this device itself and could
+    // never match either test, so the results are identical.)
+    uint8_t _WHAT_Child_Empty = WHAT_FindChild(gblJoining.sourceAddress); // This is already a child of this parent.
+    if(_WHAT_Child_Empty == 0xFF){ _WHAT_Child_Empty = WHAT_FirstBlankChild();} // if not already linked, use the blank spot.
     // Now "_WHAT_Child_Used" = either the location of previous link, an empty spot, or 0xFF if neither found,
-  #ifdef CHILD_MONITOR
-  Serial.print(F("_WHAT_Child_Used value: "));Serial.println(_WHAT_Child_Empty);
+  #ifdef CHILD_VERBOSE
+  WHAT_MonDec(F("child slot "), _WHAT_Child_Empty);
   #endif
   return _WHAT_Child_Empty;
 }
@@ -2910,7 +2979,7 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   }
   gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = true;       // While a new network is forming, requests existing network to claim its PANID
     #ifdef CHILD_MONITOR
-    Serial.print(F("Recieve acceptance of child from :0x")); Serial.println(_WHAT_Rx_Packet.sourceaddress);
+    WHAT_MonDec(F("acceptance from "), _WHAT_Rx_Packet.sourceaddress);
     //Serial.print(F("Undefined Preemie state : ")); Serial.println(gblMailbox.networkState,HEX);
     #endif
 }
@@ -2942,7 +3011,7 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
         gblJoining.parent = gblQueues.rxPacket.sourceaddress;
         gblJoining.replaceOfferReceived = true;
         #ifdef CHILD_MONITOR
-          Serial.print(F("Replacement offer taken: 0x")); Serial.println(_offeredAddress,HEX);
+          WHAT_MonHex(F("replacement taken "), _offeredAddress);
         #endif
       }
     }
@@ -2979,7 +3048,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       if (_Rx_TempID != gblJoining.heardTempID)
       {
         #ifdef CHILD_MONITOR
-          Serial.println(F("Rx Accept Parent: temp ID mismatch - not this join attempt. Child NOT added."));
+          Serial.println(F("accept: temp ID mismatch - not added"));
         #endif
         return;
       }
@@ -3012,10 +3081,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       }
       else if (((_WHAT_Rx_Packet.sourceaddress & 0x0FFF) == 0) && (_WHAT_Rx_Packet.sourceaddress == ((mySourceAddress & 0xF000) + 0x1000)) && (_WHAT_Rx_Packet.sourceaddress == gblJoining.sourceAddress))
       { // Trunk child of THIS device.
-        for (uint8_t _s = 1; _s < ChildMaxIndex; _s++)
-        {
-          if (gblNetwork.children[_s].ChildAddress == 0xFFFF) { _myChild_available_Index = _s; break; }
-        }
+        _myChild_available_Index = WHAT_FirstBlankChild();   // SIZE (Nov 29, 2026): shared scan (was a hand-rolled loop here). 0xFF = no blank slot; the commit gate below rejects it, as it rejected the old unchanged 0 (slot 0 is never blank).
       }
       else
       { // Fill child: rotate the filled path digit down to the units place.
@@ -3035,7 +3101,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         if (_isReplaceCommit)
         { // PROPOSED (Nov 25, 2026): the lost record has been superseded - the address lives again under a fresh latchkey, and the replacement arming is spent.
           #ifdef CHILD_MONITOR
-            Serial.print(F("Lost child replaced at slot: ")); Serial.println(_myChild_available_Index);
+            WHAT_MonDec(F("replaced at slot "), _myChild_available_Index);
           #endif
           gblJoining.replaceOffer = false;
           gblJoining.heardReplaceIntent = false;
@@ -3044,9 +3110,8 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         gblScratch.u32_1 = _Rx_Offered_Latchkey;           // Same hand-off for the latchkey (32-bit now, so a u32 scratch).
         gblScratch.u32_2 = _Rx_Confirm_Nonce;              // STEP 1: and the confirm nonce - the Birth Announcement's proof is computed over it.
         #ifdef CHILD_MONITOR
-        Serial.print(F("Child accepted.  Index:"));Serial.println(_myChild_available_Index);
-        Serial.println(F("PANID\tMyChild\tmyLatchkey\tmyRelationship"));
-        Serial.print(gblNetwork.panID,HEX);Serial.print(F("\t"));Serial.print(gblNetwork.children[_myChild_available_Index].ChildAddress,HEX);Serial.print(F("\t"));Serial.print(gblNetwork.children[_myChild_available_Index].LatchKeyValue,HEX);Serial.print(F("\t"));Serial.println(gblNetwork.children[_myChild_available_Index].RelationshipType,HEX);
+        WHAT_MonDec(F("child accepted idx "), _myChild_available_Index);
+        WHAT_MonHexC(F("PAN "), gblNetwork.panID); WHAT_MonHexC(F(" child "), gblNetwork.children[_myChild_available_Index].ChildAddress); WHAT_MonHexC(F(" key "), gblNetwork.children[_myChild_available_Index].LatchKeyValue); WHAT_MonHex(F(" rel "), gblNetwork.children[_myChild_available_Index].RelationshipType);
         #endif
 
       // Indicate that the parent accepts the child also!
@@ -3072,7 +3137,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       else
       {
         #ifdef CHILD_MONITOR
-        Serial.println(F("Child slot was already taken... Child NOT added"));
+        Serial.println(F("slot taken - not added"));
         #endif
 
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
@@ -3094,10 +3159,9 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
     {
       // Child did NOT select this device as its parent.
       #ifdef CHILD_MONITOR
-        Serial.print(F("Rx Accept Parent not match this device "));
-        Serial.print(F("/tRx Parent value "));Serial.println(_Rx_ParentAddress);
-        Serial.print(F("/tRx Latchkey value "));Serial.println(_Rx_Offered_Latchkey);
-        Serial.println(F("/tChild NOT added "));
+        WHAT_MonDec(F("accept not mine - parent "), _Rx_ParentAddress);
+        WHAT_MonDec(F("key "), _Rx_Offered_Latchkey);
+        Serial.println(F("not added"));
       #endif
     }
 }
@@ -3149,15 +3213,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
     {
       gblJoining.sourceAddress = gblNetwork.children[gblJoining.replaceSlot].ChildAddress;
       WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-      _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-      _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-      _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-      _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-      uint8_t _index = 0;
-      _WHAT_Tx_Packet.payload[_index++] = 9; //Total payload length (including this byte)
-      _WHAT_Tx_Packet.payload[_index++] = 8;   //MID size (for the 2nd message).
-      _WHAT_Tx_Packet.payload[_index++] = highByte(PROPOSE_CHILD_NUMBER_05);
-      _WHAT_Tx_Packet.payload[_index++] = lowByte(PROPOSE_CHILD_NUMBER_05); //in order to support multibyte MIDs, put the high byte first.
+      uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, PROPOSE_CHILD_NUMBER_05, 9);   // Send this to all devices.
       _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.sourceAddress);
       _WHAT_Tx_Packet.payload[_index++] = lowByte(gblJoining.sourceAddress);
       _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.heardTempID);  // STEP 1 (Nov 24, 2026): temp ID echo - binds this offer to the preemie whose search was heard.
@@ -3170,7 +3226,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
       gblRxFlags.f_ACCEPT_PARENT_06 = false;   // Clear the message reception flag.
       #ifdef CHILD_MONITOR
-        Serial.print(F("Tx Propose replacement child address: 0x")); Serial.println(gblJoining.sourceAddress,HEX);
+        WHAT_MonHex(F("propose replacement "), gblJoining.sourceAddress);
       #endif
       return;
     }
@@ -3220,7 +3276,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       if ((mySourceAddress & 0xF000) == 0xF000)
       {
         #ifdef CHILD_MONITOR
-          Serial.println(F("Path full and no next trunk - no child offer"));
+          Serial.println(F("path full - no offer"));
         #endif
         return;
       }
@@ -3236,19 +3292,16 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       // frees the record outright and a replacement supersedes it - those
       // are the only two ways an address is ever released - and only then
       // can the address be offered again.
-      for (uint8_t _s = 1; _s < ChildMaxIndex; _s++)
+      if (WHAT_FindChild(_trunkCandidate) != 0xFF)   // SIZE (Nov 29, 2026): shared scan (was a hand-rolled loop here).
       {
-        if (gblNetwork.children[_s].ChildAddress == _trunkCandidate)
-        {
-          #ifdef CHILD_MONITOR
-            Serial.print(F("Trunk address already in my table - not offered: 0x")); Serial.println(_trunkCandidate,HEX);
-          #endif
-          return;
-        }
+      #ifdef CHILD_MONITOR
+      WHAT_MonHex(F("trunk in my table "), _trunkCandidate);
+      #endif
+      return;
       }
       #ifndef WHAT_PERMANENT
         #ifdef CHILD_MONITOR
-          Serial.println(F("Path full, device not permanent - no trunk offer"));
+          Serial.println(F("not permanent - no trunk"));
         #endif
         return;
       #endif
@@ -3273,7 +3326,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
         gblRegistry.message[gblRegistry.reusableSlot].MessageID = REPLY_ACKNOWLEDGE_03;
         gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_REPLY_ACKNOWLEDGE_03;
         #ifdef CHILD_MONITOR
-          Serial.print(F("Trunk claim check sent to: 0x")); Serial.println(_trunkCandidate,HEX);
+          WHAT_MonHex(F("claim check "), _trunkCandidate);
         #endif
         return;
       }
@@ -3295,15 +3348,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
   // < 0x4FFF under the old depth rule; any legal proposed address - fill or
   // trunk - is below the broadcast address.)
       WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-      _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-      _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-      _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-      _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-      uint8_t _index = 0;
-      _WHAT_Tx_Packet.payload[_index++] = 9; //include the length of the proposed child address. - PROPOSED (Nov 25, 2026): was 8 before the flags byte was appended.
-      _WHAT_Tx_Packet.payload[_index++] = 8;   //MID size (for the 2nd message). - PROPOSED (Nov 25, 2026): was 7.
-      _WHAT_Tx_Packet.payload[_index++] = highByte(PROPOSE_CHILD_NUMBER_05);// 1 byte length, 2 byte command, 2 byte child address, 2 byte latchkey // Any device that has open child slots replies to request (REQUEST_JOIN_NETWORK_02).
-      _WHAT_Tx_Packet.payload[_index++] = lowByte(PROPOSE_CHILD_NUMBER_05); //in order to support multibyte MIDs, put the high byte first.
+      uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, PROPOSE_CHILD_NUMBER_05, 9);   // Send this to all devices. (Total was 8 before the flags byte was appended, Nov 25, 2026.)
       _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.sourceAddress);//in order to support multibyte MIDs, put the high byte first.
       _WHAT_Tx_Packet.payload[_index++] = lowByte(gblJoining.sourceAddress);
       _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.heardTempID);  // STEP 1 (Nov 24, 2026): temp ID echo - binds this offer to the preemie whose search was heard.
@@ -3318,7 +3363,7 @@ void Tx_PROPOSE_CHILD_NUMBER_05 (void)
       gblRxFlags.f_ACCEPT_PARENT_06 = false;   // Clear the message reception flag.
 
       #ifdef CHILD_MONITOR
-        Serial.print(F("Tx Propose child address: 0x")); Serial.println(gblJoining.sourceAddress,HEX);
+        WHAT_MonHex(F("propose child "), gblJoining.sourceAddress);
       #endif
 
     }//End if my address proposal will be vaild.
@@ -3368,19 +3413,11 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
             WHAT_StoreEEPROM();
             {
               WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-              _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-              _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-              _WHAT_Tx_Packet.destination = _WHAT_Rx_Packet.sourceaddress;   // Send this to the leaving child.
-              _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
-              uint8_t _confirmIndex = 0;
-              _WHAT_Tx_Packet.payload[_confirmIndex++] = 4; //Total payload length (including this byte)
-              _WHAT_Tx_Packet.payload[_confirmIndex++] = 3; //MID length (including this byte)
-              _WHAT_Tx_Packet.payload[_confirmIndex++] = highByte(REPLY_ABANDON_CONFIRM_03);
-              _WHAT_Tx_Packet.payload[_confirmIndex++] = lowByte(REPLY_ABANDON_CONFIRM_03);
+              WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REPLY_ABANDON_CONFIRM_03, 4);   // Send this to the leaving child.
               WHAT_TransmitPacket(_WHAT_Tx_Packet);
             }
             #ifdef CHILD_MONITOR
-              Serial.println(F("Child released and confirmed"));
+              Serial.println(F("child released"));
             #endif
             _released = true;
             _i = ChildMaxIndex;   // Released - stop scanning (the increment below carries the index past the loop bound).
@@ -3413,7 +3450,7 @@ void Rx_REQUEST_ACK_03 (void)
 {
     gblRxFlags.f_REQUEST_ACK_03 = true;    // Clear the message flag so only new messages will be used.
       #ifdef CHILD_MONITOR
-        Serial.println(F("Rx Request Acknowledgement"));
+        Serial.println(F("rx ack request"));
       #endif
 
 }
@@ -3422,15 +3459,7 @@ void Rx_REQUEST_ACK_03 (void)
 void Tx_REPLY_ACKNOWLEDGE_03 (void)
 {   
     WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-    _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-    _WHAT_Tx_Packet.destination = 0xFFFF;   // Send this to all devices.
-    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source ddress of this device.
-    uint8_t _index = 0;
-    _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = 3; //MID length (including this byte)
-    _WHAT_Tx_Packet.payload[_index++] = highByte(REPLY_ACKNOWLEDGE_03);
-    _WHAT_Tx_Packet.payload[_index++] = lowByte(REPLY_ACKNOWLEDGE_03);
+    WHAT_TxStart(_WHAT_Tx_Packet, false, 0xFFFF, mySourceAddress, REPLY_ACKNOWLEDGE_03, 4);   // Send this to all devices.
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
