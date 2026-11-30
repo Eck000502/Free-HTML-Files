@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26113002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26113004   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -64,7 +64,7 @@
 // temperature internals, payload bytes, test-send chatter). The event
 // lines - Rx PWM_OUT, Rx FET, Rx LightControl, Sent PWM on change -
 // always print. Uncomment to see the dumps.
-//#define APP_MONITOR
+#define APP_MONITOR   // ON in the shipped build (Nov 30, 2026, Gary): the app narrative (Sent PWM changes, bench-test line) ships on with the WHAT monitors, so a bench log explains itself without a toggle to remember.
 
 #define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs instead of reading the potentiometers on A3-A5 - the simulated value steps 0% to 100% in 10% steps every 5 seconds. Mutually exclusive with Loop_ReadInputs: only one of the two runs (see loop()), and both write the same analog_mV1/2/3 variables, so simulated values are transmitted exactly like real ones. Comment this line out to return to the real inputs.
 
