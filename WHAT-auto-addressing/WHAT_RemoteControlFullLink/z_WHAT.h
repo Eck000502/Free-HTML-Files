@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26112901
+#define WHAT_SOFTWARE_VERSION 26112902
 
 // ***************************
 // TableOfContents:
@@ -43,7 +43,8 @@
 //#define TX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process.
-//#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone - with the full CHILD_MONITOR narrative on too, the Nano build no longer fits (32,874 bytes against the 30,720 ceiling, Nov 29, 2026).
+//#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR.
+//#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Off at Gary's request for a cleaner serial log; the raw packet dump (DX_ONLY) and the join narrative (CHILD_MONITOR) stay on.
 
@@ -242,7 +243,7 @@ struct WHAT_Joining
   uint16_t ackSourceAddress = 0xFFFF; // PROPOSED (Nov 25, 2026): source address of the most recent REPLY_ACKNOWLEDGE_03. (Founding ignores it; the trunk claim check matches it against trunkCandidate.)
   bool trunkClaimPending = false;   // PROPOSED (Nov 25, 2026): a trunk ACK claim check is waiting out its silence window.
   bool trunkClaimPassed = false;    // PROPOSED (Nov 25, 2026): the silence window expired with no reply - the trunk address is free to offer.
-  double trunkClaimDeadline = 0;    // PROPOSED (Nov 25, 2026): when the claim check's silence window ends (millis()-based, like the other timers).
+  unsigned long trunkClaimDeadline = 0;    // PROPOSED (Nov 25, 2026): when the claim check's silence window ends (millis()-based, like the other timers).
   bool replaceIntent = false;       // PROPOSED (Nov 25, 2026): PREEMIE side - this device powered on with its network button held, so its searches carry the replacement flag and its light shows WHITE. Cleared when it joins a network or founds one.
   bool heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): MEMBER side - the searching preemie whose attempt is in flight declared replacement intent (latched by Rx_REQUEST_JOIN_NETWORK_03 from the search's flags byte).
   bool replaceOffer = false;        // PROPOSED (Nov 25, 2026): MEMBER side - the offer currently being made is a replacement offer for the lost child in replaceSlot, not an ordinary fill / trunk offer.
@@ -331,9 +332,9 @@ WHAT_Network gblNetwork;
 // its value is millis()+20000 - a runtime value, not a compile-time constant. Putting it
 // inside the struct would make the whole struct dynamically initialized, and the compiler
 // then keeps a second template copy of the children array in RAM (+105 bytes on a Nano).
-double gbl_t_NetworkAlive = millis()+(2 * WHAT_HEARTBEAT_INTERVAL_MS);  // Timeout - when messages on this PANID arrive, reset this.
+unsigned long gbl_t_NetworkAlive = millis()+(2 * WHAT_HEARTBEAT_INTERVAL_MS);  // Timeout - when messages on this PANID arrive, reset this.
 bool f_gbl_t_NetworkAlive = true;           // Flag that other network nodes have been seen using THIS PANID
-double gbl_t_NextHeartbeat = millis()+WHAT_HEARTBEAT_INTERVAL_MS;  // STEP 1: deadline for this device's next guaranteed transmission - re-armed by WHAT_TransmitPacket on every send, watched by WHATHouseKeeping. Standalone for the same reason as gbl_t_NetworkAlive above.
+unsigned long gbl_t_NextHeartbeat = millis()+WHAT_HEARTBEAT_INTERVAL_MS;  // STEP 1: deadline for this device's next guaranteed transmission - re-armed by WHAT_TransmitPacket on every send, watched by WHATHouseKeeping. Standalone for the same reason as gbl_t_NetworkAlive above.
 
 // (gblNetwork.panID, gblNetwork.parentAddress, gblNetwork.hasChildren and the network-alive timer/flag moved into
 //  the WHAT_Network group defined just below the macros that follow - Nov 2026 rename pass.)
@@ -354,7 +355,7 @@ double gbl_t_NextHeartbeat = millis()+WHAT_HEARTBEAT_INTERVAL_MS;  // STEP 1: de
 #define GLB_T_NETWORKALIVE_RESET (2 * WHAT_HEARTBEAT_INTERVAL_MS)  // Gary's rule (Nov 24, 2026): the alive timeout is twice the heartbeat interval, never a free-standing number.
 // (gbl_t_NetworkAlive / f_gbl_t_NetworkAlive moved into gblNetwork - Nov 2026 rename pass.)
 
-double gbl_t_flash = millis();   // Network-light blink timing, shared by the light routines in z_WHAT.ino.
+unsigned long gbl_t_flash = millis();   // Network-light blink timing, shared by the light routines in z_WHAT.ino.
 //#define _NETWORK_PRESSED *WHAT_network_button = true;
 //#define _NETWORK_RELEASED *WHAT_network_button = false;
 
