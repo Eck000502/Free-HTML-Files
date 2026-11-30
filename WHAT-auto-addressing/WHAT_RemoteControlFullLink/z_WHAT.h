@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26113002
+#define WHAT_SOFTWARE_VERSION 26113003
 
 // ***************************
 // TableOfContents:
@@ -234,6 +234,8 @@ WHAT_Mailbox gblMailbox;
 #ifdef AUTO_ADDRESSING
 
 #define ChildMaxIndex 15
+#define WHAT_CLAIM_CHECK_MS 5000 // CLAIM CHECK (Nov 25, 2026 trunk; Nov 30, 2026 the guard): how long an offerer listens for a REPLY_ACKNOWLEDGE_03 after asking a candidate address to claim itself - the same 5 s silence window founding uses. Silence means the address is free to offer.
+#define WHAT_BIRTH_DEDUPE_MS 10000 // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): a member with children re-transmits a birth once; copies of the same birth (the original plus other members' relays) arriving within this window do not trigger a second relay.
 // Group: WHAT_Joining (instance gblJoining) - an offer in progress while a preemie joins.
 // These only have meaning during joining; reset them together when a join ends or times out.
 // TOC Joining state
@@ -247,11 +249,21 @@ struct WHAT_Joining
   uint16_t heardTempID = 0xFFFF;  // STEP 1 TIEBREAK (Nov 24, 2026): the temp ID of the preemie whose search (or alert) was last heard. Members echo THIS in their alert / allow / propose and check it against the accept; a searching preemie compares it against its own tempID to decide which of them founds a network.
   uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). Deliberately UNKEYED: v1 keyed the window to the attempt's temp ID, but a preemie draws a fresh temp ID on every return to searching (WHAT_PRE_PREEMIE_NETWORK_SEARCH), so the key could never match the next cycle - the bench (Nov 27, 2026) showed instant re-engagement.
   uint32_t confirmNonce = 0;      // STEP 1 (Nov 24, 2026): preemie-side only - the nonce sent in ACCEPT_PARENT_06, against which the parent's NETWORK_JOIN_COMPLETE_03 proof is checked.
-  uint16_t trunkCandidate = 0xFFFF; // PROPOSED (Nov 25, 2026): member-side - the trunk address being claim-checked / offered in this join attempt (0xFFFF = none).
-  uint16_t ackSourceAddress = 0xFFFF; // PROPOSED (Nov 25, 2026): source address of the most recent REPLY_ACKNOWLEDGE_03. (Founding ignores it; the trunk claim check matches it against trunkCandidate.)
-  bool trunkClaimPending = false;   // PROPOSED (Nov 25, 2026): a trunk ACK claim check is waiting out its silence window.
-  bool trunkClaimPassed = false;    // PROPOSED (Nov 25, 2026): the silence window expired with no reply - the trunk address is free to offer.
-  unsigned long trunkClaimDeadline = 0;    // PROPOSED (Nov 25, 2026): when the claim check's silence window ends (millis()-based, like the other timers).
+  uint16_t claimCandidate = 0xFFFF; // PROPOSED (Nov 25, 2026 as trunkCandidate): member-side - the address being claim-checked / offered in this join attempt (0xFFFF = none). (Nov 30, 2026: renamed when the guard extended the check from trunk candidates to every offered address.)
+  uint16_t ackSourceAddress = 0xFFFF; // PROPOSED (Nov 25, 2026): source address of the most recent REPLY_ACKNOWLEDGE_03. (Founding ignores it; the claim check matches it against claimCandidate.)
+  bool claimPending = false;   // PROPOSED (Nov 25, 2026 as trunkClaimPending): an ACK claim check is waiting out its silence window.
+  bool claimPassed = false;    // PROPOSED (Nov 25, 2026 as trunkClaimPassed): the silence window expired with no reply - the address is free to offer.
+  unsigned long claimDeadline = 0;    // PROPOSED (Nov 25, 2026 as trunkClaimDeadline): when the claim check's silence window ends (millis()-based, like the other timers).
+  bool claimIsTrunk = false;        // THE GUARD (Nov 30, 2026): the candidate under claim check is a trunk rollover (a claimed trunk ends the offer - there is no next trunk) rather than a fill child (a claimed fill is skipped for the next candidate).
+  uint8_t claimSlot = 0xFF;         // THE GUARD (Nov 30, 2026): the child-table slot the fill candidate under claim check was computed from - masked in claimSkipMask if the address turns out claimed.
+  uint16_t claimSkipMask = 0;       // THE GUARD (Nov 30, 2026): bits of child-table slots already found claimed during THIS offer attempt; the fill scan skips them. Cleared when a new offer attempt begins.
+  bool claimExhausted = false;      // THE GUARD (Nov 30, 2026): every fill candidate in this attempt was claimed - the offer state reads this and stands down.
+  uint16_t birthChild = 0xFFFF;     // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): the child address of a birth this member has yet to relay down its subtree (see WHAT_BirthRelayCheck).
+  uint16_t birthSource = 0xFFFF;    // BIRTH ANNOUNCEMENT: the parent that announced the birth - a relay re-transmits under the ORIGINAL source, so the announcement stays the parent's own (and can still complete the newborn's commit if the original was missed).
+  uint32_t birthProof = 0;          // BIRTH ANNOUNCEMENT: the birth's proof, carried verbatim into the relay.
+  bool birthRelayPending = false;   // BIRTH ANNOUNCEMENT: a relay is owed on the next loop pass.
+  uint16_t lastBirthChild = 0xFFFF; // BIRTH ANNOUNCEMENT: the child of the last birth this member actually relayed (dedupe, with lastBirthAt).
+  unsigned long lastBirthAt = 0;    // BIRTH ANNOUNCEMENT: when that relay was sent (millis()).
   bool replaceIntent = false;       // PROPOSED (Nov 25, 2026): PREEMIE side - this device powered on with its network button held, so its searches carry the replacement flag and its light shows WHITE. Cleared when it joins a network or founds one.
   bool heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): MEMBER side - the searching preemie whose attempt is in flight declared replacement intent (latched by Rx_REQUEST_JOIN_NETWORK_03 from the search's flags byte).
   bool replaceOffer = false;        // PROPOSED (Nov 25, 2026): MEMBER side - the offer currently being made is a replacement offer for the lost child in replaceSlot, not an ordinary fill / trunk offer.
