@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26113001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26113002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -30,9 +30,11 @@
 // entries: output / source / command / channel / flags, change-detected,
 // writable over the air by SET_LINK_ENTRY_03). The plain
 // WHAT_RemoteControl folder stays as the known-good fallback. How the
-// merge works: WHAT_LINK_begin registers the value commands
-// (CMD_PWM01_04 / CMD_DIG01_04) to the link layer's staging handlers;
-// WHAT_LinkDispatch matches each packet against the entry table; and
+// merge works: the link layer's staging handlers take the value
+// commands (CMD_PWM01_04 / CMD_DIG01_04) - registered by
+// WHAT_LinkTableBegin in the base since the Nov 30, 2026 split, when
+// the entry table moved into z_WHAT; WHAT_LinkDispatch matches each
+// packet against the entry table; and
 // Loop_LinkApplyOutputs (in loop) renders the outcome - entry-driven
 // outputs from the table (broadcasts a sender is named in), or this
 // app's original direct control for packets DIRECTED at this device.
@@ -257,7 +259,7 @@ void loop() {
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state. (PORT Nov 24, 2026: call enabled - it was commented out, which left BOTH the network button unread and the RGB network light dark.)
   Loop_WHAT(); // WHAT.ino -  Monitors and communicates for Wireless Home Automation and Telemetry
 #ifdef __WHAT_FULLLINK_h
-  Loop_WHAT_LINK(); // FullLink state machine + entry-table dispatch (Nov 27, 2026). Runs after Loop_WHAT so it sees this pass's packets.
+  Loop_WHAT_LINK(); // FullLink pairing state machine (Nov 27, 2026). Runs after Loop_WHAT so it sees this pass's packets. (The entry-table dispatch itself moved into Loop_WHAT with the Nov 30, 2026 split - the table is base infrastructure now.)
   Loop_LinkApplyOutputs(); // Render the dispatch's decision: entry-driven outputs, or legacy direct control.
 #endif
   //checkVoltage(); //(this routine)  Measures the voltage powering this device.
@@ -291,8 +293,9 @@ void  Setup_remoteControl(void)
 {
   // register messages
   // FULL LINK MERGE (Nov 27, 2026): CMD_PWM01_04 and CMD_DIG01_04 are NOT
-  // registered here anymore - WHAT_LINK_begin registers them to the link
-  // layer's staging handlers, and this app's handlers (below, renamed
+  // registered here anymore - the link table's staging handlers take
+  // them (registered by WHAT_LinkTableBegin in the base since the
+  // Nov 30, 2026 split; WHAT_LINK_begin before that), and this app's handlers (below, renamed
   // _FET and fed staged values) run as the dispatch's legacy path when a
   // packet names no link entry. (In the plain WHAT_RemoteControl folder
   // these two registrations stand as they were.)
