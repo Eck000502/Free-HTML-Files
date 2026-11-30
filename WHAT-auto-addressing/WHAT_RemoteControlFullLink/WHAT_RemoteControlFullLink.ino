@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26112901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -56,7 +56,13 @@
 
 //#define LINK_BENCH_TEST  // TEST (Nov 27, 2026): when enabled, this unit broadcasts ONE GET_LINK_ENTRY_03 (all entries) about 15 s after it reaches NET_ALIVE, so the GET/REPLY interrogation can be bench-tested with two stock units and no configurator app - the replies print on this unit's serial log under LINK_MONITOR. Leave commented out for normal use.
 
-#define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs instead of reading the potentiometers on A3-A5 - the simulated value steps 0% to 100% in 10% steps every 5 seconds. Mutually exclusive with Loop_ReadInputs: only one of the two runs (see loop()), and both write the same analog_in1/2/3 variables, so simulated values are transmitted exactly like real ones. Comment this line out to return to the real inputs.
+// APP_MONITOR (Nov 29, 2026): gates this app's raw debug dumps (A2D /
+// temperature internals, payload bytes, test-send chatter). The event
+// lines - Rx PWM_OUT, Rx FET, Rx LightControl, Sent PWM on change -
+// always print. Uncomment to see the dumps.
+//#define APP_MONITOR
+
+#define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs instead of reading the potentiometers on A3-A5 - the simulated value steps 0% to 100% in 10% steps every 5 seconds. Mutually exclusive with Loop_ReadInputs: only one of the two runs (see loop()), and both write the same analog_mV1/2/3 variables, so simulated values are transmitted exactly like real ones. Comment this line out to return to the real inputs.
 
 /* W.H.A.T.
  *  REV: 200117
@@ -138,15 +144,15 @@ const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_L
   #define b_GREEN_RGB_PIN 4
   #define b_BLUE_RGB_PIN 3
   #define WHITE_RED_PERCENT 12   // White balance for WHAT_LIGHT_WHITE (added with the adopted base, Nov 26, 2026 - same value as WHAT_Remote): the red die runs much brighter than green/blue at the same drive, so full-on red makes "white" read as red. 12% produces the same 225 PWM value as Ben's Arduino calibration (red scaled to 30/255). Green/blue stay full.
-  #define YELLOW_RED_PERCENT 12   // Yellow balance for WHAT_LIGHT_YELLOW (the Amber alert, added Nov 29, 2026): red + green, blue off. Starting point is the same 12% as WHITE - Ben's calibration says red at 12% roughly matches green at full, which is what yellow wants. Tune on the bench if it reads green or orange.
+  #define YELLOW_RED_PERCENT 50   // Gary's bench calibration (Nov 29, 2026): 12 read wrong, 50 is the yellow he wants.   // Yellow balance for WHAT_LIGHT_YELLOW (the Amber alert, added Nov 29, 2026): red + green, blue off. Starting point is the same 12% as WHITE - Ben's calibration says red at 12% roughly matches green at full, which is what yellow wants. Tune on the bench if it reads green or orange.
   // ************* AtoD Calibration *******************************
  // #define MAX_A2D_VOLTS 0.833 // Call getSupplyVoltage routine to calculate this! 
-  #define MAX_A2D_COUNTS 175.0
+  #define MAX_A2D_COUNTS 175
   //#define MAX_A2D_VOLTS 5.0   // Call getSupplyVoltage routine to calculate this! 
   //#define MAX_A2D_COUNTS 1023.0
-  float analog_in1 = 999.9;   // Volts
-  float analog_in2 = 999.9;
-  float analog_in3 = 999.9;
+  uint16_t analog_mV1 = 0xFFFF;   // Millivolts (INTEGER MATH, Nov 30, 2026: was float analog_in1, in volts)
+  uint16_t analog_mV2 = 0xFFFF;
+  uint16_t analog_mV3 = 0xFFFF;
   bool b_o_FET1 = LOW;   // Externally controlled.
   bool b_o_FET2 = LOW;   // Externally controlled.
   bool b_o_FET3 = LOW;   // Externally controlled.
@@ -162,20 +168,20 @@ const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_L
   //#define TMPTR_MAX_A2D_VOLTS 3.18    // Call getSupplyVoltage routine to calculate this!  // Teensy4.0 values
   //#define TMPTR_MAX_A2D_COUNTS 1024   // Teensy values
  // #define TMPTR_MAX_A2D_VOLTS 4.616      // Call getSupplyVoltage routine to calculate this! // Nano Values
-  #define TMPTR_MAX_A2D_COUNTS 1023.0   // Nano Values
+  #define TMPTR_MAX_A2D_COUNTS 1023   // Nano Values
 
   #define TMPTR1_PIN A7  //LM61
   #define C_TO_F ((9.0/5.0)+32.0)
-  float tmprtr_DegC_local_1 = 999.9;
-  float tmprtr_DegF_local_1 = 999.9;
+  int16_t tmprtr_DegC_x10_local_1 = 9999;   // Tenths of a degree (INTEGER MATH, Nov 30, 2026: was float degrees)
+  int16_t tmprtr_DegF_x10_local_1 = 9999;
 
   // ************* Supply voltage measurement *******************************
-  float gbl_Volts = 0;  // Measured supply (battery) voltage.
+  uint16_t gbl_SupplyMillivolts = 0;  // Measured supply (battery) voltage, in millivolts (INTEGER MATH, Nov 30, 2026: was float gbl_Volts).
   bool gbl_b_belowVthreshold = true; // Indicates batteries are discharging - no solar or charging voltage present.
   bool gbl_b_belowVshutdown = false; // When supply voltage drops below this, all outputs are turned off to conserve the battery.
  // #define VOLTAGECAL_A2D 940    //AtoD counts when the input voltage is at "VOLTAGECAL_VOLT" (below)
 //  #define VOLTAGECAL_VOLT 15.0  // Voltage that creates the AtoD counts for "VOLTAGECAL_A2D" (above)
-  #define A2D_to_VOLTS (getSupplyVoltage()/1024)
+  #define A2D_to_MILLIVOLTS (getSupplyMillivolts()/1024)   // Millivolts per A2D count (was A2D_to_VOLTS, from the float era).
   #define VOLTAGETHRESHOLD 12.7 // Below this voltage, the batteries are discharging - no solar or charging voltage present.
 //  #define VOLTAGESHUTOFF 11.0   // When supply voltage drops below this, all outputs are turned off to conserve the battery.
 #endif
@@ -294,7 +300,7 @@ void  Setup_remoteControl(void)
 //  RegisterWHATMessage (CMD_PWM01_02, &Rx_CMD_PWM01_02); // This is an entry that will not change.
 //  RegisterWHATMessage (CMD_PWM01_03, &Rx_CMD_PWM01_03); // This is an entry that will not change.
 
-  gbl_Volts = getSupplyVoltage();  // Measured supply (battery) voltage.
+  gbl_SupplyMillivolts = getSupplyMillivolts();  // Measured supply (battery) voltage.
 }
 
 #ifdef LINK_BENCH_TEST
@@ -596,7 +602,7 @@ void Loop_Network_Button_Light(void)    // checks the RAW button reserved for ne
 // }
 
 // TOC Supply voltage
-float getSupplyVoltage(void) {
+uint16_t getSupplyMillivolts(void) {
     // Read 1.1V reference against AVcc
     // set the reference to Vcc and the multiplexer to the 1.1V internal bandgap
     #if defined(__AVR_ATmega328P__) || defined(__AVR_ATmega168__)
@@ -615,10 +621,10 @@ float getSupplyVoltage(void) {
 
     long result = (high << 8) | low;
 
-    // Calculate Vcc (in Volts); 1125300 = 1.1V * 1023 * 1000
+    // Calculate Vcc (in millivolts); 1125300 = 1.1V * 1023 * 1000
     // (You can tweak 1125300 slightly if your chip's specific internal 1.1V is actually 1.09V or 1.11V)
-    float vcc = 1125300.0 / result; 
-    return vcc / 1000.0; // Return Vcc in Volts
+    // INTEGER MATH (Nov 30, 2026): was float vcc = 1125300.0 / result, returned in volts. 
+    return (uint16_t)((1125300L + result / 2) / result); // Return Vcc in millivolts (the + result/2 rounds to the nearest)
 }
 
 // *********************************************************************
@@ -648,20 +654,25 @@ void Loop_Tmptr(void)
 
         // 1. Read the raw ADC value first
         uint16_t _rawA2Dcounts = analogRead(TMPTR1_PIN);
+        #ifdef APP_MONITOR
         Serial.print("Raw A2D:"); Serial.println(_rawA2Dcounts);
+        #endif
 
-        // 2. Convert raw counts to Volts (using float math)
-        float volts = (_rawA2Dcounts / TMPTR_MAX_A2D_COUNTS) * getSupplyVoltage();
+        // 2. Convert raw counts to millivolts (INTEGER MATH, Nov 30, 2026: was float volts)
+        uint16_t _volts_mV = (uint16_t)(((uint32_t)_rawA2Dcounts * getSupplyMillivolts() + TMPTR_MAX_A2D_COUNTS / 2) / TMPTR_MAX_A2D_COUNTS);
 
-        // 3. Convert Volts to Celsius based on LM61 formula: Voc = (10mV * C) + 600mV
-        // Tmptr(°C) = (Volts - 0.6V) / 0.01V
-        tmprtr_DegC_local_1 = (volts - 0.6) / 0.01;
+        // 3. Convert millivolts to Celsius based on LM61 formula: Voc = (10mV * C) + 600mV
+        // In tenths of a degree it falls straight out: DegC x10 = mV - 600.
+        tmprtr_DegC_x10_local_1 = (int16_t)_volts_mV - 600;
 
-        // 4. Convert Celsius to Fahrenheit correctly
-        tmprtr_DegF_local_1 = (tmprtr_DegC_local_1 * 9.0 / 5.0) + 32.0;
+        // 4. Convert Celsius to Fahrenheit, still in tenths: DegF x10 = DegC x10 * 9 / 5 + 320 (rounded to nearest)
+        int16_t _degC9 = tmprtr_DegC_x10_local_1 * 9;
+        tmprtr_DegF_x10_local_1 = (int16_t)((_degC9 + (_degC9 >= 0 ? 2 : -2)) / 5) + 320;
 
-        Serial.print("DegF:"); Serial.println(tmprtr_DegF_local_1);
-        Serial.print("Supply Voltage:"); Serial.println(getSupplyVoltage());
+        #ifdef APP_MONITOR
+        Serial.print("DegF:"); Serial.print(tmprtr_DegF_x10_local_1 / 10); Serial.print(F(".")); Serial.println(abs(tmprtr_DegF_x10_local_1 % 10));
+        Serial.print("Supply Voltage mV:"); Serial.println(getSupplyMillivolts());
+        #endif
     }
 }
 
@@ -671,28 +682,29 @@ void Loop_Tmptr(void)
 void Loop_ReadInputs(void)
 {
   #define ANALOG_DELAY 1000  
-  static double analog1_delay = millis();
-  static double analog2_delay = millis() + 100;
-  static double analog3_delay = millis() + 200;
+  static unsigned long analog1_delay = millis();
+  static unsigned long analog2_delay = millis() + 100;
+  static unsigned long analog3_delay = millis() + 200;
   
   if(analog1_delay <= millis())
   {
   analog1_delay = millis() + ANALOG_DELAY;  // Reset the delay timer for this channel
-  analog_in1 = (analogRead(ANALOG1_PIN) / MAX_A2D_COUNTS) * getSupplyVoltage();
-  // FIXED: float math (same pattern as Loop_Tmptr). map() used integer math, so the
-  // voltage only ever came out in whole-volt steps. Stores Analog 1 voltage as volts for later broadcast.
+  analog_mV1 = (uint16_t)(((uint32_t)analogRead(ANALOG1_PIN) * getSupplyMillivolts() + MAX_A2D_COUNTS / 2) / MAX_A2D_COUNTS);
+  // INTEGER MATH (Nov 30, 2026): millivolts keep the resolution map() once lost to
+  // whole-volt steps - one A2D count is ~29 mV on this divider, and the value keeps
+  // all of it. Stores Analog 1 in millivolts for later broadcast.
   } 
   if(analog2_delay <= millis())
   {
   analog2_delay = millis() + ANALOG_DELAY;  // Reset the delay timer for this channel
-  analog_in2 = (analogRead(ANALOG2_PIN) / MAX_A2D_COUNTS) * getSupplyVoltage();
-  // FIXED: float math, as for channel 1. Stores Analog 2 voltage as volts for later broadcast.
+  analog_mV2 = (uint16_t)(((uint32_t)analogRead(ANALOG2_PIN) * getSupplyMillivolts() + MAX_A2D_COUNTS / 2) / MAX_A2D_COUNTS);
+  // Integer millivolts, as for channel 1. Stores Analog 2 in millivolts for later broadcast.
   } 
   if(analog3_delay <= millis())
   {
  analog3_delay = millis() + ANALOG_DELAY;  // Reset the delay timer for this channel
-  analog_in3 = (analogRead(ANALOG3_PIN) / MAX_A2D_COUNTS) * getSupplyVoltage();
-  // FIXED: float math, as for channel 1. Stores Analog 3 voltage as volts for later broadcast.
+  analog_mV3 = (uint16_t)(((uint32_t)analogRead(ANALOG3_PIN) * getSupplyMillivolts() + MAX_A2D_COUNTS / 2) / MAX_A2D_COUNTS);
+  // Integer millivolts, as for channel 1. Stores Analog 3 in millivolts for later broadcast.
   } 
 }
 // ***************
@@ -755,7 +767,7 @@ void Loop_MonitorButtonLight(void)
   // This will send an update of the button state every second, and immediately when it changes state.
   static bool _lastButtonState = false;
   #define _BUTTON_DELAY 5000 
-  static double _button_delay = millis();
+  static unsigned long _button_delay = millis();
   #define _THIS_BUTTON_MASK 0b00000001
   //bool _thisButton = digitalRead(b_BUTTON_PIN);
   bool _thisButton = (analogRead(b_BUTTON_PIN)<500);
@@ -797,15 +809,15 @@ void Loop_SimulatedInputs(void)
   // SIMULATED_INPUTS is defined - the two never run together. Steps a simulated
   // input from 0% to 100% in 10% steps, one step every 5 seconds, then wraps
   // back to 0%. All three channels get the same value. Writes the SAME
-  // variables the real reader writes (analog_in1/2/3, in volts, as a fraction
+  // variables the real reader writes (analog_mV1/2/3, in millivolts, as a fraction
   // of the measured supply - exactly what a pot wiper would produce), so the
   // normal transmit path sends the simulated values as if pots were attached.
   static uint8_t _st_simPercent = 0;
-  static double _st_simTimer = millis();
-  float _simVolts = (getSupplyVoltage() * _st_simPercent) / 100.0;
-  analog_in1 = _simVolts;
-  analog_in2 = _simVolts;
-  analog_in3 = _simVolts;
+  static unsigned long _st_simTimer = millis();
+  uint16_t _sim_mV = (uint16_t)(((uint32_t)getSupplyMillivolts() * _st_simPercent + 50) / 100);
+  analog_mV1 = _sim_mV;
+  analog_mV2 = _sim_mV;
+  analog_mV3 = _sim_mV;
   if(_st_simTimer <= millis())
   {
     _st_simTimer = millis() + 5000;  // Next step in 5 seconds.
@@ -818,7 +830,7 @@ void Loop_SimulatedInputs(void)
 void Loop_SendData(void)
 {
 
-  static double _transmit_delay = millis();
+  static unsigned long _transmit_delay = millis();
 
   if(_transmit_delay <= millis())
   {
@@ -839,6 +851,7 @@ void Loop_SendData(void)
 
     uint8_t _index = 1;
     uint8_t _AnalogToPWM;
+    uint16_t _supply_mV = getSupplyMillivolts();  // One supply snapshot for all three channels (the float code re-measured per channel).
     _transmit_delay = millis() + TRANSMIT_DELAY;  // reset the timer.
     // Serial.print("Channel:");Serial.println(mrf.read_long(MRF_RFCON0));
     //Build payload
@@ -853,21 +866,21 @@ void Loop_SendData(void)
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in1 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 1;
-    _AnalogToPWM = (uint8_t)constrain((analog_in1 / getSupplyVoltage())*100 + 0.5, 0, 100);   // ROUNDING FIX (Nov 26, 2026): +0.5 before the float-to-byte conversion, which truncated - 29.97% was sent as 29 (the 'values end in 9' bench observation). Now values round to the nearest percent.
+    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // INTEGER MATH (Nov 30, 2026): the + _supply_mV/2 term IS the Nov 26, 2026 rounding fix (was +0.5 before the float conversion, which truncated - 29.97% was sent as 29). Values still round to the nearest percent.
     _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
     uint8_t _sent1 = _AnalogToPWM;  // Kept so the print after the send can show the actual values transmitted.
 
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in2 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 2;
-    _AnalogToPWM = (uint8_t)constrain((analog_in2 / getSupplyVoltage())*100 + 0.5, 0, 100);   // Rounding fix, as channel 1.
+    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
     _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
     uint8_t _sent2 = _AnalogToPWM;
 
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in3 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
     _WHAT_Tx_Packet.payload[_index++] = 3;
-    _AnalogToPWM = (uint8_t)constrain((analog_in3 / getSupplyVoltage())*100 + 0.5, 0, 100);   // Rounding fix, as channel 1.
+    _AnalogToPWM = (uint8_t)constrain(((uint32_t)analog_mV3 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);   // Integer rounding, as channel 1.
     _WHAT_Tx_Packet.payload[_index++] = _AnalogToPWM;   // Data Value
     uint8_t _sent3 = _AnalogToPWM;
 
@@ -929,12 +942,10 @@ void Loop_SendData(void)
 
     WHAT_TransmitPacket(_WHAT_Tx_Packet);
     // Show the actual values just transmitted (was a bare "sent message").
-    Serial.print(F("Sent PWM: "));
-    Serial.print(_sent1);
-    Serial.print(F(", "));
-    Serial.print(_sent2);
-    Serial.print(F(", "));
-    Serial.println(_sent3);
+    { static uint8_t _lastSent1 = 0xFF, _lastSent2 = 0xFF, _lastSent3 = 0xFF;   // Log diet (Nov 29, 2026): print on change only - the identical repeats drowned the monitor narrative. (Percents run 0-100, so 0xFF is a safe never-sent sentinel.)
+    if ((_sent1 != _lastSent1) || (_sent2 != _lastSent2) || (_sent3 != _lastSent3))
+    { _lastSent1 = _sent1; _lastSent2 = _sent2; _lastSent3 = _sent3;
+    Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); } }
   }
 }
 /*
@@ -955,7 +966,9 @@ void PeriodicTx (void)
     WHAT_TransmitPacket(WHAT_Tx_Packet);
     //Serial.println(Mrf24j_Read(MRF24J_BBREG2),HEX);
 
+    #ifdef APP_MONITOR
     Serial.println("Transmitting");
+    #endif
 
     uint8_t _payload[4];
     
@@ -1022,6 +1035,7 @@ void RxDigitalInput(WHAT_Packet _WHAT_Rx_Packet,uint8_t _index)
     // This is specifically written to act upon the remote digital input,
     //  which for this project will be DIGITAL 0.
     #define _BUTTON_MASK 0b00000001
+    #ifdef APP_MONITOR
     Serial.println("DigitalControl");
     Serial.print(" _INDEX : ");Serial.println(_index);
     Serial.print(" payload[_index] : ");Serial.println(_WHAT_Rx_Packet.payload[_index],HEX);
@@ -1029,6 +1043,7 @@ void RxDigitalInput(WHAT_Packet _WHAT_Rx_Packet,uint8_t _index)
     Serial.print(" payload[_index +2] : ");Serial.println(_WHAT_Rx_Packet.payload[_index+2],HEX);
     Serial.print(" payload[_index +3] : ");Serial.println(_WHAT_Rx_Packet.payload[_index+3],HEX);
     Serial.print(" payload[_index +4] : ");Serial.println(_WHAT_Rx_Packet.payload[_index+4],HEX);
+    #endif
     
     if((_WHAT_Rx_Packet.payload[_index+3] & _BUTTON_MASK))
     {
