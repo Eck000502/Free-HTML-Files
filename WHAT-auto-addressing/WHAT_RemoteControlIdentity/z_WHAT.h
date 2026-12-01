@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120104
+#define WHAT_SOFTWARE_VERSION 26120105
 
 // ***************************
 // TableOfContents:
@@ -89,6 +89,8 @@ const char WHAT_WHOAMI_DEFAULT[] PROGMEM = WHAT_WHOAMI;
 typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : -1];
 // The abilities word, composed at compile time from the counts above and the Ability
 // dictionary positions (z_WHAT_Command.h). This node: 13 33 01 30 00 00 00 00.
+#define WHAT_WHOAMI_MAGIC1 0x57   // 'W' - guards the EEPROM whoami block (at EEPROM_WHOAMI_LOCATION, z_WHAT.ino): EEPROM written before the block existed has no magic, and the node falls back to its factory name instead of a garbage one.
+#define WHAT_WHOAMI_MAGIC2 0x31   // '1' - whoami block layout version 1.
 #define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TMPTR, WHAT_COUNT_TMPTR) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
 
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project.
@@ -654,6 +656,7 @@ struct WHAT_Identity
   uint16_t replyTo = 0xFFFF;      // The asker, answered directed.
   uint8_t  replySelector = 0;     // Parts still owed: bit 1 abilities, bit 2 whoami.
   uint32_t replyNextAt = 0;
+  char     whoami[25];            // The live name (24 chars + 0): the EEPROM name when one is set, else the factory name from the Identity panel. Loaded at boot by WHAT_LoadWhoami.
 };
 WHAT_Identity gblIdentity;
 
