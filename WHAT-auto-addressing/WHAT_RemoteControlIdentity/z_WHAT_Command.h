@@ -1,6 +1,6 @@
 #ifndef __WHATCommands_h_
 #define __WHATCommands_h_
-#define WHAT_COMMAND_VERSION 26120101
+#define WHAT_COMMAND_VERSION 26120102
 
 // ***************************
 // TableOfContents:
@@ -247,7 +247,7 @@
 // never reuse a position, never renumber - a configurator reads old and new nodes with the
 // same dictionary. Positions 11-15 are reserved for abilities not yet invented.
 // A node's own counts are declared in its Identity panel in z_WHAT.h (WHAT_COUNT_*).
-#define ABILITY_TEMP      0   // Temperature sensors (family: TEMPERATURE01_DEG_C_03)
+#define ABILITY_TMPTR      0   // Temperature sensors (family: TEMPERATURE01_DEG_C_03)
 #define ABILITY_AI        1   // Analog inputs (family: CMD_ANALOG01_06)
 #define ABILITY_DI        2   // Digital inputs (family: CMD_DIG01_04)
 #define ABILITY_DO        3   // Digital outputs (family: CMD_DIG01_04)
