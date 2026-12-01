@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26113004
+#define WHAT_SOFTWARE_VERSION 26120101
 
 // ***************************
 // TableOfContents:
@@ -39,22 +39,26 @@
 #define EEPROM_WHAT_LOCATION 0x6 // redefine if this EEPROM address is used by other routines.
 //#define EEPROM_WHAT_SHOW_VALUES true // At the end of reading and writing, this prints all EEPROM values to the monitor.
 #define AUTO_ADDRESSING true    // If this is commented out, auto-addressing is disabled.
-// Serial monitor switches for the WHAT infrastructure prints - commented out in the
-// WHAT_RemoteControl build (Gary's call, carried over from the Nov 24, 2026 quieting
-// of this folder) so the application's own serial output is not buried. The
-// WHAT_Remote folder's copies keep these ON for bench work. The adopted base's
-// infrastructure prints are gated under these switches in this folder's copies.
+// Serial monitor switches for the WHAT infrastructure prints.
+// MONITOR SLICING (Dec 1, 2026, Gary's call, this folder): the old bench set
+// (CHILD_MONITOR + CHILD_VERBOSE + LINK_MONITOR all ON) cost 4,622 bytes of
+// flash - measured 30,698 with them on, 26,076 with them off. Most of the
+// issues they chased are resolved, so the catch-all is now sliced by problem
+// area and EVERY switch defaults OFF: dial in only the monitor for the
+// problem in front of you. Costs below are the Dec 1, 2026 audit figures
+// (the old combined switches); each sliced switch costs only its own part.
 // TOC Monitor switches
-//#define RX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
-//#define TX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
+//#define RX_MONITOR true     // Raw received-message display. Dial in for: is it even hearing?
+//#define TX_MONITOR true     // Raw transmitted-message display.
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
-#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it.
-#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too.
-//#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
-#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build.
-//#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
+//#define JOIN_MONITOR true   // SLICED (Dec 1, 2026): founding, preemie search, claim check, allow, propose, accept, join-complete, new-child offers - both sides of a join. Dial in for: they won't form / won't join. (Was the join half of CHILD_MONITOR.)
+//#define CHILD_MONITOR true  // SLICED (Dec 1, 2026, narrowed): child table changes, child lost (Amber), abandon + preemie-reset ritual, housekeeping, network error states. Dial in for: children vanish / slots wrong / a unit won't let go. (The join and proof prints that used to ride this switch have their own now.)
+//#define PROOF_MONITOR true  // RETURN PROOF (Nov 29, 2026): the return-proof exchange only (challenge / answered / accepted / failed / rejected / resigning). SLICED (Dec 1, 2026): proof prints ride this switch ALONE - they no longer ride CHILD_MONITOR too. Dial in for: a return was rejected.
+//#define BOOT_VERBOSE true   // SLICED (Dec 1, 2026): boot identity census, EEPROM restore/store prints, child-slot scan. Renamed from CHILD_VERBOSE - its StateCheck sites were join diagnostics and moved to JOIN_MONITOR; what remains is the boot/EEPROM half, which cracked two bench mysteries (Nov 30, 2026) and now defaults off, solved. Dial in for: it boots as the wrong thing.
+//#define LINK_MONITOR 1      // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices) plus the WHAT_LINKING state print. Dial in for: links dispatch wrong.
+//#define LINK_VERBOSE 1      // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
-//#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Off at Gary's request for a cleaner serial log; the raw packet dump (DX_ONLY) and the join narrative (CHILD_MONITOR) stay on.
+//#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Dial in for: packets arrive but nothing matches.
 
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project.
 #include "z_WHAT_Command.h"
