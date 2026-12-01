@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120102
+#define WHAT_SOFTWARE_VERSION 26120103
 
 // ***************************
 // TableOfContents:
@@ -69,7 +69,7 @@
 // do - identity is self-declared, and a configurator trusts it exactly like the name.
 // Counts above 15 saturate at 15 ("15 or more") when the word is composed.
 #define WHAT_WHOAMI        "WHAT Generic IO"   // Factory name, max 24 characters. A configurator can rename this node in the field (SET_WHOAMI_03); the EEPROM name then wins at boot and this stays the factory default it falls back to.
-#define WHAT_COUNT_TEMP    1
+#define WHAT_COUNT_TMPTR    1
 #define WHAT_COUNT_AI      3
 #define WHAT_COUNT_DI      3
 #define WHAT_COUNT_DO      3
@@ -87,7 +87,7 @@ const char WHAT_WHOAMI_DEFAULT[] PROGMEM = WHAT_WHOAMI;
 typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : -1];
 // The abilities word, composed at compile time from the counts above and the Ability
 // dictionary positions (z_WHAT_Command.h). This node: 13 33 01 30 00 00 00 00.
-#define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TEMP, WHAT_COUNT_TEMP) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
+#define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TMPTR, WHAT_COUNT_TMPTR) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
 
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project.
 #include "z_WHAT_Command.h"
