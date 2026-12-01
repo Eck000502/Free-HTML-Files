@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26120101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26120102   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -117,8 +117,11 @@
 Mrf24j mrf(WHAT_CHIP_SELECT);
 WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 
-const char WHAT_Am_I[] PROGMEM  = {"WHAT Generic IO"};
-const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_LOW, 0xFET_HI "};
+// IDENTITY (Dec 1, 2026): this app's name and ability counts used to be declared here as
+// the WHAT_Am_I / WHAT_abilities PROGMEM strings. They now live in the Identity panel in
+// z_WHAT.h (WHAT_WHOAMI + WHAT_COUNT_*), where the base composes the abilities word from
+// them (see the Ability dictionary in z_WHAT_Command.h). The strings' information is all
+// still there - TEMP 1, AI 3, DI 3, DO 3, LED 0, RGB 1, FET_LOW 3, FET_HI 0.
 
 // TOC Pin assignments
 // ************* Input/Output pin assignments *******************************
