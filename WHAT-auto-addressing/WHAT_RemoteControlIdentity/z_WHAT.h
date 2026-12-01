@@ -1,12 +1,13 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120103
+#define WHAT_SOFTWARE_VERSION 26120104
 
 // ***************************
 // TableOfContents:
 // TOC Monitor switches
 // TOC Identity panel
+// TOC Identity state
 // TOC Light colors
 // TOC Network states
 // TOC Mailbox
@@ -60,6 +61,7 @@
 //#define LINK_VERBOSE 1      // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Dial in for: packets arrive but nothing matches.
+//#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
 
 // TOC Identity panel
 // IDENTITY PANEL (Dec 1, 2026, Gary's design): this folder's WHOAMI name and ability
@@ -639,6 +641,21 @@ struct WHAT_LinkRxFlags
   bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
 };
 WHAT_LinkRxFlags gblLinkRxFlags;
+
+// TOC Identity state
+// Group: WHAT_Identity (instance gblIdentity) - the identity reply state.
+// A received GET_IDENTITY_03 arms this; WHAT_IdentityReplyCheck() paces the
+// replies out (abilities first, then whoami, LINK_REPLY_SPACING_MS apart) so
+// a broadcast GET does not make every unit answer in the same instant - the
+// link census idiom, shared numbers and all.
+struct WHAT_Identity
+{
+  bool     replyActive = false;
+  uint16_t replyTo = 0xFFFF;      // The asker, answered directed.
+  uint8_t  replySelector = 0;     // Parts still owed: bit 1 abilities, bit 2 whoami.
+  uint32_t replyNextAt = 0;
+};
+WHAT_Identity gblIdentity;
 
 // TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300
