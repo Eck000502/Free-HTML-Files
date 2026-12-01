@@ -1,6 +1,6 @@
 #ifndef __WHATCommands_h_
 #define __WHATCommands_h_
-#define WHAT_COMMAND_VERSION 26120102
+#define WHAT_COMMAND_VERSION 26120103
 
 // ***************************
 // TableOfContents:
@@ -226,15 +226,15 @@
 // network in human terms - what a node IS (abilities), what it is CALLED (whoami), what code
 // it runs, and who its parent is. Source addresses are not human-compliant; this is the fix.
 // The GET carries one selector byte, a parts mask (the GET_LINK_ENTRY_03 selector precedent):
-// 1 = the fixed identity reply, 2 = the whoami reply, 3 = both. Directed asks one node;
+// 1 = the abilities reply, 2 = the whoami reply, 3 = both. Directed asks one node;
 // broadcast asks everyone (members only), replies paced from the loop with an address-keyed
-// stagger, like the link census. The fixed reply's data area is 24 bytes: version (4, BCD -
+// stagger, like the link census. The abilities reply's data area is 24 bytes: version (4, BCD -
 // the bytes read as the date, e.g. 0x26 0x11 0x30 0x04), abilities word (8, see the Ability
-// dictionary below), parent address (2), then spare bytes to the end, zero until a future
-// fixed field earns one. The whoami reply carries the node's name as bytes ending in a 0
+// dictionary below), parent address (2, high byte first), then spare bytes to the end, zero
+// until a future field earns one. The whoami reply carries the node's name as bytes ending in a 0
 // byte (names are capped at 24 characters, so name + 0 always fits one packet).
-#define GET_IDENTITY_03             0xF034   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 fixed, 2 whoami, 3 both)
-#define REPLY_IDENTITY_03           0xF036   // 1 byte length, 2 byte command, 24 bytes fixed data (4 version BCD, 8 abilities, 2 parent, 10 spare zero)
+#define GET_IDENTITY_03             0xF034   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 abilities, 2 whoami, 3 both)
+#define REPLY_ABILITIES_03          0xF036   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 10 spare zero)
 #define REPLY_WHOAMI_03             0xF038   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
 #define SET_WHOAMI_03               0xF03A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
 
