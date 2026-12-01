@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26120102   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26120103   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -121,7 +121,7 @@ WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 // the WHAT_Am_I / WHAT_abilities PROGMEM strings. They now live in the Identity panel in
 // z_WHAT.h (WHAT_WHOAMI + WHAT_COUNT_*), where the base composes the abilities word from
 // them (see the Ability dictionary in z_WHAT_Command.h). The strings' information is all
-// still there - TEMP 1, AI 3, DI 3, DO 3, LED 0, RGB 1, FET_LOW 3, FET_HI 0.
+// still there - TMPTR 1, AI 3, DI 3, DO 3, LED 0, RGB 1, FET_LOW 3, FET_HI 0.
 
 // TOC Pin assignments
 // ************* Input/Output pin assignments *******************************
