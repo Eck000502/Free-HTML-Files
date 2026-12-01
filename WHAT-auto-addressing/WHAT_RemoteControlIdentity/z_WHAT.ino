@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120102
+#define WHAT_NETWORK_VERSION 26120103
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -458,6 +458,8 @@ void WHAT_begin(void)
   gblRegistry.reusableSlot = RegisterWHATMessage (0xFFFF, &holdingFunction); // This entry can be re-used during network adoption.
   WHAT_LinkTableBegin();  // LINK TABLE IN THE BASE (Nov 30, 2026): register the entry table's messages - every WHAT device carries the table by default since the split.
   RegisterWHATMessage (GET_IDENTITY_03, &Rx_GET_IDENTITY_03); // IDENTITY (Dec 1, 2026): every device can be asked what it is and what it is called - the configurator's census starts here.
+  RegisterWHATMessage (SET_WHOAMI_03, &Rx_SET_WHOAMI_03); // IDENTITY (Dec 1, 2026): a configurator renames this node - directed only, EEPROM-backed, confirmed by a REPLY_WHOAMI_03.
+  WHAT_LoadWhoami();  // IDENTITY (Dec 1, 2026): load the live name - the EEPROM name when its magic is good, else the factory name from the Identity panel.
       #ifdef RX_MONITOR
       WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
       #endif
@@ -974,7 +976,13 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // WHAT_MAX_LINK_ENTRIES x 7 bytes (output, source, command, channel,
 // flags) = 114 bytes total, spanning 0x90..0x101. NOTE for Step 2: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
-// it must be placed after 0x102 when Step 2 is built.
+// it must be placed after the WHOAMI block (EEPROM_WHOAMI_LOCATION + 27)
+// when Step 2 is built.
+#define EEPROM_WHOAMI_LOCATION (EEPROM_LINK_LOCATION + 114)
+// IDENTITY (Dec 1, 2026): the whoami block, right after the link entry
+// table: a 2-byte magic (WHAT_WHOAMI_MAGIC1/2, in z_WHAT.h) followed by
+// 25 name bytes (24 chars + 0) = 27 bytes total, spanning
+// EEPROM_WHOAMI_LOCATION..+26 (0x102..0x11C with the current layout).
 
 void  WHAT_EEPROM(void)
 {
@@ -1523,16 +1531,16 @@ void Tx_REPLY_ABILITIES_03 (uint16_t _destination)
 
 void Tx_REPLY_WHOAMI_03 (uint16_t _destination)
 {
-  // The whoami reply: the node's name as bytes ending in a 0 byte. Step 2
-  // serves the factory name from the Identity panel; step 3 serves the
-  // EEPROM name when one is set. Byte count: name + 1 data bytes after a
-  // 2-byte MID; total 4 + name + 1. The panel's length guard caps the
-  // name at 24 characters, so this always fits one packet.
-  uint8_t _len = strlen_P(WHAT_WHOAMI_DEFAULT);
+  // The whoami reply: the node's live name (gblIdentity.whoami - the
+  // EEPROM name when one is set, else the factory name) as bytes ending
+  // in a 0 byte. Byte count: name + 1 data bytes after a 2-byte MID;
+  // total 4 + name + 1. The 24-character cap (panel guard on the factory
+  // name, length check on SET_WHOAMI_03) means this always fits one packet.
+  uint8_t _len = strlen(gblIdentity.whoami);
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_WHOAMI_03, 4 + _len + 1);   // Directed back to the asker.
   for (uint8_t _i = 0; _i < _len; _i++)
-    _WHAT_Tx_Packet.payload[_index++] = pgm_read_byte(WHAT_WHOAMI_DEFAULT + _i);
+    _WHAT_Tx_Packet.payload[_index++] = gblIdentity.whoami[_i];
   _WHAT_Tx_Packet.payload[_index++] = 0;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
    #ifdef IDENTITY_MONITOR
@@ -1549,6 +1557,82 @@ void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector)
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_IDENTITY_03, 5);
   _WHAT_Tx_Packet.payload[_index++] = _selector;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+
+void WHAT_LoadWhoami(void)
+{
+  // Boot (Dec 1, 2026): the EEPROM name wins when its magic is good, else
+  // the factory name from the Identity panel. A preemie reset never
+  // touches the block (Gary's ruling, Dec 1, 2026): the label belongs to
+  // the room, not the network. Only an EEPROM layout change (the used
+  // value) wipes it, along with everything else.
+  if ((EEPROM.read(EEPROM_WHOAMI_LOCATION) == WHAT_WHOAMI_MAGIC1) && (EEPROM.read(EEPROM_WHOAMI_LOCATION + 1) == WHAT_WHOAMI_MAGIC2))
+  {
+    for (uint8_t _i = 0; _i < 25; _i++)
+      gblIdentity.whoami[_i] = EEPROM.read(EEPROM_WHOAMI_LOCATION + 2 + _i);
+    gblIdentity.whoami[24] = 0;  // Never trust the block to be terminated.
+  }
+  else
+  {
+    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+  }
+   #ifdef BOOT_VERBOSE
+   Serial.print(F("WHOAMI: ")); Serial.println(gblIdentity.whoami);
+   #endif
+}
+
+void WHAT_StoreWhoami(void)
+{
+  // Persist the live name behind its magic (27 bytes: 2 magic + 25 name).
+  EEPROM.write(EEPROM_WHOAMI_LOCATION, WHAT_WHOAMI_MAGIC1);
+  EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, WHAT_WHOAMI_MAGIC2);
+  for (uint8_t _i = 0; _i < 25; _i++)
+    EEPROM.write(EEPROM_WHOAMI_LOCATION + 2 + _i, gblIdentity.whoami[_i]);
+}
+
+void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;  // Directed only - a broadcast rename is never honoured.
+  // The name is the bytes from the data start to the first 0. No 0 within
+  // 25 bytes means the name runs past the 24-character cap (or the packet
+  // is malformed): refuse it whole rather than truncate somebody's label.
+  uint8_t _len = 0;
+  while ((_len < 25) && (_WHAT_Rx_Packet.payload[_index + 3 + _len] != 0)) _len++;
+  if (_len > 24) return;
+  if (_len == 0)
+  { // An empty name erases the EEPROM override - back to the factory name.
+    EEPROM.write(EEPROM_WHOAMI_LOCATION, 0xFF);
+    EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, 0xFF);
+    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+  }
+  else
+  {
+    for (uint8_t _i = 0; _i < _len; _i++)
+      gblIdentity.whoami[_i] = _WHAT_Rx_Packet.payload[_index + 3 + _i];
+    gblIdentity.whoami[_len] = 0;
+    WHAT_StoreWhoami();
+  }
+   #ifdef IDENTITY_MONITOR
+   WHAT_MonHex(F("SET whoami from "), _WHAT_Rx_Packet.sourceaddress);
+   #endif
+  Tx_REPLY_WHOAMI_03(_WHAT_Rx_Packet.sourceaddress);  // Confirm with the name now in force.
+}
+
+void Tx_SET_WHOAMI_03 (uint16_t _destination, const char *_name)
+{
+  // The renaming half, for configurator apps: DIRECTED at one unit (the
+  // receiver refuses a broadcast rename). An empty name erases the unit's
+  // EEPROM name - back to its factory name. Names over 24 characters are
+  // refused here too; the receiver would refuse them anyway. Byte count:
+  // name + 1 data bytes after a 2-byte MID; total 4 + name + 1.
+  uint8_t _len = strlen(_name);
+  if (_len > 24) return;
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_WHOAMI_03, 4 + _len + 1);
+  for (uint8_t _i = 0; _i < _len; _i++)
+    _WHAT_Tx_Packet.payload[_index++] = _name[_i];
+  _WHAT_Tx_Packet.payload[_index++] = 0;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
