@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120106
+#define WHAT_SOFTWARE_VERSION 26120301
 
 // ***************************
 // TableOfContents:
@@ -282,7 +282,7 @@ struct WHAT_Joining
   uint16_t panID = 0xFF;          // PANID of the network being joined.
   uint16_t sourceAddress = 0xFF;  // Lowest new address offered.
   uint16_t parent = 0xFF;         // Parent offering that address.
-  uint32_t latchkey = 0xFFFFFFFF; // Latchkey offered by the parent with the lowest offered address. (32-bit since STEP 1, Nov 24, 2026.)
+  //uint32_t latchkey = 0xFFFFFFFF; // SIZE (Dec 3, 2026): commented out, not deleted - dead since STEP 1 (Nov 24, 2026): the proposal stopped carrying a latchkey (it arrives with the ACCEPT instead), its one assignment in Rx_PROPOSE_CHILD_NUMBER_05 has been commented out ever since, and nothing reads the field. Verified unreferenced in every WHAT folder on the bench machine. Saves 4 bytes of RAM; restore by uncommenting here and at the NETWORK_SEEN reset in z_WHAT.ino.
   uint16_t tempID = 0xFFFF;       // STEP 1 (Nov 24, 2026): random per-attempt ID binding one join attempt - on a preemie, MY id, generated when a search begins, echoed back to me in the allow / offers / accept.
   uint16_t heardTempID = 0xFFFF;  // STEP 1 TIEBREAK (Nov 24, 2026): the temp ID of the preemie whose search (or alert) was last heard. Members echo THIS in their alert / allow / propose and check it against the accept; a searching preemie compares it against its own tempID to decide which of them founds a network.
   uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). Deliberately UNKEYED: v1 keyed the window to the attempt's temp ID, but a preemie draws a fresh temp ID on every return to searching (WHAT_PRE_PREEMIE_NETWORK_SEARCH), so the key could never match the next cycle - the bench (Nov 27, 2026) showed instant re-engagement.
