@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120104
+#define WHAT_NETWORK_VERSION 26120301
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -573,9 +573,16 @@ void RX_WHAT (void)
 // SILVER (Dec 3, 2026): per-parent liveness - the mirror of the per-child
 // stamps above. Any traffic on this PANID from my parent's address marks
 // my parent heard; the parent watch in WHATHouseKeeping compares the
-// stamp against WHAT_PARENT_LOST_MS. The founder's parent address (0)
-// credits nobody.
-   if((gblQueues.rxPacket.pan_id == gblNetwork.panID) && (gblNetwork.parentAddress != 0) && (gblQueues.rxPacket.sourceaddress == gblNetwork.parentAddress))
+// stamp against WHAT_PARENT_LOST_MS.
+// ADDRESS-0 TRAP (bench catch, Dec 3, 2026): parentAddress 0 does NOT
+// mean "no parent" - the founder's ADDRESS is 0, so a founder's child
+// has parentAddress 0 and a very real parent. "I have no parent" is
+// true only of the founder (my OWN address is 0 - my parent is myself)
+// and of a preemie (parentAddress 0xFFFF). The guard below is on
+// mySourceAddress for exactly that reason; the first version guarded
+// on parentAddress != 0 and silently never stamped for a founder's
+// children - the whole first generation of a network.
+   if((gblQueues.rxPacket.pan_id == gblNetwork.panID) && (mySourceAddress != 0) && (gblNetwork.parentAddress != 0xFFFF) && (gblQueues.rxPacket.sourceaddress == gblNetwork.parentAddress))
     {
       gblNetwork.parentLastHeardAt = millis();
     }
@@ -933,9 +940,12 @@ void  WHATHouseKeeping(void)
   // until the proof verifies this device is an ORPHAN: it keeps its address,
   // its children and its local work, and trusts no claimant at the parent's
   // address. Detection here is only the trigger; the proof is the verdict -
-  // the same split as the child watch. The founder (parent address 0) has
-  // no parent to lose, and a preemie (0xFFFF) has no parent yet.
-  if ((gblNetwork.parentAddress != 0) && (gblNetwork.parentAddress != 0xFFFF))
+  // the same split as the child watch. The founder has no parent to lose
+  // (its OWN address is 0 - see the ADDRESS-0 TRAP note at the parent
+  // stamp in RX_WHAT: a member whose parent IS the founder has parent
+  // address 0 and DOES have a parent to lose), and a preemie (0xFFFF)
+  // has no parent yet.
+  if ((mySourceAddress != 0) && (gblNetwork.parentAddress != 0xFFFF))
   {
     bool _parentFresh = ((uint32_t)(millis() - gblNetwork.parentLastHeardAt) <= (uint32_t)WHAT_PARENT_LOST_MS);
     if (!_parentFresh && !gblNetwork.parentLost)
