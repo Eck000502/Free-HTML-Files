@@ -1,4 +1,4 @@
-#define WHAT_BASE_TESTER_VERSION 26120303   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120304   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -249,9 +249,8 @@ void Tester_Help(void)
 }
 
 // TOC Tester serial commands
-bool _resignPending = false;    // A RESIGN is inside its retry window (see the R command).
-uint32_t _resignAt = 0;         // millis() deadline for the next retry (or the reset, when the tries run out).
-uint8_t _resignTries = 0;       // Abandons sent so far for the pending resign (the command itself sends try 1).
+bool _resignPending = false;    // A RESIGN is inside its grace window (see the R command).
+uint32_t _resignAt = 0;         // millis() when the grace window ends and the reset fires.
 void Tester_PrintAddr(uint16_t _addr)
 { // WHAT addresses are written as 4 hex digits everywhere (0111, 1000) -
   // print them that way, zero-padded, so a census reads as addresses and
@@ -269,24 +268,9 @@ void Loop_TesterSerial(void)
   static char _line[48];
   static uint8_t _len = 0;
   if (_resignPending && (int32_t)(millis() - _resignAt) >= 0)
-  { // Retry beat: the abandon is re-sent blind (see the R command for
-    // why), a bounded number of times; then the reset fires regardless -
-    // leaving is never hostage to the parent.
-    if (_resignTries < 3)
-    {
-      Tx_ABANDON_TO_PARENT();
-      _resignTries++;
-      _resignAt = millis() + 1500;
-      Serial.print(F("RESIGN: abandon re-sent to "));
-      Tester_PrintAddr(gblNetwork.parentAddress);
-      Serial.println();
-    }
-    else
-    {
-      _resignPending = false;
-      Serial.println(F("RESIGN: resetting to preemie"));
-      WHAT_CompletePreemieReset();
-    }
+  { // The RESIGN grace window has run out: the parent has had its chance to blank and save the slot.
+    _resignPending = false;
+    WHAT_CompletePreemieReset();
   }
   while (Serial.available() > 0)
   {
@@ -367,31 +351,34 @@ void Tester_RunLine(char *_line)
       Serial.println(F("RESIGN: already a preemie - nothing to resign"));
       return;
     }
-    if (gblNetwork.parentAddress == 0 || gblNetwork.parentAddress == 0xFFFF)
-    { // Founder (or no parent recorded): nobody to hand the slot back to - reset directly.
+    if (mySourceAddress == 0)
+    { // Founder: nobody to hand the slot back to - reset directly. The
+      // test is my OWN address, NOT parentAddress: the founder's
+      // address is 0, so a founder's CHILD also has parentAddress 0 -
+      // and it has a real parent to abandon to. (Bench catch, Dec 3,
+      // 2026: the first version tested parentAddress and read a
+      // founder's child as the founder - it reset without ever sending
+      // the abandon, the founder never released 0001, the rejoin took
+      // 0003, and the stale record lit Amber. Same trap as the
+      // ADDRESS-0 note in the base's Silver watch - same day, same fix.)
       Serial.println(F("RESIGN: founder - resetting to preemie directly"));
       WHAT_CompletePreemieReset();
       return;
     }
     // Member: send the same ABANDON the button ritual sends (proof of
-    // the latchkey, never the latchkey). The parent blanks and saves the
-    // slot when the ABANDON arrives - that is the half that matters to
-    // the network. The ritual waits for the parent's confirm and
-    // retries; the confirm flag lives in base-internal state
-    // (gblRxFlags, in z_WHAT.ino, not the header) and the base owns the
-    // confirm's handler, so the app cannot wait on it honestly -
-    // instead it retries BLIND (Loop_TesterSerial re-sends, bounded).
-    // A duplicate abandon is harmless: an already-released address
-    // finds no slot at the parent and is ignored. Bench catch, Dec 3,
-    // 2026: a single-shot abandon was missed on a busy air - unit1
-    // resigned, the founder never released address 0001, the rejoin
-    // took 0003 and the stale record lit Amber on the founder.
+    // the latchkey, never the latchkey), then reset after a grace window.
+    // The parent blanks and saves the slot when the ABANDON arrives -
+    // that is the half that matters to the network. The ritual's own
+    // confirmation wait reads base-internal state (gblRxFlags lives in
+    // z_WHAT.ino, not the header), so an app cannot enter it honestly;
+    // this reaches the same end state the ritual reaches when its
+    // retries run out - and leaving is a local act, never hostage to
+    // the parent, by Gary's design.
     Serial.print(F("RESIGN: abandon sent to parent "));
     Tester_PrintAddr(gblNetwork.parentAddress);
-    Serial.println();
+    Serial.println(F(" - resetting in 2 s"));
     Tx_ABANDON_TO_PARENT();
-    _resignTries = 1;
-    _resignAt = millis() + 1500;
+    _resignAt = millis() + 2000;
     _resignPending = true;
     return;
   }
