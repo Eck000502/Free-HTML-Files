@@ -1,6 +1,6 @@
 #ifndef __WHATCommands_h_
 #define __WHATCommands_h_
-#define WHAT_COMMAND_VERSION 26120103
+#define WHAT_COMMAND_VERSION 26120301
 
 // ***************************
 // TableOfContents:
