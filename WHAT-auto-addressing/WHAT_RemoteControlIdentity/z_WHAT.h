@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120105
+#define WHAT_SOFTWARE_VERSION 26120106
 
 // ***************************
 // TableOfContents:
@@ -255,6 +255,7 @@ struct WHAT_Mailbox
   WHAT_LedColor networkStateColor = WHAT_LIGHT_OFF; // WHAT writes, app renders: network light color (RGB pins, or a screen section).
   bool childLost = false;                    // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - at least one of this device's children has been silent past WHAT_CHILD_LOST_MS. The core blinks the network light YELLOW (the Amber alert, Gary Nov 28, 2026 - RED before Nov 29, 2026) while this is set; an app with a richer display may show more.
   uint16_t childLostAddress = 0xFFFF;        // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - the indicated lost child (a trunk child outranks fill children, then the longest-lost). This is the address a replacement offer carries if a replacement preemie is accepted; the indication itself authorizes nothing (Gary's ruling, Nov 25, 2026 - there is no button-erase).
+  bool parentLost = false;                    // WHAT writes, app may display: SILVER (Dec 3, 2026) - my parent has been silent past WHAT_PARENT_LOST_MS, or its address is heard again but unproven. The core blinks the network light WHITE (the Silver alert) while this is set, outranking Amber: a lost parent is the more detrimental loss (Gary, Dec 3, 2026), and the blinking unit points at where the problem is.
 };
 WHAT_Mailbox gblMailbox;
 
@@ -343,6 +344,12 @@ struct WHAT_Network
   uint32_t proofLastNonce = 0;      // The nonce of the last challenge I answered (0 = none). A REJECT_PROOF_03 counts only if it names this nonce and the exact proof I computed for it.
   uint32_t proofAnsweredAt = 0;     // millis() of my last answer - a rejection strike expires if no rejection follows within WHAT_PROOF_REJECT_WINDOW_MS.
   uint8_t proofRejectCount = 0;     // Consecutive rejections of my answers. At WHAT_PROOF_MAX_REJECTS my claim to my address is dead and I resign to preemie (Gary's hara-kiri, Nov 28, 2026).
+  // SILVER (Dec 3, 2026): I watch my parent the way my parent watches me. RAM ONLY, like childLastHeard - a power cycle starts the watch fresh inside the boot grace WHAT_begin stamps.
+  uint32_t parentLastHeardAt = 0;   // millis() of the last traffic heard from my parent's address.
+  bool parentLost = false;          // My parent has been silent past WHAT_PARENT_LOST_MS (Silver raised). The lamp-facing copy is gblMailbox.parentLost (parentLost || parentUnproven), refreshed by WHATHouseKeeping.
+  bool parentUnproven = false;      // My parent's address has been heard again after a loss, but the claimant has not yet proven it holds our latchkey: I am an orphan until a REPLY_PROOF_03 verifies.
+  uint32_t parentProofNonce = 0;    // The outstanding challenge nonce to my parent; 0 = no challenge outstanding.
+  uint32_t parentProofSentAt = 0;   // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
   bool hasChildren = false;         // quick check (during message forwarding) to see if this device has children.
                                     // This device does not need to forward any messages if it does not have children.
                                     // See WHAT.ino/RX_WHAT (after switch)
@@ -367,6 +374,13 @@ WHAT_Network gblNetwork;
 // latchkey (see childUnproven above). Its record and latchkey are never
 // touched either way.
 #define WHAT_CHILD_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+
+// SILVER (Dec 3, 2026): a parent counts as LOST when no traffic from it has
+// been heard for this long - the same derivation as WHAT_CHILD_LOST_MS
+// (2 x heartbeat), aimed upward. Past it the child raises Silver (flashing
+// white) and, when the parent's address is heard again, demands the return
+// proof before trusting it (child-challenges-parent, built with Silver).
+#define WHAT_PARENT_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
 
 // RETURN PROOF (Nov 29, 2026): an unanswered challenge is re-sent (with a
 // fresh nonce) after this long. The claimant's heartbeat guarantees traffic
