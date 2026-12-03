@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120301
+#define WHAT_NETWORK_VERSION 26120302
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3855,6 +3855,15 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // replacement intent takes a replacement offer ahead of any ordinary offer,
   // however the addresses compare - it powered on with its button held for
   // exactly this - and once one is taken, ordinary offers no longer displace it.
+  // REPLACEMENT IS EXCLUSIVE (Gary's ruling, Dec 3, 2026): the held-button
+  // power-on is an instruction, not a preference - while replacement intent
+  // stands, ordinary offers are not collected at all (the gate on the
+  // ordinary branch below). The bench showed why: a replace-ready preemie
+  // kept taking ordinary offers (0003, then 0012) while the replacement it
+  // was asking for never landed, and each wrong join looked like success.
+  // Now a failed replacement stays a WHITE, searching preemie - visible,
+  // not silently wrong. Intent still ends at a join, at founding, or at a
+  // plain power-on without the button.
   bool _isReplaceOffer = ((_WHAT_Rx_Packet.payload[_index] >= 8) && (_WHAT_Rx_Packet.payload[_index + 7] != 0));
   if (gblJoining.replaceIntent && _isReplaceOffer && _tempMatches && !gblJoining.replaceOfferReceived)
     { // Take the replacement offer.
@@ -3868,7 +3877,7 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
         #endif
       }
     }
-  else if (!gblJoining.replaceOfferReceived)
+  else if (!gblJoining.replaceOfferReceived && !gblJoining.replaceIntent)
     {
     if (((_offeredAddress) < gblJoining.sourceAddress)
      && (_tempMatches))
