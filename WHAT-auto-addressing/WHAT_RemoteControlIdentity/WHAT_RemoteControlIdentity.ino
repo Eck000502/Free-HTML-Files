@@ -1,4 +1,4 @@
-#define WHAT_BASE_TESTER_VERSION 26120302   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120303   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -249,8 +249,18 @@ void Tester_Help(void)
 }
 
 // TOC Tester serial commands
-bool _resignPending = false;    // A RESIGN is inside its grace window (see the R command).
-uint32_t _resignAt = 0;         // millis() when the grace window ends and the reset fires.
+bool _resignPending = false;    // A RESIGN is inside its retry window (see the R command).
+uint32_t _resignAt = 0;         // millis() deadline for the next retry (or the reset, when the tries run out).
+uint8_t _resignTries = 0;       // Abandons sent so far for the pending resign (the command itself sends try 1).
+void Tester_PrintAddr(uint16_t _addr)
+{ // WHAT addresses are written as 4 hex digits everywhere (0111, 1000) -
+  // print them that way, zero-padded, so a census reads as addresses and
+  // not as decimal counts (Gary, Dec 3, 2026). MIDs print the same way.
+  if (_addr < 0x1000) Serial.print('0');
+  if (_addr < 0x0100) Serial.print('0');
+  if (_addr < 0x0010) Serial.print('0');
+  Serial.print(_addr, HEX);
+}
 // Line-based: characters collect until Enter, then the line runs.
 // Addresses and message IDs are typed in hex - the same digits the
 // bench already reads (address 1001 is hex 1001 in WHAT's storage).
@@ -259,9 +269,24 @@ void Loop_TesterSerial(void)
   static char _line[48];
   static uint8_t _len = 0;
   if (_resignPending && (int32_t)(millis() - _resignAt) >= 0)
-  { // The RESIGN grace window has run out: the parent has had its chance to blank and save the slot.
-    _resignPending = false;
-    WHAT_CompletePreemieReset();
+  { // Retry beat: the abandon is re-sent blind (see the R command for
+    // why), a bounded number of times; then the reset fires regardless -
+    // leaving is never hostage to the parent.
+    if (_resignTries < 3)
+    {
+      Tx_ABANDON_TO_PARENT();
+      _resignTries++;
+      _resignAt = millis() + 1500;
+      Serial.print(F("RESIGN: abandon re-sent to "));
+      Tester_PrintAddr(gblNetwork.parentAddress);
+      Serial.println();
+    }
+    else
+    {
+      _resignPending = false;
+      Serial.println(F("RESIGN: resetting to preemie"));
+      WHAT_CompletePreemieReset();
+    }
   }
   while (Serial.available() > 0)
   {
@@ -315,7 +340,7 @@ void Tester_RunLine(char *_line)
     while (*_name == ' ') _name++;
     Tx_SET_WHOAMI_03(_addr, _name);
     Serial.print(F("rename sent to "));
-    Serial.print(_addr, HEX);
+    Tester_PrintAddr(_addr);
     Serial.print(F(": '"));
     Serial.print(_name);
     Serial.println(F("'"));
@@ -349,19 +374,24 @@ void Tester_RunLine(char *_line)
       return;
     }
     // Member: send the same ABANDON the button ritual sends (proof of
-    // the latchkey, never the latchkey), then reset after a grace window.
-    // The parent blanks and saves the slot when the ABANDON arrives -
-    // that is the half that matters to the network. The ritual's own
-    // confirmation wait reads base-internal state (gblRxFlags /
-    // gblScratch live in z_WHAT.ino, not the header), so an app cannot
-    // enter it honestly; this reaches the same end state the ritual
-    // reaches when its retries run out - and leaving is a local act,
-    // never hostage to the parent, by Gary's design.
+    // the latchkey, never the latchkey). The parent blanks and saves the
+    // slot when the ABANDON arrives - that is the half that matters to
+    // the network. The ritual waits for the parent's confirm and
+    // retries; the confirm flag lives in base-internal state
+    // (gblRxFlags, in z_WHAT.ino, not the header) and the base owns the
+    // confirm's handler, so the app cannot wait on it honestly -
+    // instead it retries BLIND (Loop_TesterSerial re-sends, bounded).
+    // A duplicate abandon is harmless: an already-released address
+    // finds no slot at the parent and is ignored. Bench catch, Dec 3,
+    // 2026: a single-shot abandon was missed on a busy air - unit1
+    // resigned, the founder never released address 0001, the rejoin
+    // took 0003 and the stale record lit Amber on the founder.
     Serial.print(F("RESIGN: abandon sent to parent "));
-    Serial.print(gblNetwork.parentAddress, HEX);
-    Serial.println(F(" - resetting in 2 s"));
+    Tester_PrintAddr(gblNetwork.parentAddress);
+    Serial.println();
     Tx_ABANDON_TO_PARENT();
-    _resignAt = millis() + 2000;
+    _resignTries = 1;
+    _resignAt = millis() + 1500;
     _resignPending = true;
     return;
   }
@@ -385,9 +415,9 @@ void Tester_RunLine(char *_line)
     for (uint8_t _i = 0; _i < _n; _i++) _pkt.payload[_index++] = _bytes[_i];
     WHAT_TransmitPacket(_pkt);
     Serial.print(F("sent to "));
-    Serial.print(_dest, HEX);
+    Tester_PrintAddr(_dest);
     Serial.print(F(" MID "));
-    Serial.print(_mid, HEX);
+    Tester_PrintAddr(_mid);
     Serial.print(F(" bytes "));
     Serial.println(_n, DEC);
     return;
@@ -421,7 +451,7 @@ void App_Rx_REPLY_ABILITIES_03(WHAT_Packet _pkt, uint8_t _index)
 {
   uint8_t *_d = &_pkt.payload[_index + 3];   // 24 data bytes: 4 version BCD, 8 abilities word, 2 parent, 10 spare.
   Serial.print(F("IDENTITY "));
-  Serial.print(_pkt.sourceaddress, HEX);
+  Tester_PrintAddr(_pkt.sourceaddress);
   Serial.print(F(" v"));
   for (uint8_t _i = 0; _i < 4; _i++)
   {
@@ -436,7 +466,7 @@ void App_Rx_REPLY_ABILITIES_03(WHAT_Packet _pkt, uint8_t _index)
   if (_parent == 0 && _pkt.sourceaddress != 0) Serial.print(F("0 (the founder)"));
   else if (_parent == 0) Serial.print(F("(founder)"));
   else if (_parent == 0xFFFF) Serial.print(F("(preemie)"));
-  else Serial.print(_parent, HEX);
+  else Tester_PrintAddr(_parent);
   Serial.print(F(":"));
   bool _any = false;
   for (uint8_t _a = 0; _a < 16; _a++)
@@ -475,7 +505,7 @@ const __FlashStringHelper *App_AbilityName(uint8_t _a)
 void App_Rx_REPLY_WHOAMI_03(WHAT_Packet _pkt, uint8_t _index)
 {
   Serial.print(F("WHOAMI "));
-  Serial.print(_pkt.sourceaddress, HEX);
+  Tester_PrintAddr(_pkt.sourceaddress);
   Serial.print(F(": "));
   uint8_t _i = _index + 3;
   while (_pkt.payload[_i] != 0 && _i < NUM_PAYLOAD_BYTES)
