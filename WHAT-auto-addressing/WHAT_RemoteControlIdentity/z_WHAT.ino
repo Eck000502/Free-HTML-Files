@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120304
+#define WHAT_NETWORK_VERSION 26120305
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -244,11 +244,11 @@ struct WHAT_Scratch
 {
   unsigned long timer1 = millis();
   unsigned long timer2 = millis();
-  uint8_t u8_1  = 0xFF;
+  //uint8_t u8_1  = 0xFF;   // SIZE (Dec 3, 2026): commented out, not deleted - u8_1 and u16_2..u16_4 are unreferenced in every WHAT folder on the bench machine (verified by search). The scratch pool is shared base/app space, so the fields stay visible here for any app that wants them; uncomment to restore. Saves 7 bytes of RAM.
   uint16_t u16_1  = 0xFFFF;
-  uint16_t u16_2  = 0xFFFF;
-  uint16_t u16_3  = 0xFFFF;
-  uint16_t u16_4  = 0xFFFF;
+  //uint16_t u16_2  = 0xFFFF;
+  //uint16_t u16_3  = 0xFFFF;
+  //uint16_t u16_4  = 0xFFFF;
   uint32_t u32_1  = 0xFFFFFFFF;  // STEP 1 (Nov 24, 2026): 32-bit hand-offs (an accepted child's latchkey / confirm nonce) for the Birth Announcement.
   uint32_t u32_2  = 0xFFFFFFFF;
 };
@@ -2999,7 +2999,7 @@ void WHAT_StateCheck(void)
               // Keep an eye out for offered child slots.
               gblJoining.panID = 0xFFFF; // These are collected in  Rx_PROPOSE_CHILD_NUMBER_07 to
               gblJoining.sourceAddress = 0xFFFF; // identify the lowest offered address seen.
-              gblJoining.latchkey = 0xFFFFFFFF;
+              //gblJoining.latchkey = 0xFFFFFFFF; // SIZE (Dec 3, 2026): the field is commented out in z_WHAT.h (dead since STEP 1) - see the note there.
               gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): a fresh collection round - no replacement offer taken yet.
               gblRegistry.message[gblRegistry.reusableSlot].MessageID = NETWORK_ALLOW_PREEMIE_04;  // these are prospective parents offering free addresses.
               gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_NETWORK_ALLOW_PREEMIE_04; // Message callback set here to collect the responses
