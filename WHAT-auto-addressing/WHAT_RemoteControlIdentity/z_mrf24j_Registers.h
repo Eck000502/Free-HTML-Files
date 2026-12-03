@@ -2,7 +2,7 @@
 #ifndef __mrf24j_registers__
 #define __mrf24j_registers__
 
-#define MRF24J_REGISTERS_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
+#define MRF24J_REGISTERS_VERSION 26120301   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
