@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120302
+#define WHAT_SOFTWARE_VERSION 26120303
 
 // ***************************
 // TableOfContents:
@@ -266,7 +266,7 @@ WHAT_Mailbox gblMailbox;
 //#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
 //#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
 #define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (KEPT at 3, Dec 3, 2026: joins fire several frames in one pass - the burst margin is load-bearing.)
-#define RX_BUFFER_DEPTH 2 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (CUT 3 -> 2, Dec 3, 2026, Gary's ruling in the pre-library size pass: the receive ring drains every loop pass, so 2 keeps a full packet of margin. Saves 45 bytes of RAM. The ring wraps on a >= comparison, not a mask, so a non-power-of-two depth is safe.)
+#define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (CUT to 2 and REVERTED the same day, Dec 3, 2026: the cut saved 41 bytes, but the first census on the cut build - taken during the restore storm - showed one torn packet (a stray nibble in an abilities reply's zero tail), and while three later censuses on the settled network were clean, the depth-2 ring was the only structural suspect. Gary's ruling: revert for the freeze - proven beats clever. A lap guard (drop a frame rather than overwrite an undrained one) is the noted post-library way to earn the bytes back.)
 
 
 #ifdef AUTO_ADDRESSING
