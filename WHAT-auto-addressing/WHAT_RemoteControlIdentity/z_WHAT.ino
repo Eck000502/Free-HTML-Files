@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120302
+#define WHAT_NETWORK_VERSION 26120303
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3033,6 +3033,15 @@ void WHAT_StateCheck(void)
                   gblMailbox.networkState = WHAT_PRE_NETWORK_ALLOW_PREEMIE_04; // A valid PAN ID was offered.
                  }
             }
+            // PRIVATE REPLACEMENT (Dec 3, 2026): no allow is broadcast on
+            // the replacement path, so a taken replacement offer steps
+            // this preemie into the collect state by itself - the offer
+            // was its allow (the PAN was adopted in
+            // Rx_PROPOSE_CHILD_NUMBER_05).
+            if (gblJoining.replaceIntent && gblJoining.replaceOfferReceived && (gblJoining.panID < 0xFFFF))
+            {
+              gblMailbox.networkState = WHAT_PRE_NETWORK_ALLOW_PREEMIE_04; // A replacement offer was taken.
+            }
 
                 // If an abort message is recieved, return to the beginning.
                 if(gblRxFlags.f_NETWORK_JOIN_ABORT_03) 
@@ -3445,7 +3454,16 @@ void WHAT_StateCheck(void)
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-         if (gblMailbox.networkButton == HIGH) // Button is active high.
+         // PRIVATE REPLACEMENT (Gary's ruling, Dec 3, 2026): when this press
+         // is arming a replacement (declared intent heard + a lost child of
+         // MINE to give), no allow is broadcast. The allow is an open
+         // invitation - every member who hears it offers a child - and a
+         // replacement has exactly two parties. The parent's button is the
+         // consent, the commit gate enforces it, and the replacement
+         // proposal itself carries the PAN and the temp-ID echo the
+         // preemie used to get from the allow. The ordinary path is
+         // unchanged: its button press still broadcasts.
+         if ((gblMailbox.networkButton == HIGH) && !(gblJoining.heardReplaceIntent && (WHAT_IndicatedLostChild() != 0xFF))) // Button is active high.
          {
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
             _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -3471,9 +3489,9 @@ void WHAT_StateCheck(void)
          // preemie that declared replacement intent may take over THIS
          // device's indicated lost child's record - but only when THIS
          // device's own network button is the one pressed (a received allow
-         // from another member can never give away my lost slot), and the
-         // button press above has already broadcast the allow the preemie
-         // needs in order to accept at all.
+         // from another member can never give away my lost slot). PRIVATE
+         // (Dec 3, 2026): this press broadcast no allow - see the gate
+         // above; on this path the proposal is the preemie's allow.
          if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && (WHAT_IndicatedLostChild() != 0xFF))
          {
              gblJoining.replaceOffer = true;
@@ -3867,6 +3885,14 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   bool _isReplaceOffer = ((_WHAT_Rx_Packet.payload[_index] >= 8) && (_WHAT_Rx_Packet.payload[_index + 7] != 0));
   if (gblJoining.replaceIntent && _isReplaceOffer && _tempMatches && !gblJoining.replaceOfferReceived)
     { // Take the replacement offer.
+      // PRIVATE REPLACEMENT (Dec 3, 2026): on this path no allow is
+      // broadcast, so a preemie that has heard none has no PAN yet - the
+      // proposal itself names the network. The binding is the same one the
+      // allow offered: this device declared replacement intent, the offer
+      // is flagged a replacement, and it echoes this attempt's temp ID -
+      // only a device that heard this search can answer it so. If an
+      // allow already named a PAN, the offer must still match it.
+      if (gblJoining.panID == 0xFFFF) { gblJoining.panID = _WHAT_Rx_Packet.pan_id; }
       if( gblJoining.panID == _WHAT_Rx_Packet.pan_id)  //Only accepting PANID from the PANID that sent the allowance indication.
       {
         gblJoining.sourceAddress = _offeredAddress;
