@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120303
+#define WHAT_NETWORK_VERSION 26120304
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -2388,13 +2388,22 @@ uint8_t WHAT_FirstBlankChild(void)
 // line open so a following helper can continue it. Called only from
 // monitor-guarded code; with every monitor off they are never called
 // and the linker strips them.
+// PADDED HEX (Gary, Dec 3, 2026): the hex helpers pad to 4 digits.
+// Everything they print is a 16-bit hex quantity - addresses, PANs,
+// MIDs, flags - and WHAT addresses are 4-digit by nature; the bench
+// read "parent lost 0" for the founder, a form the eye slides past.
+// The tester app already padded its own prints; the base now matches.
+static void WHAT_MonPad16(uint16_t _value)
+{
+  for (int8_t _shift = 12; _shift >= 0; _shift -= 4) { Serial.print((_value >> _shift) & 0xF, HEX); }
+}
 void WHAT_MonHex(const __FlashStringHelper* _label, uint16_t _value)
 {
-  Serial.print(_label); Serial.println(_value, HEX);
+  Serial.print(_label); WHAT_MonPad16(_value); Serial.println();
 }
 void WHAT_MonHexC(const __FlashStringHelper* _label, uint16_t _value)
 {
-  Serial.print(_label); Serial.print(_value, HEX);
+  Serial.print(_label); WHAT_MonPad16(_value);
 }
 void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value)
 {
