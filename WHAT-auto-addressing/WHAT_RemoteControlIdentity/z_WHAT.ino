@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120103
+#define WHAT_NETWORK_VERSION 26120104
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -19,6 +19,7 @@
 // TOC Monitor print helpers
 // TOC Source in a child subtree
 // TOC Indicated lost child
+// TOC Parent watch (Silver)
 // TOC Control the network light
 // TOC Initialize the MRF24J
 // TOC Manual Restore PREEMIE state
@@ -467,6 +468,7 @@ void WHAT_begin(void)
    gblMailbox.networkState = WHAT_STARTUP;
    gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
 
+  gblNetwork.parentLastHeardAt = millis();  // SILVER (Dec 3, 2026): a restored member gets a full parent-lost interval from boot to hear its parent before Silver can be raised - the same boot grace restored children get below.
   // Check to see if this device has any children.
   gblNetwork.hasChildren = false;
   for(uint8_t _i=0;_i<ChildMaxIndex;_i++)
@@ -566,6 +568,16 @@ void RX_WHAT (void)
           gblNetwork.childLastHeard[_i] = millis();
         }
       }
+    }
+
+// SILVER (Dec 3, 2026): per-parent liveness - the mirror of the per-child
+// stamps above. Any traffic on this PANID from my parent's address marks
+// my parent heard; the parent watch in WHATHouseKeeping compares the
+// stamp against WHAT_PARENT_LOST_MS. The founder's parent address (0)
+// credits nobody.
+   if((gblQueues.rxPacket.pan_id == gblNetwork.panID) && (gblNetwork.parentAddress != 0) && (gblQueues.rxPacket.sourceaddress == gblNetwork.parentAddress))
+    {
+      gblNetwork.parentLastHeardAt = millis();
     }
 
 // TOC Identify the message type and act accordingly
@@ -907,6 +919,56 @@ void  WHATHouseKeeping(void)
   if (gblNetwork.proofRejectCount > 0 && (uint32_t)(millis() - gblNetwork.proofAnsweredAt) >= (uint32_t)WHAT_PROOF_REJECT_WINDOW_MS)
   {
     gblNetwork.proofRejectCount = 0;
+  }
+
+  // TOC Parent watch (Silver)
+  // SILVER (Dec 3, 2026, Gary): the mirror of the lost-child watch above - a
+  // member watches its PARENT the way a parent watches its children. Silence
+  // from the parent past WHAT_PARENT_LOST_MS raises Silver (the mailbox flag
+  // the NET_ALIVE state blinks WHITE, outranking Amber - Gary's priority,
+  // Dec 3, 2026: losing a parent is more detrimental than losing a child,
+  // and the blinking unit points at where the trouble is). A parent heard
+  // again is NOT simply back: the claimant must prove it holds the latchkey
+  // we share (child-challenges-parent - the return proof aimed upward), and
+  // until the proof verifies this device is an ORPHAN: it keeps its address,
+  // its children and its local work, and trusts no claimant at the parent's
+  // address. Detection here is only the trigger; the proof is the verdict -
+  // the same split as the child watch. The founder (parent address 0) has
+  // no parent to lose, and a preemie (0xFFFF) has no parent yet.
+  if ((gblNetwork.parentAddress != 0) && (gblNetwork.parentAddress != 0xFFFF))
+  {
+    bool _parentFresh = ((uint32_t)(millis() - gblNetwork.parentLastHeardAt) <= (uint32_t)WHAT_PARENT_LOST_MS);
+    if (!_parentFresh && !gblNetwork.parentLost)
+    {
+      gblNetwork.parentLost = true;   // Observed lost: Silver raises, and the return challenge is armed.
+      #ifdef PROOF_MONITOR
+      WHAT_MonHex(F("parent lost "), gblNetwork.parentAddress);
+      #endif
+    }
+    if (gblNetwork.parentLost && _parentFresh && !gblNetwork.parentUnproven)
+    { // Heard again after a loss: challenge before counting it as back.
+      gblNetwork.parentUnproven = true;
+      gblNetwork.parentProofNonce = 0;   // Force a fresh challenge below.
+      gblNetwork.parentProofSentAt = 0;
+    }
+    if (gblNetwork.parentUnproven && (gblNetwork.parentProofNonce == 0 || (uint32_t)(millis() - gblNetwork.parentProofSentAt) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    { // No challenge outstanding, or the last one went unanswered: (re-)challenge with a fresh nonce.
+      gblNetwork.parentProofNonce = WHAT_Random32();
+      if (gblNetwork.parentProofNonce == 0) gblNetwork.parentProofNonce = 1;  // 0 means "none outstanding".
+      gblNetwork.parentProofSentAt = millis();
+      WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+      uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, gblNetwork.parentAddress, mySourceAddress, REQUEST_PROOF_03, 8);   // Directed to the claimant at my parent's address.
+      WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, gblNetwork.parentProofNonce); _pIndex += 4;
+      WHAT_TransmitPacket(_WHAT_Tx_Packet);
+      #ifdef PROOF_MONITOR
+      WHAT_MonHex(F("parent challenge "), gblNetwork.parentAddress);
+      #endif
+    }
+    gblMailbox.parentLost = (gblNetwork.parentLost || gblNetwork.parentUnproven);
+  }
+  else
+  {
+    gblMailbox.parentLost = false;
   }
   }
 }
@@ -2068,21 +2130,44 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // a member. The proof is WHAT_Mix32(my latchkey, the nonce, PANID | my
 // address) - the same construction as the join completion - so the key
 // itself never crosses the air.
+// SILVER (Dec 3, 2026): the mirror direction is built - one of my CHILDREN
+// may also challenge me (child-challenges-parent: a child whose parent was
+// lost demands proof when my address is heard again). I answer from that
+// child's slot latchkey, the key we share. Nobody else may challenge me.
 void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
   if (gblMailbox.networkState != WHAT_NET_ALIVE) return;            // Only a member answers.
-  if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may challenge me (this build - the child-challenges-parent direction reuses these same messages in a later slice).
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+  uint32_t _key;
+  bool _fromParent = (_WHAT_Rx_Packet.sourceaddress == gblNetwork.parentAddress);
+  if (_fromParent)
+  {
+    _key = myLatchKeyNumber;   // The key I share with my parent.
+  }
+  else
+  { // A child's challenge: answer from that child's slot - the key I share with it. A source that is neither my parent nor my child may not challenge me at all.
+    uint8_t _slot = 0xFF;
+    for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+    {
+      if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress) { _slot = _i; break; }
+    }
+    if (_slot == 0xFF) return;
+    _key = gblNetwork.children[_slot].LatchKeyValue;
+  }
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REPLY_PROOF_03, 12);   // Back to the challenger.
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
-  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(myLatchKeyNumber, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
+  WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(_key, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
-  gblNetwork.proofLastNonce = _nonce;
-  gblNetwork.proofAnsweredAt = millis();
+  if (_fromParent)
+  { // Only answers to my parent are recorded: proofLastNonce validates my parent's rejections, and a child's challenge must not overwrite the attempt my parent may still be judging.
+    gblNetwork.proofLastNonce = _nonce;
+    gblNetwork.proofAnsweredAt = millis();
+  }
   #ifdef PROOF_MONITOR
-  Serial.println(F("proof answered"));
+  if (_fromParent) { Serial.println(F("proof answered")); }
+  else { WHAT_MonHex(F("proof answered for child "), _WHAT_Rx_Packet.sourceaddress); }
   #endif
 }
 
@@ -2101,6 +2186,40 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  // SILVER (Dec 3, 2026): an answer from my PARENT's address settles MY
+  // challenge of it (child-challenges-parent) - it is never a child's
+  // answer, so it is judged here, before the child-slot scan below. The
+  // answer counts only against my outstanding nonce, and the proof must
+  // equal WHAT_Mix32(the latchkey I share with my parent, the nonce,
+  // PANID | my parent's address). Verified: my parent is itself again and
+  // Silver clears. Wrong: the attempt is rejected by name and I stay an
+  // orphan - the retry cycle in WHATHouseKeeping re-challenges fresh.
+  if (_WHAT_Rx_Packet.sourceaddress == gblNetwork.parentAddress)
+  {
+    uint32_t _parentNonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+    uint32_t _parentProof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
+    if (_parentNonce == 0 || _parentNonce != gblNetwork.parentProofNonce) return;   // Not my outstanding attempt - not mine to judge.
+    if (_parentProof == WHAT_Mix32(myLatchKeyNumber, _parentNonce, (((uint32_t)gblNetwork.panID) << 16) | gblNetwork.parentAddress))
+    { // Verified against my parent: it is back, and it is itself.
+      gblNetwork.parentLost = false;
+      gblNetwork.parentUnproven = false;
+      gblNetwork.parentProofNonce = 0;
+      #ifdef PROOF_MONITOR
+      WHAT_MonHex(F("parent proof accepted "), _WHAT_Rx_Packet.sourceaddress);
+      #endif
+      return;
+    }
+    gblNetwork.parentProofNonce = 0;   // This attempt is settled - the retry cycle re-challenges fresh.
+    WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+    uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REJECT_PROOF_03, 12);
+    WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _parentNonce); _pIndex += 4;
+    WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _parentProof); _pIndex += 4;
+    WHAT_TransmitPacket(_WHAT_Tx_Packet);
+    #ifdef PROOF_MONITOR
+    WHAT_MonHex(F("parent proof FAILED "), _WHAT_Rx_Packet.sourceaddress);
+    #endif
+    return;
+  }
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
   uint32_t _proof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
   if (_nonce == 0) return;
@@ -2155,7 +2274,16 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
-  if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may reject me.
+  if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress)
+  { // SILVER (Dec 3, 2026): a rejection from one of my CHILDREN - it challenged me (child-challenges-parent) and my proof did not verify against the key it holds, so our keys disagree. Nothing on this side can repair that: the child stays an orphan until adoption. Narration only.
+    #ifdef PROOF_MONITOR
+    for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+    {
+      if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress) { WHAT_MonHex(F("child distrusts me "), _WHAT_Rx_Packet.sourceaddress); break; }
+    }
+    #endif
+    return;  // Only my parent may reject me.
+  }
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
   uint32_t _failedProof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
   if (_nonce == 0 || _nonce != gblNetwork.proofLastNonce) return;   // Not my latest attempt.
@@ -3075,6 +3203,10 @@ void WHAT_StateCheck(void)
             mySourceAddress = gblJoining.sourceAddress;
             WHAT_set_SourceAddress(mySourceAddress);
             gblNetwork.parentAddress = gblJoining.parent;
+            gblNetwork.parentLastHeardAt = millis();  // SILVER (Dec 3, 2026): the parent watch starts at the commit - a fresh member gets a full lost interval to hear its parent, and any Silver state from a former membership is cleared.
+            gblNetwork.parentLost = false;
+            gblNetwork.parentUnproven = false;
+            gblNetwork.parentProofNonce = 0;
             WHAT_StoreEEPROM();
             gblJoining.replaceIntent = false;        // PROPOSED (Nov 25, 2026): the intent ends at the join - this device is a member now (an ordinary member, or the replacement for a lost child; either way the offer it took has been honored).
             gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): likewise, the taken-offer marker has done its work.
@@ -3231,7 +3363,11 @@ void WHAT_StateCheck(void)
             }
             // *****************
 
-           if (gblMailbox.childLost && gblJoining.heardReplaceIntent)     // REPLACEMENT PAIRING (Nov 26, 2026, Gary): this parent has a lost child AND a replacement is out there trying to connect - alternate WHITE/RED, the pairing pattern, which outranks the plain lost-child blink below.
+           if (gblMailbox.parentLost)     // SILVER (Dec 3, 2026, Gary's priority): a lost (or unproven) parent outranks everything else on this lamp - blink WHITE on/off (the Silver alert) while this device is an orphan. It outranks even the replacement-pairing pattern below: that pattern serves MY lost child, and my lost parent is the bigger trouble - the white blink marks the unit whose neighbourhood holds the problem.
+           {
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
+           }
+           else if (gblMailbox.childLost && gblJoining.heardReplaceIntent)     // REPLACEMENT PAIRING (Nov 26, 2026, Gary): this parent has a lost child AND a replacement is out there trying to connect - alternate WHITE/RED, the pairing pattern, which outranks the plain lost-child blink below.
            {
            _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
            }
