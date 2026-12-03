@@ -1,4 +1,4 @@
-#define WHAT_BASE_TESTER_VERSION 26120301   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120302   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -301,6 +301,11 @@ void Tester_RunLine(char *_line)
   { // Census: ask every member for abilities + whoami. Replies print decoded as they arrive.
     Tx_GET_IDENTITY_03(GLOBAL_DESTINATION, 3);
     Serial.println(F("census asked - replies follow"));
+    // Note: a unit never hears its own broadcast, so the asker does not
+    // appear in its own census - run C from another unit to see it. (A
+    // self-print was tried Dec 3, 2026 and cut: it cost ~500 bytes of
+    // flash this chip does not have to spare. The Teensy configurator
+    // has room for it.)
     return;
   }
   if (_cmd == 'N')
@@ -425,7 +430,11 @@ void App_Rx_REPLY_ABILITIES_03(WHAT_Packet _pkt, uint8_t _index)
   }
   Serial.print(F(" parent "));
   uint16_t _parent = ((uint16_t)_d[12] << 8) | _d[13];
-  if (_parent == 0) Serial.print(F("(founder)"));
+  // The parent label matters (bench catch, Dec 3, 2026): a parent field
+  // of 0 is the FOUNDER's address - on the founder itself it reads
+  // "(founder)", on any other unit it means child of the founder.
+  if (_parent == 0 && _pkt.sourceaddress != 0) Serial.print(F("0 (the founder)"));
+  else if (_parent == 0) Serial.print(F("(founder)"));
   else if (_parent == 0xFFFF) Serial.print(F("(preemie)"));
   else Serial.print(_parent, HEX);
   Serial.print(F(":"));
