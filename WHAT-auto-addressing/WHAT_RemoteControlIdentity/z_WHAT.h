@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120301
+#define WHAT_SOFTWARE_VERSION 26120302
 
 // ***************************
 // TableOfContents:
@@ -265,8 +265,8 @@ WHAT_Mailbox gblMailbox;
 //#define WHAT_TEMPORARY  // This device will only be part of the network for x days,and must re-new its membership.
 //#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
 //#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
-#define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
-#define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
+#define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (KEPT at 3, Dec 3, 2026: joins fire several frames in one pass - the burst margin is load-bearing.)
+#define RX_BUFFER_DEPTH 2 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (CUT 3 -> 2, Dec 3, 2026, Gary's ruling in the pre-library size pass: the receive ring drains every loop pass, so 2 keeps a full packet of margin. Saves 45 bytes of RAM. The ring wraps on a >= comparison, not a mask, so a non-power-of-two depth is safe.)
 
 
 #ifdef AUTO_ADDRESSING
@@ -446,7 +446,7 @@ unsigned long gbl_t_flash = millis();   // Network-light blink timing, shared by
 #define GLOBAL_DESTINATION 0xFFFF //
 #define GLOBAL_MASK    0xFFFF
 
-#define NUM_PAYLOAD_BYTES 32   // Number of bytes that will be sent in the message
+#define NUM_PAYLOAD_BYTES 28   // Number of bytes that will be sent in the message. (CUT 32 -> 28, Dec 3, 2026, Gary's ruling in the pre-library size pass: an audit of the wire found no message block over 28 - the abilities reply and SET_WHOAMI both sit exactly at 28 - so the 4 spare bytes were pure headroom in all 7 packet buffers (28 bytes of RAM). The radio receive path clamps any longer frame to the buffer, so an oversized foreign frame truncates instead of overrunning. An app that ever needs a longer data message raises this one define.)
 // Frame types (ANDed with ZIG_ADR_FRAMECTRL)
 #define MASK_FC_BEACON      0b0000000000000000           // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
 #define MASK_FC_DATA        0b0000000000000001            // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
