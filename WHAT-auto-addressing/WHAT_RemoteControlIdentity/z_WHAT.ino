@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120306
+#define WHAT_NETWORK_VERSION 26120307
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -1286,13 +1286,40 @@ void Rx_FORGET_ADDRESS_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // FORGET ON ABANDON (Nov 30, 2026, Gary's ruling): a parent whose
   // child verifiably abandoned broadcasts this notice; clear every
   // link entry naming the departed address (WHAT_LinkClearPeer
-  // persists if it cleared anything). A notice naming MY OWN address
+  // persists if it cleared anything) and, since Dec 3, 2026 (Gary's
+  // extension), every child record carrying it too. A notice naming MY OWN address
   // is ignored: I know whether I left, and a forged notice must not
   // strip a live member's table. Lost declarations never send this -
   // a lost child may return, and a replacement at its address keeps
   // the inherited entries.
   uint16_t _forgotten = _WHAT_Rx_Packet.payload[_index + 3] + _WHAT_Rx_Packet.payload[_index + 4] * 0x100;
   if (_forgotten == mySourceAddress) return;
+  // CHILD TABLES TOO (Dec 3, 2026, Gary's ruling): the Nov 30 forget
+  // cleared link entries only. A hearer can also carry the departed
+  // address in its CHILD table - a stale record from an older topology,
+  // or a duplicate standing next to the live one - and that record is
+  // just as dead as a link entry. Blank every slot carrying the address
+  // (duplicates are real, so the scan does not stop at the first), and
+  // save once if anything changed.
+  bool _childCleared = false;
+  for (uint8_t _i = 0; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == _forgotten)
+    {
+      gblNetwork.children[_i].ChildAddress = 0xFFFF;
+      gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
+      gblNetwork.children[_i].RelationshipType = 0;
+      gblNetwork.children[_i].Security = 0xFFFF;
+      _childCleared = true;
+    }
+  }
+  if (_childCleared)
+  {
+    WHAT_StoreEEPROM();
+    #ifdef CHILD_MONITOR
+      WHAT_MonHex(F("forgot child "), _forgotten);
+    #endif
+  }
   if (WHAT_LinkClearPeer(_forgotten))
   {
     #ifdef LINK_MONITOR
