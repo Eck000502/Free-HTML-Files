@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120305
+#define WHAT_NETWORK_VERSION 26120306
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -2593,8 +2593,8 @@ void WHAT_StateCheck(void)
         gblMailbox.networkState = WHAT_PRE_PREEMIE_NETWORK_SEARCH;
       }
     // TOC Handle Light color based on network status
-    // Steady WHITE while the hold is being read.
-      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_WHITE,/*Light Color 2 time*/ 50 );
+    // Steady YELLOW while the hold is being read. (LAMP COLORS, Dec 3, 2026, Gary: everything to do with replacing a child is yellow - solid yellow while a replacement searches, YELLOW/RED flash once it is pairing; ordinary joining keeps its green/blue; white belongs to Silver.)
+      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_YELLOW,/*Light Color 2 time*/ 50 );
     }//  break;
 
     if(gblMailbox.networkState == WHAT_RESET_PREMIE_INITIATED )//    case WHAT_RESET_PREMIE_INITIATED:   // Button was held at
@@ -2822,12 +2822,12 @@ void WHAT_StateCheck(void)
             // Preemie state Looking for available network.  Toggle blue on/off while waiting.
             // Toggle occurs at the same time as a new message is transmitted (once per second)
             // PROPOSED (Nov 25, 2026): a replacement-intent preemie shows steady
-            // WHITE instead of the toggle - "I am available to replace a
+            // YELLOW instead of the toggle - "I am available to replace a
             // missing unit" - so the operator can tell the two searches apart
             // from across the room.
               if (gblJoining.replaceIntent)
               {
-                gblMailbox.networkStateColor = WHAT_LIGHT_WHITE;
+                gblMailbox.networkStateColor = WHAT_LIGHT_YELLOW;
               }
               else if(gblMailbox.networkStateColor != WHAT_LIGHT_BLUE )
               {
@@ -3003,7 +3003,7 @@ void WHAT_StateCheck(void)
               gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): a fresh collection round - no replacement offer taken yet.
               gblRegistry.message[gblRegistry.reusableSlot].MessageID = NETWORK_ALLOW_PREEMIE_04;  // these are prospective parents offering free addresses.
               gblRegistry.message[gblRegistry.reusableSlot].callback = &Rx_NETWORK_ALLOW_PREEMIE_04; // Message callback set here to collect the responses
-             gblMailbox.networkStateColor = gblJoining.replaceIntent ? WHAT_LIGHT_WHITE : WHAT_LIGHT_OFF;  // PROPOSED FIX (Nov 26, 2026): keep the replacement WHITE unbroken through this entry pass too.
+             gblMailbox.networkStateColor = gblJoining.replaceIntent ? WHAT_LIGHT_YELLOW : WHAT_LIGHT_OFF;  // PROPOSED FIX (Nov 26, 2026): keep the replacement YELLOW unbroken through this entry pass too.
              #ifdef JOIN_MONITOR
              WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
                 //Serial.print(F("Response Timeout : ")); Serial.println(millis());
@@ -3069,18 +3069,18 @@ void WHAT_StateCheck(void)
                 // PROPOSED FIX (Nov 26, 2026): a replacement-intent preemie
                 // spends this whole wait here, not in the search state - the
                 // green/blue alternation repainted the lamp every pass and
-                // the steady WHITE set in the search state never survived
-                // long enough to be seen (bench, Nov 26, 2026). Hold WHITE
+                // the steady YELLOW set in the search state never survived
+                // long enough to be seen (bench, Nov 26, 2026). Hold YELLOW
                 // through the wait as well; the join states take the lamp
                 // back over once an offer is actually accepted.
 
        if (gblJoining.replaceIntent)
        {
          // REPLACEMENT PAIRING (Nov 26, 2026, Gary): once a network is in
-         // earshot, a replacement-intent preemie alternates WHITE/RED - the
+         // earshot, a replacement-intent preemie alternates YELLOW/RED - the
          // same pairing pattern the lost child's parent shows - instead of
          // the steady WHITE of its blind search.
-         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
        }
        else
        {
@@ -3172,9 +3172,9 @@ void WHAT_StateCheck(void)
                 }
               }
               //else {Serial.println(gblScratch.timer1 - millis());}
-         if (gblJoining.replaceIntent)  // REPLACEMENT PAIRING (Nov 26, 2026, Gary): keep the WHITE/RED pairing pattern through the join itself.
+         if (gblJoining.replaceIntent)  // REPLACEMENT PAIRING (Nov 26, 2026, Gary): keep the YELLOW/RED pairing pattern through the join itself.
          {
-           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
          }
          else
          {
@@ -3395,9 +3395,9 @@ void WHAT_StateCheck(void)
            {
            _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
            }
-           else if (gblMailbox.childLost && gblJoining.heardReplaceIntent)     // REPLACEMENT PAIRING (Nov 26, 2026, Gary): this parent has a lost child AND a replacement is out there trying to connect - alternate WHITE/RED, the pairing pattern, which outranks the plain lost-child blink below.
+           else if (gblMailbox.childLost && gblJoining.heardReplaceIntent)     // REPLACEMENT PAIRING (Nov 26, 2026, Gary): this parent has a lost child AND a replacement is out there trying to connect - alternate YELLOW/RED, the pairing pattern, which outranks the plain lost-child blink below.
            {
-           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
            }
            else if (gblMailbox.childLost)     // PROPOSED (Nov 25, 2026): a lost child outranks the alive blink - blink YELLOW (the Amber alert, Gary Nov 28, 2026; RED until Nov 29, 2026) on the parent that lost one, until the child returns and proves itself or a replacement takes its place. Indication only: no button act follows from it.
            {
@@ -3453,9 +3453,9 @@ void WHAT_StateCheck(void)
         // If the network button on this device is pressed, notify the network and child that
         // the operator is allowing it to join.  Also propose a child address (if Available).
 
-        if (gblJoining.heardReplaceIntent && (WHAT_IndicatedLostChild() != 0xFF))  // REPLACEMENT PAIRING (Nov 26, 2026, Gary): a replacement is trying to connect to THIS parent's lost child - WHITE/RED instead of the ordinary blue/green join indication.
+        if (gblJoining.heardReplaceIntent && (WHAT_IndicatedLostChild() != 0xFF))  // REPLACEMENT PAIRING (Nov 26, 2026, Gary): a replacement is trying to connect to THIS parent's lost child - YELLOW/RED instead of the ordinary blue/green join indication.
         {
-        _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+        _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
         }
         else
         {
@@ -3631,7 +3631,7 @@ void WHAT_StateCheck(void)
 
       if (gblJoining.heardReplaceIntent && (WHAT_IndicatedLostChild() != 0xFF))  // REPLACEMENT PAIRING (Nov 26, 2026, Gary): the pairing pattern holds while the replacement's offer is outstanding.
       {
-      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
       }
       else
       {
