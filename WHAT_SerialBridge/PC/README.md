@@ -49,6 +49,36 @@ python bridge_server.py --port COM5
   exits. If the serial port can't be opened (unit unplugged), the page
   still serves, marked "not connected" — plug the unit in and restart.
 
+## Run it without Python (executable)
+
+On Windows the bridge can be packaged as a single program,
+`WHAT_Bridge.exe`, with the page bundled inside it — after that, no
+Python is needed to run it. (An .exe has to be built on Windows, so
+the build happens once, on the Windows PC itself.)
+
+1. Pull this folder to the Windows PC.
+2. Double-click **`build_exe.bat`** (in this folder). It checks for
+   Python, installs the two build tools (PyInstaller and pyserial)
+   if they're missing, and builds the program. Python is needed only
+   for this one-time build.
+3. Run **`dist\WHAT_Bridge.exe`**. Copy it anywhere you like first —
+   it's a single self-contained file.
+
+- The .exe takes exactly the same options as the Python version:
+  `WHAT_Bridge.exe --port COM5`, `--http-port 8420`, and so on. With
+  no `--port` it uses the first serial port it finds.
+- It runs in a console window that prints the localhost and LAN URLs,
+  same as the Python version. To stop it, close the window (or
+  Ctrl+C).
+- The first time it runs, Windows Firewall may ask whether to allow
+  it on your home network — say yes (private network). That one
+  allowance is what lets your phone and other devices open the page;
+  without it the page only works on the PC itself.
+- Packaging was proven on Linux (a one-file build of the same script
+  served the bundled page correctly); the Windows .exe is built by
+  the same PyInstaller command in `build_exe.bat`, with the Windows
+  data-file separator.
+
 ## Hand-testing the unit from a terminal
 
 Open the unit's port in CoolTerm (or any terminal) at 115200, press
