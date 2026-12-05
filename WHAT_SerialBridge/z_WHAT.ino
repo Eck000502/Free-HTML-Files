@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120501
+#define WHAT_NETWORK_VERSION 26120502
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -512,37 +512,34 @@ void Loop_WHAT(void)
 
 // *************************************************************************
 // TOC Monitor tap
-// MONITOR TAP (Dec 5, 2026, Gary's design): offer the frame just pulled
-// into gblQueues.rxPacket to the app through gblTap (z_WHAT.h). Called
-// from RX_WHAT after the frame's PAN is known and BEFORE the base decides
-// whether the message is for this unit - a bridge app sees the network's
-// traffic, not just its own mail. PAN filter (Gary's rule): if this unit
-// has a PAN, only frames addressed to that PAN pass, plus broadcast-PAN
-// (0xFFFF) frames - the broadcast PAN is how PAN-less joining units
-// knock, and the bridge should see them at the door. If this unit has no
-// PAN yet (preemie / founding), everything heard passes. The filter
-// governs the TAP only; normal reception below is untouched. One frame
-// deep: an untaken frame is overwritten by the next passing frame.
+// MONITOR TAP (Dec 5, 2026, Gary's revised design): dump the frame just
+// pulled into gblQueues.rxPacket into the tap ring (gblTapRing, z_WHAT.h)
+// and return - nothing else. NO filtering, NO policy in the base: the
+// ring's existence is a condition of the WHAT_TAP switch (the ring and
+// its indices are declared under the same #ifdef in z_WHAT.h), so this
+// hook can never exist without somewhere to dump. Called from RX_WHAT
+// before the base decides whether the message is for this unit, so a
+// bridge app sees the whole network, not just its own mail. The APP
+// drains the ring on its own cycle and applies the PAN filter itself.
+// If the app falls a full ring behind, the oldest untaken frame is
+// overwritten - the tap must never slow the network down.
 #ifdef WHAT_TAP
-void WHAT_TapOffer(void)
+void WHAT_TapDump(void)
 {
-  if (gblNetwork.panID != 0xFFFF)
-  { // We have a PAN of our own: pass only its frames, plus broadcast-PAN frames.
-    if ((gblQueues.rxPacket.pan_id != gblNetwork.panID) && (gblQueues.rxPacket.pan_id != GLOBAL_PANID)) return;
-  }
-  // No PAN of our own (preemie / founding): pass everything heard.
-  gblTap.panID = gblQueues.rxPacket.pan_id;
-  gblTap.source = gblQueues.rxPacket.sourceaddress;
-  gblTap.destination = gblQueues.rxPacket.destination;
-  gblTap.length = gblQueues.rxPacket.payload[0];
-  if (gblTap.length > NUM_PAYLOAD_BYTES) gblTap.length = NUM_PAYLOAD_BYTES;
-  for (uint8_t _i = 0; _i < gblTap.length; _i++)
+  WHAT_TapFrame *_slot = &gblTapRing[gblTapWrite];
+  _slot->panID = gblQueues.rxPacket.pan_id;
+  _slot->source = gblQueues.rxPacket.sourceaddress;
+  _slot->destination = gblQueues.rxPacket.destination;
+  _slot->length = gblQueues.rxPacket.payload[0];
+  if (_slot->length > NUM_PAYLOAD_BYTES) _slot->length = NUM_PAYLOAD_BYTES;
+  for (uint8_t _i = 0; _i < _slot->length; _i++)
   {
-    gblTap.payload[_i] = gblQueues.rxPacket.payload[_i];
+    _slot->payload[_i] = gblQueues.rxPacket.payload[_i];
   }
-  gblTap.rssi = gblQueues.rxPacket.rssi;
-  gblTap.lqi = gblQueues.rxPacket.lqi;
-  gblTap.ready = true;   // Set LAST: the app may read the frame the moment this flips.
+  _slot->rssi = gblQueues.rxPacket.rssi;
+  _slot->lqi = gblQueues.rxPacket.lqi;
+  gblTapWrite++;
+  if (gblTapWrite >= WHAT_TAP_RING_DEPTH) gblTapWrite = 0;
 }
 #endif
 
@@ -555,7 +552,7 @@ void RX_WHAT (void)
   if (WHAT_Buffer_RX(gblQueues.rxPacket,_st_RxbufferIndex) )
   { //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
     #ifdef WHAT_TAP
-    WHAT_TapOffer();  // MONITOR TAP (Dec 5, 2026): the frame is offered to the app (gblTap) before the base decides whether it is for this unit.
+    WHAT_TapDump();  // MONITOR TAP (Dec 5, 2026): dump the frame into the tap ring (gblTapRing) before the base decides whether it is for this unit.
     #endif
     #ifdef RX_MONITOR
     Serial.print(F("\nRx WHAT"));

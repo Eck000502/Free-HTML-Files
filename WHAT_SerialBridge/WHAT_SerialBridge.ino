@@ -1,4 +1,4 @@
-#define WHAT_BASE_TESTER_VERSION 26120501   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120502   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -48,13 +48,14 @@
 // IDENTITY_MONITOR dialed in (see the monitor panel in z_WHAT.h).
 //
 // MONITOR TAP PROOF (Dec 5, 2026): this folder is the serial bridge's
-// home. The base now carries Gary's monitor tap (WHAT_TAP - see gblTap
-// in z_WHAT.h and WHAT_TapOffer in z_WHAT.ino): every received frame
-// that passes the PAN filter is offered to the app BEFORE the base
-// decides whether it is for this unit. This app defines WHAT_TAP
-// (below) and prints each tapped frame raw (App_TapPrint) - the first
-// proof that a bridge unit can SEE the whole network. The full bridge
-// app (serial pass-through both ways, the PC page) comes later.
+// home. The base now carries Gary's monitor tap (WHAT_TAP - see
+// gblTapRing in z_WHAT.h and WHAT_TapDump in z_WHAT.ino): the base hook
+// does NO filtering and NO policy - it just dumps every received frame
+// into a 3-deep ring buffer and carries on. This app defines WHAT_TAP
+// (below), drains the ring on its cycle, applies the PAN filter HERE,
+// in the app (App_TapPrint), and prints each passing frame raw - the
+// first proof that a bridge unit can SEE the whole network. The full
+// bridge app (serial pass-through both ways, the PC page) comes later.
 //
 // One known mismatch, Gary's call when he wants it: the identity panel
 // in z_WHAT.h (WHAT_COUNT_*) still declares the RemoteControl IO set
@@ -66,7 +67,7 @@
 
 #define NANO_REMOTE_BOARD  1
 
-#define WHAT_TAP 1   // MONITOR TAP (Dec 5, 2026): this app is the bridge proof - turn the base's monitor tap ON (gblTap in z_WHAT.h, WHAT_TapOffer in z_WHAT.ino). Comment this line out and the tap vanishes from the build: no tap code, no tap RAM, and App_TapPrint below compiles away with it.
+#define WHAT_TAP 1   // MONITOR TAP (Dec 5, 2026): this app is the bridge proof - turn the base's monitor tap ON. The switch also CREATES the tap's 3-deep ring buffer (gblTapRing in z_WHAT.h) and hooks the receive path (WHAT_TapDump in z_WHAT.ino) - the buffer is a condition of the switch, so the hook never exists without somewhere to dump. Comment this line out and the tap vanishes from the build: no tap code, no ring RAM, and App_TapPrint below compiles away with it.
 
 #include "z_WHAT.h"  // Wireless zigbee communications.
 #include "z_WHAT_Command.h"      // zigbee communications definitions.
@@ -152,7 +153,7 @@ void setup() {
 void loop() {
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
   Loop_WHAT(); // WHAT.ino -  Monitors and communicates for Wireless Home Automation and Telemetry
-  App_TapPrint();   // MONITOR TAP proof (this file only): print any frame the tap caught during Loop_WHAT.
+  App_TapPrint();   // MONITOR TAP proof (this file only): drain the tap ring and print any frame that passes this app's PAN filter.
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
 #endif
@@ -517,31 +518,43 @@ void App_Rx_REPLY_WHOAMI_03(WHAT_Packet _pkt, uint8_t _index)
 }
 
 // TOC Tap proof print
-// MONITOR TAP PROOF (Dec 5, 2026, this app only): if the base's monitor
-// tap caught a frame during Loop_WHAT, print it - source, destination,
-// PAN, RSSI, and the raw payload in hex - then clear the tap's ready
-// flag so the next frame can land. With WHAT_TAP undefined (the define
-// above commented out) this compiles to nothing at all.
+// MONITOR TAP PROOF (Dec 5, 2026, this app only): drain the base's tap
+// ring. The base hook did NO filtering - the PAN policy lives HERE, in
+// the app: a frame passes if this unit has no PAN yet (preemie /
+// founding, gblNetwork.panID == 0xFFFF), or the frame's PAN is ours, or
+// the frame rode the broadcast PAN (0xFFFF - how PAN-less joining units
+// knock). Passing frames print - source, destination, PAN, RSSI, and
+// the raw payload in hex; non-passing frames are silently skipped, and
+// the read index advances either way. With WHAT_TAP undefined (the
+// define above commented out) this compiles to nothing at all.
 void App_TapPrint(void)
 {
 #ifdef WHAT_TAP
-  if (!gblTap.ready) return;
-  Serial.print(F("TAP src "));
-  Tester_PrintAddr(gblTap.source);
-  Serial.print(F(" dst "));
-  Tester_PrintAddr(gblTap.destination);
-  Serial.print(F(" pan "));
-  Tester_PrintAddr(gblTap.panID);
-  Serial.print(F(" rssi "));
-  Serial.print(gblTap.rssi, DEC);
-  Serial.print(F(":"));
-  for (uint8_t _i = 0; _i < gblTap.length; _i++)
-  {
-    Serial.print(F(" "));
-    if (gblTap.payload[_i] < 0x10) Serial.print('0');
-    Serial.print(gblTap.payload[_i], HEX);
+  while (gblTapRead != gblTapWrite)
+  { // The ring has grown since our last cycle: pull the next frame.
+    WHAT_TapFrame *_frame = &gblTapRing[gblTapRead];
+    bool _pass = (gblNetwork.panID == 0xFFFF) || (_frame->panID == gblNetwork.panID) || (_frame->panID == GLOBAL_PANID);
+    if (_pass)
+    {
+      Serial.print(F("TAP src "));
+      Tester_PrintAddr(_frame->source);
+      Serial.print(F(" dst "));
+      Tester_PrintAddr(_frame->destination);
+      Serial.print(F(" pan "));
+      Tester_PrintAddr(_frame->panID);
+      Serial.print(F(" rssi "));
+      Serial.print(_frame->rssi, DEC);
+      Serial.print(F(":"));
+      for (uint8_t _i = 0; _i < _frame->length; _i++)
+      {
+        Serial.print(F(" "));
+        if (_frame->payload[_i] < 0x10) Serial.print('0');
+        Serial.print(_frame->payload[_i], HEX);
+      }
+      Serial.println();
+    }
+    gblTapRead++;
+    if (gblTapRead >= WHAT_TAP_RING_DEPTH) gblTapRead = 0;
   }
-  Serial.println();
-  gblTap.ready = false;
 #endif
 }

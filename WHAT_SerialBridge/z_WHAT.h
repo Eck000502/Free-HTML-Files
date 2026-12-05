@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120501
+#define WHAT_SOFTWARE_VERSION 26120502
 
 // ***************************
 // TableOfContents:
@@ -63,7 +63,7 @@
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Dial in for: packets arrive but nothing matches.
 //#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
-//#define WHAT_TAP true       // MONITOR TAP (Dec 5, 2026, Gary): not a print switch - the base offers EVERY received frame (after its PAN is known, before the for-me / not-for-me decision) to the app through the gblTap mailbox, PAN-filtered (see the WHAT_Tap group in this file and WHAT_TapOffer in z_WHAT.ino). Dial in for: a bridge / configurator app that must SEE the whole network, not just its own mail. An app turns it on by defining WHAT_TAP before including z_WHAT.h (WHAT_SerialBridge.ino does); left off it costs nothing - no code, no RAM.
+//#define WHAT_TAP true       // MONITOR TAP (Dec 5, 2026, Gary): not a print switch - defining it CREATES a 3-deep ring buffer in the base (gblTapRing, see the WHAT_TapFrame group in this file) AND hooks the receive path (WHAT_TapDump in z_WHAT.ino) to copy EVERY received frame into it, unfiltered. The buffer's existence is a CONDITION of the switch: the hook can never exist without somewhere to dump. The base does no filtering and no policy - the APP drains the ring and applies the PAN filter itself. Dial in for: a bridge / configurator app that must SEE the whole network, not just its own mail. An app turns it on by defining WHAT_TAP before including z_WHAT.h (WHAT_SerialBridge.ino does); left off it costs nothing - no code, no RAM, no buffer.
 
 // TOC Identity panel
 // IDENTITY PANEL (Dec 1, 2026, Gary's design): this folder's WHOAMI name and ability
@@ -515,24 +515,26 @@ WHAT_Queues gblQueues;
 //WHAT_Packet WHAT_Tx_Packet;
 
 // TOC Monitor tap
-// Group: WHAT_Tap (instance gblTap) - the monitor tap mailbox.
-// MONITOR TAP (Dec 5, 2026, Gary's design): with WHAT_TAP defined, the base
-// offers every received frame to the app HERE - in RX_WHAT (z_WHAT.ino),
-// after the frame's PAN is known and BEFORE the base decides whether the
-// message is for this unit (see WHAT_TapOffer). The app reads the frame
-// and clears ready; the base never waits on it. The slot is ONE frame
-// deep: if the app has not taken the previous frame, the next passing
-// frame overwrites it - a tap consumer that cannot keep up loses frames,
-// by design (the tap must never slow the network down). The PAN filter
-// (Gary's rule): with a PAN of our own, only frames for that PAN plus
-// broadcast-PAN (0xFFFF) frames pass - the broadcast PAN is how PAN-less
-// joining units knock; with no PAN yet (preemie / founding), everything
-// heard passes. The filter governs the TAP only - normal reception is
-// untouched.
+// Group: WHAT_TapFrame (ring instance gblTapRing) - the monitor tap ring buffer.
+// MONITOR TAP (Dec 5, 2026, Gary's revised design): the base hook does NO
+// filtering and NO policy. With WHAT_TAP defined, this ring buffer EXISTS -
+// its existence is a condition of the switch, so the hook in the receive
+// path (WHAT_TapDump, z_WHAT.ino) can never be compiled in without
+// somewhere to dump. When a raw frame arrives, the base simply copies it
+// into the next ring slot and normal processing continues untouched; the
+// APP does all the policy: on its cycle it checks whether the ring has
+// grown (read index != write index), pulls the next frame, checks the PAN
+// itself, and only then uses the frame. The ring is WHAT_TAP_RING_DEPTH
+// frames deep: if the app falls a full ring behind, the oldest untaken
+// frame is overwritten - a tap consumer that cannot keep up loses the
+// oldest frames, by design (the tap must never slow the network down).
+// gblTapWrite is owned by the BASE (the hook advances it); gblTapRead is
+// owned by the APP (its drain advances it). Both live here, under the same
+// switch, so the ring and its indices are born and die together.
 #ifdef WHAT_TAP
-struct WHAT_Tap
+#define WHAT_TAP_RING_DEPTH 3   // Frames deep - Gary's "two or three deep", set at three.
+struct WHAT_TapFrame
 {
-  bool ready = false;                     // Base sets, app clears: a tapped frame is waiting below.
   uint16_t panID = 0xFFFF;                // The frame's destination PAN.
   uint16_t source = 0xFFFF;               // The frame's source address.
   uint16_t destination = 0xFFFF;          // The frame's destination address.
@@ -541,7 +543,9 @@ struct WHAT_Tap
   uint8_t rssi = 0;                       // The radio's RSSI for this frame.
   uint8_t lqi = 0;                        // The radio's LQI for this frame.
 };
-WHAT_Tap gblTap;
+WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];  // The ring itself: the hook's dump target.
+uint8_t gblTapWrite = 0;   // BASE-owned: the slot the hook fills next.
+uint8_t gblTapRead = 0;    // APP-owned: the slot the app drains next. The ring holds waiting frames while gblTapRead != gblTapWrite.
 #endif
 
 //MID reception table
