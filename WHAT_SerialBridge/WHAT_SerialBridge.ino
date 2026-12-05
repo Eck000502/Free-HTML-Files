@@ -1,4 +1,4 @@
-#define WHAT_BASE_TESTER_VERSION 26120304   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120501   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -9,6 +9,7 @@
 // TOC Tester setup
 // TOC Tester serial commands
 // TOC Tester identity replies
+// TOC Tap proof print
 // ***************************
 
 // BASE TESTER (Dec 3, 2026, Gary's direction): this app replaces the
@@ -46,6 +47,15 @@
 // back. The bench build runs with RX_MONITOR + PROOF_MONITOR +
 // IDENTITY_MONITOR dialed in (see the monitor panel in z_WHAT.h).
 //
+// MONITOR TAP PROOF (Dec 5, 2026): this folder is the serial bridge's
+// home. The base now carries Gary's monitor tap (WHAT_TAP - see gblTap
+// in z_WHAT.h and WHAT_TapOffer in z_WHAT.ino): every received frame
+// that passes the PAN filter is offered to the app BEFORE the base
+// decides whether it is for this unit. This app defines WHAT_TAP
+// (below) and prints each tapped frame raw (App_TapPrint) - the first
+// proof that a bridge unit can SEE the whole network. The full bridge
+// app (serial pass-through both ways, the PC page) comes later.
+//
 // One known mismatch, Gary's call when he wants it: the identity panel
 // in z_WHAT.h (WHAT_COUNT_*) still declares the RemoteControl IO set
 // (TMPTR 1, AI 3, DI 3, DO 3, RGB 1, FET_LOW 3). The board still HAS
@@ -55,6 +65,8 @@
 #define USED_EEPROM_VALUE 0x7D   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7D to match the Nov 24, 2026 base EEPROM layout - 32-bit latchkeys.) The base reads this define from the app file.
 
 #define NANO_REMOTE_BOARD  1
+
+#define WHAT_TAP 1   // MONITOR TAP (Dec 5, 2026): this app is the bridge proof - turn the base's monitor tap ON (gblTap in z_WHAT.h, WHAT_TapOffer in z_WHAT.ino). Comment this line out and the tap vanishes from the build: no tap code, no tap RAM, and App_TapPrint below compiles away with it.
 
 #include "z_WHAT.h"  // Wireless zigbee communications.
 #include "z_WHAT_Command.h"      // zigbee communications definitions.
@@ -140,6 +152,7 @@ void setup() {
 void loop() {
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
   Loop_WHAT(); // WHAT.ino -  Monitors and communicates for Wireless Home Automation and Telemetry
+  App_TapPrint();   // MONITOR TAP proof (this file only): print any frame the tap caught during Loop_WHAT.
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
 #endif
@@ -501,4 +514,34 @@ void App_Rx_REPLY_WHOAMI_03(WHAT_Packet _pkt, uint8_t _index)
     _i++;
   }
   Serial.println();
+}
+
+// TOC Tap proof print
+// MONITOR TAP PROOF (Dec 5, 2026, this app only): if the base's monitor
+// tap caught a frame during Loop_WHAT, print it - source, destination,
+// PAN, RSSI, and the raw payload in hex - then clear the tap's ready
+// flag so the next frame can land. With WHAT_TAP undefined (the define
+// above commented out) this compiles to nothing at all.
+void App_TapPrint(void)
+{
+#ifdef WHAT_TAP
+  if (!gblTap.ready) return;
+  Serial.print(F("TAP src "));
+  Tester_PrintAddr(gblTap.source);
+  Serial.print(F(" dst "));
+  Tester_PrintAddr(gblTap.destination);
+  Serial.print(F(" pan "));
+  Tester_PrintAddr(gblTap.panID);
+  Serial.print(F(" rssi "));
+  Serial.print(gblTap.rssi, DEC);
+  Serial.print(F(":"));
+  for (uint8_t _i = 0; _i < gblTap.length; _i++)
+  {
+    Serial.print(F(" "));
+    if (gblTap.payload[_i] < 0x10) Serial.print('0');
+    Serial.print(gblTap.payload[_i], HEX);
+  }
+  Serial.println();
+  gblTap.ready = false;
+#endif
 }

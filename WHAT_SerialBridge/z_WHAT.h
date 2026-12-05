@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120303
+#define WHAT_SOFTWARE_VERSION 26120501
 
 // ***************************
 // TableOfContents:
@@ -17,6 +17,7 @@
 // TOC Heartbeat and lost timing
 // TOC Packet
 // TOC Queues
+// TOC Monitor tap
 // TOC Message registry
 // TOC Link configuration
 // TOC Link entry
@@ -62,6 +63,7 @@
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Dial in for: packets arrive but nothing matches.
 //#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
+//#define WHAT_TAP true       // MONITOR TAP (Dec 5, 2026, Gary): not a print switch - the base offers EVERY received frame (after its PAN is known, before the for-me / not-for-me decision) to the app through the gblTap mailbox, PAN-filtered (see the WHAT_Tap group in this file and WHAT_TapOffer in z_WHAT.ino). Dial in for: a bridge / configurator app that must SEE the whole network, not just its own mail. An app turns it on by defining WHAT_TAP before including z_WHAT.h (WHAT_SerialBridge.ino does); left off it costs nothing - no code, no RAM.
 
 // TOC Identity panel
 // IDENTITY PANEL (Dec 1, 2026, Gary's design): this folder's WHOAMI name and ability
@@ -511,6 +513,36 @@ struct WHAT_Queues
 };
 WHAT_Queues gblQueues;
 //WHAT_Packet WHAT_Tx_Packet;
+
+// TOC Monitor tap
+// Group: WHAT_Tap (instance gblTap) - the monitor tap mailbox.
+// MONITOR TAP (Dec 5, 2026, Gary's design): with WHAT_TAP defined, the base
+// offers every received frame to the app HERE - in RX_WHAT (z_WHAT.ino),
+// after the frame's PAN is known and BEFORE the base decides whether the
+// message is for this unit (see WHAT_TapOffer). The app reads the frame
+// and clears ready; the base never waits on it. The slot is ONE frame
+// deep: if the app has not taken the previous frame, the next passing
+// frame overwrites it - a tap consumer that cannot keep up loses frames,
+// by design (the tap must never slow the network down). The PAN filter
+// (Gary's rule): with a PAN of our own, only frames for that PAN plus
+// broadcast-PAN (0xFFFF) frames pass - the broadcast PAN is how PAN-less
+// joining units knock; with no PAN yet (preemie / founding), everything
+// heard passes. The filter governs the TAP only - normal reception is
+// untouched.
+#ifdef WHAT_TAP
+struct WHAT_Tap
+{
+  bool ready = false;                     // Base sets, app clears: a tapped frame is waiting below.
+  uint16_t panID = 0xFFFF;                // The frame's destination PAN.
+  uint16_t source = 0xFFFF;               // The frame's source address.
+  uint16_t destination = 0xFFFF;          // The frame's destination address.
+  uint8_t length = 0;                     // Valid bytes in payload[] - payload[0] itself is the first of them (the payload's own size byte, exactly as on the wire and in WHAT_Packet).
+  uint8_t payload[NUM_PAYLOAD_BYTES];     // The raw payload, copied verbatim from the received packet.
+  uint8_t rssi = 0;                       // The radio's RSSI for this frame.
+  uint8_t lqi = 0;                        // The radio's LQI for this frame.
+};
+WHAT_Tap gblTap;
+#endif
 
 //MID reception table
 #define NUM_MAX_MESSAGE_REGISTRATIONS 32

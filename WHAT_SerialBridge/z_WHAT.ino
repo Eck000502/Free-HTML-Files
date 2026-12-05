@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26120307
+#define WHAT_NETWORK_VERSION 26120501
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -53,6 +53,7 @@
 // TOC    Normal Adult operations
 // TOC Join cooldown
 // TOC Recieve MRF24J buffer
+// TOC Monitor tap
 // TOC Recieve raw MRF24J messages
 // TOC Indicate the network is alive
 // TOC Per-child liveness (PROPOSED, Nov 25, 2026)
@@ -510,6 +511,42 @@ void Loop_WHAT(void)
 }
 
 // *************************************************************************
+// TOC Monitor tap
+// MONITOR TAP (Dec 5, 2026, Gary's design): offer the frame just pulled
+// into gblQueues.rxPacket to the app through gblTap (z_WHAT.h). Called
+// from RX_WHAT after the frame's PAN is known and BEFORE the base decides
+// whether the message is for this unit - a bridge app sees the network's
+// traffic, not just its own mail. PAN filter (Gary's rule): if this unit
+// has a PAN, only frames addressed to that PAN pass, plus broadcast-PAN
+// (0xFFFF) frames - the broadcast PAN is how PAN-less joining units
+// knock, and the bridge should see them at the door. If this unit has no
+// PAN yet (preemie / founding), everything heard passes. The filter
+// governs the TAP only; normal reception below is untouched. One frame
+// deep: an untaken frame is overwritten by the next passing frame.
+#ifdef WHAT_TAP
+void WHAT_TapOffer(void)
+{
+  if (gblNetwork.panID != 0xFFFF)
+  { // We have a PAN of our own: pass only its frames, plus broadcast-PAN frames.
+    if ((gblQueues.rxPacket.pan_id != gblNetwork.panID) && (gblQueues.rxPacket.pan_id != GLOBAL_PANID)) return;
+  }
+  // No PAN of our own (preemie / founding): pass everything heard.
+  gblTap.panID = gblQueues.rxPacket.pan_id;
+  gblTap.source = gblQueues.rxPacket.sourceaddress;
+  gblTap.destination = gblQueues.rxPacket.destination;
+  gblTap.length = gblQueues.rxPacket.payload[0];
+  if (gblTap.length > NUM_PAYLOAD_BYTES) gblTap.length = NUM_PAYLOAD_BYTES;
+  for (uint8_t _i = 0; _i < gblTap.length; _i++)
+  {
+    gblTap.payload[_i] = gblQueues.rxPacket.payload[_i];
+  }
+  gblTap.rssi = gblQueues.rxPacket.rssi;
+  gblTap.lqi = gblQueues.rxPacket.lqi;
+  gblTap.ready = true;   // Set LAST: the app may read the frame the moment this flips.
+}
+#endif
+
+// *************************************************************************
 // TOC Recieve raw MRF24J messages
 void RX_WHAT (void)
 {
@@ -517,6 +554,9 @@ void RX_WHAT (void)
   static uint8_t _st_RxbufferIndex = 0;
   if (WHAT_Buffer_RX(gblQueues.rxPacket,_st_RxbufferIndex) )
   { //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
+    #ifdef WHAT_TAP
+    WHAT_TapOffer();  // MONITOR TAP (Dec 5, 2026): the frame is offered to the app (gblTap) before the base decides whether it is for this unit.
+    #endif
     #ifdef RX_MONITOR
     Serial.print(F("\nRx WHAT"));
     #endif
