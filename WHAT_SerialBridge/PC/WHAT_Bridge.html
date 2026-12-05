@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WHAT Serial Bridge</title>
+<style>
+  body { font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #f7f7f5; color: #1a1a1a; margin: 0; padding: 16px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px 0; }
+  h2 { font-size: 17px; margin: 0 0 8px 0; }
+  .sub { color: #555; font-size: 14px; margin-bottom: 14px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { border-bottom: 1px solid #e5e5e0; padding: 7px 8px; text-align: left; }
+  th { color: #555; font-weight: 600; }
+  tr.node { cursor: pointer; }
+  tr.node:hover { background: #eef3fb; }
+  tr.selected { background: #dbe7fa; }
+  button { font-size: 15px; padding: 9px 14px; border: 1px solid #2050a0; background: #2050a0; color: #fff; border-radius: 6px; cursor: pointer; }
+  button.secondary { background: #fff; color: #2050a0; }
+  button.small { font-size: 13px; padding: 5px 9px; }
+  button:active { transform: translateY(1px); }
+  input, select { font-size: 15px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .row label { font-size: 14px; color: #444; }
+  .mono { font-family: Consolas, "Courier New", monospace; }
+  #log { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #14181d; color: #cfe3cf; border-radius: 6px; padding: 10px; height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+  #log .sent { color: #8ec5ff; }
+  #log .err { color: #ff9c9c; }
+  .status { font-size: 14px; }
+  .ok { color: #1c7a1c; } .bad { color: #b02020; }
+  .kv { font-size: 15px; margin: 3px 0; }
+  .kv b { display: inline-block; min-width: 92px; color: #444; }
+  .hint { font-size: 13px; color: #666; }
+  #msg { font-size: 14px; min-height: 18px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>WHAT Serial Bridge</h1>
+  <div class="sub">Served by the basement PC bridge host. The unit on the USB cable is a dumb pipe:
+  everything it hears on the WHAT network shows up here, and anything sent from here goes out on the network as-is.</div>
+  <div class="card status">
+    Unit: <span id="unitStatus" class="bad">checking…</span> &nbsp;•&nbsp;
+    Live feed: <span id="feedStatus" class="bad">connecting…</span>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Nodes heard on the network</h2>
+    <div class="row">
+      <button id="censusBtn">Census — ask everyone who they are</button>
+      <span class="hint">The list itself is built just by listening: every source address the bridge hears, with when it was last heard and how strong.</span>
+    </div>
+    <table>
+      <thead><tr><th>Address</th><th>Name</th><th>Last heard</th><th>RSSI</th><th>Messages</th></tr></thead>
+      <tbody id="nodeRows"><tr><td colspan="5" class="hint">Nothing heard yet.</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detail" style="display:none">
+    <h2 id="dTitle">Node</h2>
+    <div class="row">
+      <button id="askBtn">Ask who it is</button>
+      <button id="linksBtn" class="secondary">Get links</button>
+      <span class="hint" id="dHint"></span>
+    </div>
+    <div class="kv"><b>Name</b> <span id="dName">—</span></div>
+    <div class="kv"><b>Abilities</b> <span id="dAbilities">—</span></div>
+    <div class="kv"><b>Software</b> <span id="dVersion">—</span></div>
+    <div class="kv"><b>Parent</b> <span id="dParent">—</span></div>
+
+    <div class="row" style="margin-top:12px">
+      <label for="renameBox">Rename this node:</label>
+      <input id="renameBox" size="26" maxlength="24" placeholder="e.g. Kitchen">
+      <button id="renameBtn">Rename</button>
+      <button id="eraseBtn" class="secondary">Erase name</button>
+      <span class="hint">Up to 24 characters. The node stores it in its own EEPROM and answers with its new name. Erase returns it to its factory name.</span>
+    </div>
+
+    <h2 style="margin-top:16px">Link table <span class="hint" id="linksStatus"></span></h2>
+    <table>
+      <thead><tr><th>Entry</th><th>Output</th><th>Source</th><th>Command</th><th>Channel</th><th>Flags</th><th></th></tr></thead>
+      <tbody id="linkRows"><tr><td colspan="7" class="hint">Not asked yet — press “Get links”.</td></tr></tbody>
+    </table>
+    <div class="row" style="margin-top:10px">
+      <label>Entry <input id="lfEntry" type="number" min="0" max="15" value="0" style="width:58px"></label>
+      <label>Output <input id="lfOutput" type="number" min="0" max="7" value="0" style="width:58px"></label>
+      <label>Source <input id="lfSource" class="mono" size="5" placeholder="1001"></label>
+      <label>Command <input id="lfCommand" class="mono" size="5" placeholder="00A0"></label>
+      <label>Channel <input id="lfChannel" type="number" min="0" max="255" value="0" style="width:62px"></label>
+      <label>Flags <input id="lfFlags" type="number" min="0" max="255" value="0" style="width:62px"></label>
+      <button id="setLinkBtn">Set link</button>
+    </div>
+    <div class="hint">Command is the message ID the source sends, as 4 hex digits — e.g. 00A0 = CMD_PWM01_04, 0078 = CMD_DIG01_04,
+    0090 = CMD_FET01_04, 0061 = TEMPERATURE01_DEG_C_03. A set is directed at this node and it stores the entry in EEPROM.
+    Clearing an entry is a set whose source is FFFF.</div>
+  </div>
+
+  <div class="card">
+    <h2>Raw send</h2>
+    <div class="row">
+      <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
+      <label>Payload <input id="rawPayload" class="mono" size="52" placeholder="05 04 F0 34 03"></label>
+      <button id="rawSendBtn">Send</button>
+    </div>
+    <div class="hint">The payload is a complete WHAT message exactly as on the wire: byte 0 = total length (counting itself),
+    byte 1 = total − 1, bytes 2–3 = message ID, then the data. Example above is GET_IDENTITY, selector 3 (abilities + whoami).</div>
+  </div>
+
+  <div class="card">
+    <h2>Raw traffic</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
+var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
+var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03", 0x0071:"CMD_ANALOG01_06",
+  0x0078:"CMD_DIG01_04", 0x0081:"CMD_LIGHTS01_04", 0x0090:"CMD_FET01_04", 0x0098:"CMD_TRIAC01_04", 0x00A0:"CMD_PWM01_04"};
+var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SET_WHOAMI:0xF03A,
+            SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063 };
+
+// ---- helpers -----------------------------------------------------------
+function b2(n){ return ("0" + n.toString(16)).slice(-2).toUpperCase(); }
+function a4(n){ return ("000" + n.toString(16)).slice(-4).toUpperCase(); }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function buildPayload(mid, data){
+  var total = 4 + data.length;
+  return [total, total - 1, (mid >> 8) & 0xFF, mid & 0xFF].concat(data);
+}
+function parseHexBytes(text){
+  var clean = String(text).replace(/[\s,]+/g, "");
+  if (!clean || clean.length % 2 || /[^0-9A-Fa-f]/.test(clean)) return null;
+  var out = [];
+  for (var i = 0; i < clean.length; i += 2) out.push(parseInt(clean.substr(i, 2), 16));
+  return out;
+}
+function showMsg(text, isErr){
+  var m = document.getElementById("msg");
+  m.textContent = text || "";
+  m.className = isErr ? "bad" : "ok";
+}
+
+// ---- sending ------------------------------------------------------------
+function sendMsg(dstHex, payloadBytes){
+  var hex = payloadBytes.map(b2).join(" ");
+  logLine(">> SEND " + dstHex + " " + hex, "sent");
+  return fetch("/send", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ dst: dstHex, payload: hex }) })
+    .then(function(r){ return r.json().then(function(j){ return { status: r.status, j: j }; }); })
+    .then(function(res){
+      if (!res.j.ok) showMsg("Send failed: " + (res.j.error || res.status), true);
+      return res.j.ok;
+    })
+    .catch(function(e){ showMsg("Send failed: " + e, true); return false; });
+}
+
+// ---- node records ---------------------------------------------------------
+var nodes = new Map();       // addr (number) -> record
+var selected = null;         // addr currently shown in the detail card
+function nodeRec(addr){
+  if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
+    name: null, abilities: null, version: null, parent: null, linkRows: new Map(), linksDone: false, linksAskedAt: 0 });
+  return nodes.get(addr);
+}
+
+function decodeAbilities(word){ // word: 8 bytes, nibble per ability in dictionary order
+  var parts = [];
+  for (var a = 0; a < 16; a++){
+    var byte = word[a >> 1];
+    var count = (a % 2 === 0) ? (byte >> 4) : (byte & 0x0F);
+    if (count) parts.push(count + "× " + (a < ABILITY_NAMES.length ? ABILITY_NAMES[a] : "reserved " + a));
+  }
+  return parts.length ? parts.join(", ") : "(none)";
+}
+
+function handleTap(src, dst, pan, rssi, payload){
+  var rec = nodeRec(src);
+  rec.lastSeen = Date.now(); rec.rssi = rssi; rec.count++;
+  if (payload.length >= 4){
+    var mid = (payload[2] << 8) | payload[3];
+    var data = payload.slice(4);
+    if (mid === MID.REPLY_ABILITIES && data.length >= 24){
+      rec.version = data.slice(0, 4).map(b2).join("");
+      rec.abilities = decodeAbilities(data.slice(4, 12));
+      rec.parent = (data[12] << 8) | data[13];
+    } else if (mid === MID.REPLY_WHOAMI){
+      var name = "";
+      for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
+      rec.name = name;
+    } else if (mid === MID.REPLY_LINK_ENTRY && data.length >= 8){
+      var entry = data[0];
+      if (entry === 0xFF){ rec.linksDone = true; }
+      else rec.linkRows.set(entry, { entry: entry, output: data[1],
+        source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
+        channel: data[6], flags: data[7] });
+    }
+  }
+  renderNodes();
+  if (selected === src) renderDetail();
+}
+
+var TAP_RE = /^TAP ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) (\d+):((?: [0-9A-F]{2})+)\s*$/;
+function handleLine(line){
+  logLine(line, line === "ERR" ? "err" : "");
+  var m = TAP_RE.exec(line);
+  if (m){
+    var payload = m[5].trim().split(" ").map(function(h){ return parseInt(h, 16); });
+    handleTap(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16), parseInt(m[4], 10), payload);
+  }
+}
+
+// ---- raw log ---------------------------------------------------------------
+var logEl = document.getElementById("log");
+function logLine(text, cls){
+  var d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = text;
+  logEl.appendChild(d);
+  while (logEl.children.length > 300) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---- rendering ---------------------------------------------------------------
+function agoText(t){
+  if (!t) return "—";
+  var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return new Date(t).toLocaleTimeString() + " (" + s + "s ago)";
+}
+function renderNodes(){
+  var tb = document.getElementById("nodeRows");
+  var addrs = Array.from(nodes.keys()).sort(function(x, y){ return x - y; });
+  if (!addrs.length){ tb.innerHTML = '<tr><td colspan="5" class="hint">Nothing heard yet.</td></tr>'; return; }
+  tb.innerHTML = addrs.map(function(a){
+    var r = nodes.get(a);
+    return '<tr class="node' + (a === selected ? " selected" : "") + '" data-addr="' + a + '">' +
+      "<td class='mono'>" + a4(a) + "</td><td>" + (r.name ? esc(r.name) : "—") + "</td><td>" +
+      agoText(r.lastSeen) + "</td><td>" + (r.rssi === null ? "—" : r.rssi) + "</td><td>" + r.count + "</td></tr>";
+  }).join("");
+}
+document.getElementById("nodeRows").addEventListener("click", function(e){
+  var tr = e.target.closest("tr.node");
+  if (!tr) return;
+  selected = parseInt(tr.getAttribute("data-addr"), 10);
+  document.getElementById("detail").style.display = "";
+  renderNodes(); renderDetail();
+});
+
+function parentText(rec){
+  if (rec.parent === null || rec.parent === undefined) return "—";
+  if (rec.parent === 0xFFFF) return "FFFF (none — preemie)";
+  if (rec.parent === 0) return rec.addr === 0 ? "0000 (it is the founder)" : "0000 (the founder)";
+  return a4(rec.parent);
+}
+function renderDetail(){
+  if (selected === null) return;
+  var rec = nodeRec(selected);
+  document.getElementById("dTitle").textContent = "Node " + a4(rec.addr) + (rec.name ? " — " + rec.name : "");
+  document.getElementById("dName").textContent = rec.name !== null ? rec.name : "— (ask who it is)";
+  document.getElementById("dAbilities").textContent = rec.abilities !== null ? rec.abilities : "—";
+  document.getElementById("dVersion").textContent = rec.version !== null ? rec.version + "  (YYMMDD##)" : "—";
+  document.getElementById("dParent").textContent = parentText(rec);
+  var ls = document.getElementById("linksStatus");
+  if (rec.linksAskedAt && !rec.linksDone && Date.now() - rec.linksAskedAt < 5000) ls.textContent = "— listening for replies…";
+  else if (rec.linksAskedAt && !rec.linksDone) ls.textContent = "— no end-of-list marker heard; what arrived is shown";
+  else if (rec.linksDone) ls.textContent = "— complete";
+  else ls.textContent = "";
+  var tb = document.getElementById("linkRows");
+  var entries = Array.from(rec.linkRows.values()).sort(function(x, y){ return x.entry - y.entry; });
+  if (!entries.length){
+    tb.innerHTML = '<tr><td colspan="7" class="hint">' + (rec.linksAskedAt ? "No entries reported." : "Not asked yet — press “Get links”.") + "</td></tr>";
+  } else {
+    tb.innerHTML = entries.map(function(e){
+      var cmdName = COMMAND_NAMES[e.command] ? " " + COMMAND_NAMES[e.command] : "";
+      return "<tr><td>" + e.entry + "</td><td>" + e.output + "</td><td class='mono'>" + a4(e.source) +
+        "</td><td class='mono'>" + a4(e.command) + esc(cmdName) + "</td><td>" + e.channel + "</td><td>" + e.flags +
+        '</td><td><button class="small secondary" data-clear="' + e.entry + '">Clear</button></td></tr>';
+    }).join("");
+  }
+}
+document.getElementById("linkRows").addEventListener("click", function(e){
+  var btn = e.target.closest("button[data-clear]");
+  if (!btn || selected === null) return;
+  var entry = parseInt(btn.getAttribute("data-clear"), 10);
+  sendMsg(a4(selected), buildPayload(MID.SET_LINK_ENTRY, [entry, 0, 0xFF, 0xFF, 0, 0, 0, 0]))
+    .then(function(ok){ if (ok) showMsg("Clear sent for entry " + entry + " on " + a4(selected) + " — press Get links to confirm."); });
+});
+
+// ---- actions ------------------------------------------------------------------
+document.getElementById("censusBtn").addEventListener("click", function(){
+  sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
+    .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
+});
+document.getElementById("askBtn").addEventListener("click", function(){
+  if (selected === null) return;
+  sendMsg(a4(selected), buildPayload(MID.GET_IDENTITY, [3]))
+    .then(function(ok){ if (ok) showMsg("Asked " + a4(selected) + " who it is."); });
+});
+document.getElementById("linksBtn").addEventListener("click", function(){
+  if (selected === null) return;
+  var rec = nodeRec(selected);
+  rec.linkRows.clear(); rec.linksDone = false; rec.linksAskedAt = Date.now();
+  renderDetail();
+  sendMsg(a4(selected), buildPayload(MID.GET_LINK_ENTRY, [0xFF]))
+    .then(function(ok){ if (ok) showMsg("Asked " + a4(selected) + " for its link table."); });
+});
+document.getElementById("renameBtn").addEventListener("click", function(){
+  if (selected === null) return;
+  var name = document.getElementById("renameBox").value.trim();
+  if (name.length > 24){ showMsg("Names are capped at 24 characters.", true); return; }
+  if (/[^\x20-\x7E]/.test(name)){ showMsg("Plain ASCII characters only, please.", true); return; }
+  var data = name.split("").map(function(c){ return c.charCodeAt(0); }); data.push(0);
+  sendMsg(a4(selected), buildPayload(MID.SET_WHOAMI, data))
+    .then(function(ok){ if (ok) showMsg("Rename sent to " + a4(selected) + " — it answers with the name now in force."); });
+});
+document.getElementById("eraseBtn").addEventListener("click", function(){
+  if (selected === null) return;
+  sendMsg(a4(selected), buildPayload(MID.SET_WHOAMI, [0]))
+    .then(function(ok){ if (ok) showMsg("Erase sent to " + a4(selected) + " — it falls back to its factory name."); });
+});
+document.getElementById("setLinkBtn").addEventListener("click", function(){
+  if (selected === null) return;
+  var entry = parseInt(document.getElementById("lfEntry").value, 10);
+  var output = parseInt(document.getElementById("lfOutput").value, 10);
+  var source = parseInt(document.getElementById("lfSource").value.trim(), 16);
+  var command = parseInt(document.getElementById("lfCommand").value.trim(), 16);
+  var channel = parseInt(document.getElementById("lfChannel").value, 10);
+  var flags = parseInt(document.getElementById("lfFlags").value, 10);
+  if ([entry, output, source, command, channel, flags].some(isNaN) ||
+      entry < 0 || entry > 15 || output < 0 || output > 7 || source < 0 || source > 0xFFFF ||
+      command < 0 || command > 0xFFFF || channel < 0 || channel > 255 || flags < 0 || flags > 255){
+    showMsg("Check the link fields: entry 0–15, output 0–7, source and command 4 hex digits, channel and flags 0–255.", true);
+    return;
+  }
+  var data = [entry, output, source & 0xFF, (source >> 8) & 0xFF, command & 0xFF, (command >> 8) & 0xFF, channel, flags];
+  sendMsg(a4(selected), buildPayload(MID.SET_LINK_ENTRY, data))
+    .then(function(ok){ if (ok) showMsg("Link set sent to " + a4(selected) + " — press Get links to read it back."); });
+});
+document.getElementById("rawSendBtn").addEventListener("click", function(){
+  var dst = document.getElementById("rawDst").value.trim().toUpperCase();
+  if (!/^[0-9A-F]{4}$/.test(dst)){ showMsg("Destination must be 4 hex digits.", true); return; }
+  var bytes = parseHexBytes(document.getElementById("rawPayload").value);
+  if (!bytes || bytes.length < 4 || bytes.length > 28){ showMsg("Payload must be 4 to 28 hex bytes.", true); return; }
+  if (bytes[0] !== bytes.length || bytes[1] !== bytes.length - 1){
+    showMsg("Length bytes disagree: byte 0 must be the byte count and byte 1 the count minus 1.", true); return;
+  }
+  sendMsg(dst, bytes);
+});
+
+// ---- feed + status --------------------------------------------------------------
+var feed = new EventSource("/events");
+feed.onopen = function(){
+  var el = document.getElementById("feedStatus");
+  el.textContent = "connected"; el.className = "ok";
+};
+feed.onerror = function(){
+  var el = document.getElementById("feedStatus");
+  el.textContent = "disconnected (retrying…)"; el.className = "bad";
+};
+feed.onmessage = function(e){ handleLine(e.data); };
+
+function pollStatus(){
+  fetch("/status").then(function(r){ return r.json(); }).then(function(s){
+    var el = document.getElementById("unitStatus");
+    if (s.unit_connected){ el.textContent = s.port + " @ " + s.baud; el.className = "ok"; }
+    else { el.textContent = "not connected"; el.className = "bad"; }
+  }).catch(function(){});
+}
+pollStatus();
+setInterval(pollStatus, 5000);
+setInterval(function(){ renderNodes(); if (selected !== null) renderDetail(); }, 2000);
+</script>
+</body>
+</html>
