@@ -40,8 +40,21 @@ except ImportError:
     print("    pip install pyserial")
     sys.exit(1)
 
-HERE = Path(__file__).resolve().parent
-PAGE_FILE = HERE / "WHAT_Bridge.html"
+def resource_path(name):
+    """Locate a bundled data file such as WHAT_Bridge.html.
+
+    When this program is frozen into an .exe by PyInstaller, files added
+    with --add-data are unpacked to sys._MEIPASS at run time. When it
+    runs as a plain script, they sit next to this file. Everything that
+    needs a bundled file goes through here so the difference lives in
+    exactly one place.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / name
+    return Path(__file__).resolve().parent / name
+
+
+PAGE_FILE = resource_path("WHAT_Bridge.html")
 HISTORY_LINES = 200          # Serial lines replayed to a page on connect.
 DST_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
 BYTE_RE = re.compile(r"^[0-9A-Fa-f]{2}$")
@@ -163,7 +176,7 @@ def make_handler(bridge):
                 try:
                     html = PAGE_FILE.read_bytes()
                 except OSError:
-                    self._reply(500, "WHAT_Bridge.html not found next to bridge_server.py", "text/plain")
+                    self._reply(500, "WHAT_Bridge.html not found (bundled page missing)", "text/plain")
                     return
                 self._reply(200, html, "text/html; charset=utf-8")
             elif self.path == "/events":
