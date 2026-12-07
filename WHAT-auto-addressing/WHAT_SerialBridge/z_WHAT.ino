@@ -53,6 +53,7 @@
 // TOC    Another device is attempting to link to this (or another) device
 // TOC    Normal Adult operations
 // TOC Join cooldown
+// TOC Alert sync
 // TOC Recieve MRF24J buffer
 // TOC Monitor tap
 // TOC Recieve raw MRF24J messages
@@ -754,55 +755,45 @@ void RX_WHAT (void)
           - Combining these, always forward messages with children's source address, destination address, OR 
                 global destination from THIS DEVICE's parent.         
  */
-     if ((gblQueues.rxPacket.pan_id == gblNetwork.panID) & (gblQueues.rxPacket.destination != mySourceAddress) & gblNetwork.hasChildren) 
-     {  // Only consider re-transmit if the PANID matches, THIS device was not targeted, and this device has children.
-        bool _retransmit_message = false;
-        if(gblQueues.rxPacket.destination == GLOBAL_DESTINATION) 
-        {
-           if(gblQueues.rxPacket.sourceaddress == gblNetwork.parentAddress) _retransmit_message = true;
-        }
-        if(!_retransmit_message)// If already transmitting, no need to evaluate the source and destination...
-        {   // source or destination of grand children and great grand children also need be considered....
-            // mask to isolate this child's children and grandchildren in the destination  and source address.
-            // This is multiplying a comparison with a number.  A false comparison resolves to 0 and when multiplied, removes the term from the equation.
-            uint16_t myMask = ( ((mySourceAddress > 0x00) * 0x0F) | ((mySourceAddress > 0x0F) * 0x0FF) | ((mySourceAddress > 0xFF) * 0xFFF) );
-            #ifdef RX_MONITOR
-            Serial.print(F("Mask:0x"));Serial.println(myMask);
-            #endif
-             //Apply the mask to the incoming source address to verify that the lineage matches this device before sending this message.
-            uint16_t _temporary = gblQueues.rxPacket.sourceaddress & myMask;
-            if(_temporary == mySourceAddress) _retransmit_message = true; //This message came FROM one of my (grand)children. 
-            _temporary = gblQueues.rxPacket.destination & myMask;
-            if(_temporary == mySourceAddress) _retransmit_message = true; //This message is going TO one of my (grand)children. 
-        }
-        if(!_retransmit_message)// If already transmitting, no need to evaluate the children...
-        {// Not re-transmitting.  see if any of the children are targeted.
-          for (uint8_t _i=1;_i<ChildMaxIndex;_i++)
-          { //see if the arriving souce address or destination address matches any of the children of this device. 
-            if(gblQueues.rxPacket.destination == gblNetwork.children[_i].ChildAddress) _retransmit_message = true;
-            if(gblQueues.rxPacket.sourceaddress == gblNetwork.children[_i].ChildAddress) _retransmit_message = true;
-          }
-        }
-        if(_retransmit_message)
-        { // re transmit this message.
-            // My initial thoughts were to use the MSB as an indicator for if the message was 
-            // traveling inbound or outbound, but I think the use of the source and destination
-            // eliminate the need for that.  That might allow twice as many source addresses to be used.
-            WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-            _WHAT_Tx_Packet = gblQueues.rxPacket; // Make it the same as the incoming message.
-            #ifdef RX_MONITOR
-            Serial.println(F("Retransmitting"));
-            #endif
-        }
-    }
-    #ifdef RX_MONITOR
-    else
-    {
-      //Serial.println(F("Not Retransmitted.  PANID DESTINATION SOURCE gblNetwork.hasChildren"));
-      //Serial.print(gblQueues.rxPacket.pan_id,HEX);Serial.print(" ");Serial.print(gblQueues.rxPacket.destination,HEX);Serial.print(" ");Serial.print(mySourceAddress,HEX);Serial.print(" ");Serial.println(gblNetwork.hasChildren);
-    }
-    #endif  // RX_MONITOR
-  //  #endif  // RETRANSMIT
+     // REPEATER (Dec 7, 2026, Gary's rule - MEASUREMENT BUILD, scratch only):
+     // repeat a received message when ALL of these hold:
+     //   1) the PANID matches this network,
+     //   2) this device is a parent (has children),
+     //   3) the destination is not this device (broadcast FFFF included),
+     //   4) HARD RULE: never repeat a child offer (PROPOSE_CHILD_NUMBER_05) -
+     //      a preemie only ever hears offers from devices in direct contact,
+     //   5) the message is not already in the transmit buffer - the buffer is
+     //      a FIFO and sent packets are not wiped, so its slots are also the
+     //      memory of the last transmissions; a match means this device has
+     //      already sent (or is about to send) this exact message.
+     if ((gblQueues.rxPacket.pan_id == gblNetwork.panID) && (gblQueues.rxPacket.destination != mySourceAddress) && gblNetwork.hasChildren)
+     {
+       bool _repeat = true;
+       if ((gblQueues.rxPacket.payload[2] == highByte(PROPOSE_CHILD_NUMBER_05)) && (gblQueues.rxPacket.payload[3] == lowByte(PROPOSE_CHILD_NUMBER_05))) _repeat = false;
+       if (_repeat)
+       {
+         for (uint8_t _t = 0; _t < TX_BUFFER_DEPTH; _t++)
+         {
+           if ((gblQueues.tx[_t].pan_id == gblQueues.rxPacket.pan_id)
+             && (gblQueues.tx[_t].destination == gblQueues.rxPacket.destination)
+             && (gblQueues.tx[_t].sourceaddress == gblQueues.rxPacket.sourceaddress)
+             && (gblQueues.tx[_t].payload[0] == gblQueues.rxPacket.payload[0]))
+           {
+             bool _same = true;
+             for (uint8_t _b = 1; (_b < gblQueues.rxPacket.payload[0]) && (_b < NUM_PAYLOAD_BYTES); _b++)
+             {
+               if (gblQueues.tx[_t].payload[_b] != gblQueues.rxPacket.payload[_b]) { _same = false; break; }
+             }
+             if (_same) { _repeat = false; break; }
+           }
+         }
+       }
+       if (_repeat)
+       {
+         WHAT_TransmitPacket(gblQueues.rxPacket); // Queue the received message verbatim.
+       }
+     }
+
 
     _st_RxbufferIndex++;
     // FIX: Enforce proper zero-indexed circular buffer bounds
@@ -2143,6 +2134,7 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    // member holding a lost record acts on it, and only with its own button.
    if (mySourceAddress < 0xFFFF)
    {
+     gblJoining.heardSearchAt = millis();   // ALERT SYNC (Dec 7, 2026, Gary): stamp the search's arrival - the sync guard's proof that a preemie is really here.
      gblJoining.heardReplaceIntent = ((_WHAT_Rx_Packet.payload[_index] >= 6) && (_WHAT_Rx_Packet.payload[_index + 5] != 0));
    }
       #ifdef DX_ONLY
@@ -3480,7 +3472,28 @@ void WHAT_StateCheck(void)
            default_case = false;  // Used to verify that one of the cases executed.
           // If no network activity is currently underway, monitor network button interactions.
             //#define Network_held gblScratch.timer2  //This will not be active while other CASEs are active.
-            if (gblRxFlags.f_REQUEST_JOIN_NETWORK_03)   // A preemie is attempting to join the network.
+            // TOC Alert sync
+            // ALERT SYNC (Dec 7, 2026, Gary): when ANY member goes
+            // blue/green it alerts, and every member enters blue/green
+            // together - a press on any of them allows the join. The
+            // alert alone is not proof: it only engages this member
+            // while its own last heard search is fresh (a real preemie
+            // searches every ~2 s), so once the preemie is gone the
+            // alerts drain and cannot re-engage each other. The sync
+            // also clears the join cooldown - a peer standing engaged
+            // is proof the episode is live.
+            if (gblRxFlags.f_NETWORK_ALERT_PREEMIE_03)
+            {
+                gblRxFlags.f_NETWORK_ALERT_PREEMIE_03 = false; // Mark the reception flag as used so it is not duplicated.
+                if ((millis() - gblJoining.heardSearchAt) < 5000)
+                {
+                gblJoining.joinCooldownUntil = 0; // Engaging: the cooldown is over.
+                gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
+                #ifdef JOIN_MONITOR
+                WHAT_MonState();
+                #endif
+                }
+            }
             {
                 gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false; // Mark the reception flag as used so it is not duplicated.
 // TOC Join cooldown
