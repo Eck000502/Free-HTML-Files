@@ -794,7 +794,7 @@ void WHAT_PayloadHandler(void)
       if (_thisMessageID > 0xEF) {
         _thisMessageID = _thisMessageID * 0x100 + gblQueues.rxPacket.payload[_index + 2];
       }
-      for (uint8_t _i = 0; _i <= gblRegistry.index; _i++)
+      for (uint8_t _i = 0; _i < gblRegistry.index; _i++)  // FIX (Dec 7, 2026): was <= - the scan read one slot PAST the last registration; that slot is zeroed (MID 0, NULL callback), so any packet parsing to MID 0 called address 0 and reset the unit. Found when a legacy 1-byte command (CMD_PWM01_04) wrapped in the modern 2-byte form parsed to MID 0 and reset every receiver.
       { // Search the registered messages and see if they want this messageID.
         if ( gblRegistry.message[_i]. MessageID ==  _thisMessageID)
         {
@@ -990,7 +990,8 @@ void  WHATHouseKeeping(void)
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t))
 {
   if(gblRegistry.index>=NUM_MAX_MESSAGE_REGISTRATIONS)
-  {Serial.println(F("Message Reception buffer Overflow.  Some messages may not be recieved."));}
+  {Serial.println(F("Message Reception buffer Overflow.  Some messages may not be recieved."));
+   return 0xFF;}  // HARDENED (Dec 7, 2026): the overflow path used to write past the array anyway; refuse the registration instead.
   uint8_t ret = gblRegistry.index; // this is the table entry index for THIS message.  This allows entries to be changed.
   gblRegistry.message[gblRegistry.index].MessageID = _MessageID;
   gblRegistry.message[gblRegistry.index].callback = callback;    // Function to be called if this message arrives.
