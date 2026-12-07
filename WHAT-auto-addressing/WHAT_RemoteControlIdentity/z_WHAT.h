@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120702
+#define WHAT_SOFTWARE_VERSION 26120703
 
 // ***************************
 // TableOfContents:
@@ -210,7 +210,7 @@ enum WHAT_State{
   WHAT_PREEMIE_NETWORK_SEARCH,    // Looking to see if a network is seen.
   WHAT_NETWORK_SEEN,      // An existing network is seen, but no actions have been taken to join it yet.
   WHAT_NETWORK_SEEN_WAIT, // Preemie sees an existing network, and is collecting offered child addresses while waiting for net button press.
-  WHAT_NETWORK_CREATING,  // Solid BLUE light while creating the network.
+  WHAT_NETWORK_CREATING,  // Fast blue toggle while creating the network (evaluating PANIDs - Gary's lamp scheme, Dec 7, 2026).
   WHAT_NETWORK_CREATED,   // This device created the network and is the Master Parent Node 0000
   WHAT_PRE_NETWORK_ALLOW_PREEMIE_04,
   WHAT_NETWORK_JOINING,   // This device is joining the network.
