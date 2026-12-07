@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WHAT Computer Interface</title>
+<style>
+  body { font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #f7f7f5; color: #1a1a1a; margin: 0; padding: 16px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px 0; }
+  h2 { font-size: 17px; margin: 0 0 8px 0; }
+  .sub { color: #555; font-size: 14px; margin-bottom: 14px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+  button { font-size: 15px; padding: 9px 14px; border: 1px solid #2050a0; background: #2050a0; color: #fff; border-radius: 6px; cursor: pointer; }
+  button.secondary { background: #fff; color: #2050a0; }
+  button.small { font-size: 13px; padding: 5px 9px; }
+  button:active { transform: translateY(1px); }
+  input, select { font-size: 15px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .row label { font-size: 14px; color: #444; }
+  .mono { font-family: Consolas, "Courier New", monospace; }
+  #log { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #14181d; color: #cfe3cf; border-radius: 6px; padding: 10px; height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+  #log .sent { color: #8ec5ff; }
+  #log .err { color: #ff9c9c; }
+  .status { font-size: 14px; }
+  .ok { color: #1c7a1c; } .bad { color: #b02020; }
+  .kv { font-size: 15px; margin: 3px 0; }
+  .kv b { display: inline-block; min-width: 92px; color: #444; }
+  .hint { font-size: 13px; color: #666; }
+  #msg { font-size: 14px; min-height: 18px; margin-top: 6px; }
+  /* Device grid (Gary's deck, Dec 7, 2026): two-wide so it fits a phone or a PC. */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 560px){ .grid { grid-template-columns: 1fr; } }
+  .devcard { border: 1px solid #ccc; border-radius: 8px; padding: 12px 14px; cursor: pointer; background: #fff; }
+  .devcard:hover { background: #eef3fb; }
+  .devcard .nm { font-size: 17px; font-weight: 600; }
+  .devcard .ad { color: #555; font-size: 13.5px; margin-top: 2px; }
+  .devcard.stale { opacity: 0.45; background: #e8e8e6; }  /* A device that has gone quiet goes GREY (Gary's deck). */
+  .iorow { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e5e0; padding: 8px 4px; font-size: 15.5px; }
+  .iorow .val { font-weight: 600; }
+  button.outbtn { background: #fff; color: #2050a0; width: 100%; text-align: left; margin: 4px 0; }
+  .linkrow { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e5e0; padding: 8px 4px; font-size: 15.5px; }
+  .navrow { display: flex; gap: 8px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>WHAT Computer Interface</h1>
+  <div class="sub">Served by the basement PC bridge host. The unit on the USB cable is a dumb pipe:
+  everything it hears on the WHAT network shows up here, and anything sent from here goes out on the network as-is.</div>
+  <div class="card status">
+    Unit: <span id="unitStatus" class="bad">checking…</span> &nbsp;•&nbsp;
+    Live feed: <span id="feedStatus" class="bad">connecting…</span>
+    <div id="msg"></div>
+  </div>
+
+  <!-- ======================= MAIN: the device list ======================= -->
+  <div id="viewMain">
+    <div class="card">
+      <h2>Devices on the network <span class="hint">(click to configure)</span></h2>
+      <div class="row">
+        <button id="censusBtn">Census — ask everyone who they are</button>
+        <span class="hint">The list itself is built just by listening. A device that has gone quiet goes grey.</span>
+      </div>
+      <div class="grid" id="nodeGrid"></div>
+      <div class="hint" id="nodeEmpty">Nothing heard yet.</div>
+    </div>
+
+    <div class="card">
+      <h2>Raw send</h2>
+      <div class="row">
+        <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
+        <label>Payload <input id="rawPayload" class="mono" size="52" placeholder="05 04 F0 34 03"></label>
+        <button id="rawSendBtn">Send</button>
+      </div>
+      <div class="hint">The payload is a complete WHAT message exactly as on the wire: byte 0 = total length (counting itself),
+      byte 1 = total − 1, bytes 2–3 = message ID, then the data. Example above is GET_IDENTITY, selector 3 (abilities + whoami).</div>
+    </div>
+
+    <div class="card">
+      <h2>Raw traffic</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <!-- ======================= DEVICE: inputs and outputs ======================= -->
+  <div id="viewDevice" style="display:none">
+    <div class="navrow">
+      <button id="devHomeBtn">Home</button>
+      <button id="devBackBtn" class="secondary">Back</button>
+    </div>
+    <div class="card">
+      <h2 id="dvTitle">Device</h2>
+      <div class="kv"><b>Address</b> <span id="dvAddr" class="mono">—</span></div>
+      <div class="kv"><b>Abilities</b> <span id="dvAbilities">—</span></div>
+      <div class="kv"><b>Software</b> <span id="dvVersion">—</span></div>
+      <div class="kv"><b>Parent</b> <span id="dvParent">—</span></div>
+      <div class="row" style="margin-top:10px">
+        <label for="renameBox">Rename this device:</label>
+        <input id="renameBox" size="26" maxlength="24" placeholder="e.g. Kitchen">
+        <button id="renameBtn">Rename</button>
+        <button id="eraseBtn" class="secondary">Erase name</button>
+        <span class="hint">Up to 24 characters. The device stores it in its own EEPROM. Erase returns it to its factory name.</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Inputs</h2>
+      <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
+    </div>
+    <div class="card">
+      <h2>Outputs <span class="hint">(click an output to link it)</span></h2>
+      <div id="dvOutputs"></div>
+    </div>
+  </div>
+
+  <!-- ======================= OUTPUT: its links ======================= -->
+  <div id="viewOutput" style="display:none">
+    <div class="navrow">
+      <button id="outHomeBtn">Home</button>
+      <button id="outBackBtn" class="secondary">Back</button>
+    </div>
+    <div class="card">
+      <h2 id="ovTitle">Output</h2>
+      <div class="hint" id="ovReflect" style="display:none">This output reflects controller value</div>
+      <h2 style="margin-top:14px">Linked controllers <span class="hint" id="ovLinksStatus"></span></h2>
+      <div id="ovLinks"><div class="hint">Asking the device for its link table…</div></div>
+      <div class="row" style="margin-top:12px">
+        <button id="addLinkBtn">Add Link</button>
+        <button id="addCommandBtn" class="secondary">Add Command</button>
+      </div>
+    </div>
+    <div class="card" id="addLinkCard" style="display:none">
+      <h2>Add Link — another controller's input</h2>
+      <div id="addLinkList"></div>
+    </div>
+    <div class="card" id="addCommandCard" style="display:none">
+      <h2>Add Command</h2>
+      <div class="hint" style="margin-bottom:8px">When the command is heard, this output does what you pick here. The value is stored in the link entry itself — the command carries none.</div>
+      <div id="addCommandList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
+var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
+var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03", 0x0071:"CMD_ANALOG01_06",
+  0x0078:"CMD_DIG01_04", 0x0081:"CMD_LIGHTS01_04", 0x0090:"CMD_FET01_04", 0x0098:"CMD_TRIAC01_04", 0x00A0:"CMD_PWM01_04",
+  0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02"};
+// The named household commands (Gary's Add Command screen): basic on/offs, no value of their own.
+var NAMED_COMMANDS = [
+  { mid: 0x0000, label: "Good Morning" },
+  { mid: 0x0001, label: "Goodnight" },
+  { mid: 0x0002, label: "I'm Arriving" },
+  { mid: 0x0003, label: "I'm Leaving" }
+];
+var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SET_WHOAMI:0xF03A,
+            SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063,
+            CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
+var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02;   // LINK_ENTRY_FLAG_* in z_WHAT.h
+var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
+var MAX_ENTRIES = 16;
+var STALE_MS = 30000;                        // A device not heard for this long goes grey.
+
+// ---- helpers -----------------------------------------------------------
+function b2(n){ return ("0" + n.toString(16)).slice(-2).toUpperCase(); }
+function a4(n){ return ("000" + n.toString(16)).slice(-4).toUpperCase(); }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function buildPayload(mid, data){
+  var total = 4 + data.length;
+  return [total, total - 1, (mid >> 8) & 0xFF, mid & 0xFF].concat(data);
+}
+function parseHexBytes(text){
+  var clean = String(text).replace(/[\s,]+/g, "");
+  if (!clean || clean.length % 2 || /[^0-9A-Fa-f]/.test(clean)) return null;
+  var out = [];
+  for (var i = 0; i < clean.length; i += 2) out.push(parseInt(clean.substr(i, 2), 16));
+  return out;
+}
+function showMsg(text, isErr){
+  var m = document.getElementById("msg");
+  m.textContent = text || "";
+  m.className = isErr ? "bad" : "ok";
+}
+
+// ---- sending ------------------------------------------------------------
+function sendMsg(dstHex, payloadBytes){
+  var hex = payloadBytes.map(b2).join(" ");
+  logLine(">> SEND " + dstHex + " " + hex, "sent");
+  return fetch("/send", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ dst: dstHex, payload: hex }) })
+    .then(function(r){ return r.json().then(function(j){ return { status: r.status, j: j }; }); })
+    .then(function(res){
+      if (!res.j.ok) showMsg("Send failed: " + (res.j.error || res.status), true);
+      return res.j.ok;
+    })
+    .catch(function(e){ showMsg("Send failed: " + e, true); return false; });
+}
+
+// ---- node records ---------------------------------------------------------
+var nodes = new Map();       // addr (number) -> record
+function nodeRec(addr){
+  if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
+    name: null, abilities: null, abilityCounts: null, version: null, parent: null,
+    linkRows: new Map(), linksDone: false, linksAskedAt: 0,
+    pwmIn: {}, digIn: {}, tempF: null });
+  return nodes.get(addr);
+}
+function abilityCount(rec, idx){ return (rec.abilityCounts && rec.abilityCounts[idx]) || 0; }
+function decodeAbilityCounts(word){ // word: 8 bytes, nibble per ability in dictionary order
+  var counts = [];
+  for (var a = 0; a < 16; a++){
+    var byte = word[a >> 1];
+    counts.push((a % 2 === 0) ? (byte >> 4) : (byte & 0x0F));
+  }
+  return counts;
+}
+function decodeAbilities(counts){
+  var parts = [];
+  for (var a = 0; a < 16; a++){
+    if (counts[a]) parts.push(counts[a] + "× " + (a < ABILITY_NAMES.length ? ABILITY_NAMES[a] : "reserved " + a));
+  }
+  return parts.length ? parts.join(", ") : "(none)";
+}
+// Outputs this device offers, from its abilities (the entry's output index space).
+function outputKinds(rec){
+  var n = abilityCount(rec, 3) + abilityCount(rec, 6) + abilityCount(rec, 7) + abilityCount(rec, 8) + abilityCount(rec, 9); // DO+FET_LOW+FET_HI+TRIAC+PWM
+  if (!n) n = 3; // The base's NUM_OUTPUTS on current builds, when abilities are unknown.
+  var kind = "Output";
+  if (abilityCount(rec, 6) || abilityCount(rec, 7) || abilityCount(rec, 9)) kind = "PWM FET";
+  else if (abilityCount(rec, 8)) kind = "Triac";
+  else if (abilityCount(rec, 3)) kind = "Digital Output";
+  var out = [];
+  for (var i = 0; i < Math.min(n, 8); i++) out.push({ idx: i, label: kind + " " + (i + 1) });
+  return out;
+}
+function nameOf(addr){
+  var r = nodes.get(addr);
+  return (r && r.name) ? r.name : a4(addr);
+}
+
+function handleTap(src, dst, pan, rssi, payload){
+  var rec = nodeRec(src);
+  rec.lastSeen = Date.now(); rec.rssi = rssi; rec.count++;
+  if (payload.length >= 4){
+    var mid = (payload[2] << 8) | payload[3];
+    var data = payload.slice(4);
+    if (mid === MID.REPLY_ABILITIES && data.length >= 24){
+      rec.version = data.slice(0, 4).map(b2).join("");
+      rec.abilityCounts = decodeAbilityCounts(data.slice(4, 12));
+      rec.abilities = decodeAbilities(rec.abilityCounts);
+      rec.parent = (data[12] << 8) | data[13];
+    } else if (mid === MID.REPLY_WHOAMI){
+      var name = "";
+      for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
+      rec.name = name;
+    } else if (mid === MID.REPLY_LINK_ENTRY && data.length >= 9){
+      var entry = data[0];
+      if (entry === 0xFF){ rec.linksDone = true; }
+      else rec.linkRows.set(entry, { entry: entry, output: data[1],
+        source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
+        channel: data[6], flags: data[7], value: data[8] });
+    } else if (mid === MID.CMD_PWM && data.length >= 2){
+      rec.pwmIn[data[0]] = data[1];                       // A source's analog values arrive as PWM blocks: channel, value 0-100.
+    } else if (mid === MID.CMD_DIG && data.length >= 2){
+      for (var ch = 1; ch <= 8; ch++){
+        if (data[0] & (1 << (ch - 1))) rec.digIn[ch] = !!(data[1] & (1 << (ch - 1)));
+      }
+    } else if (mid === MID.TEMP_F && data.length >= 1){
+      rec.tempF = data[0] > 127 ? data[0] - 256 : data[0];
+    } else if (mid === MID.TEMP_C && data.length >= 1){
+      var c = data[0] > 127 ? data[0] - 256 : data[0];
+      rec.tempF = c * 9 / 5 + 32;
+    }
+  }
+  render();
+}
+
+var TAP_RE = /^TAP ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) (\d+):((?: [0-9A-F]{2})+)\s*$/;
+function handleLine(line){
+  logLine(line, line === "ERR" ? "err" : "");
+  var m = TAP_RE.exec(line);
+  if (m){
+    var payload = m[5].trim().split(" ").map(function(h){ return parseInt(h, 16); });
+    handleTap(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16), parseInt(m[4], 10), payload);
+  }
+}
+
+// ---- raw log ---------------------------------------------------------------
+var logEl = document.getElementById("log");
+function logLine(text, cls){
+  var d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = text;
+  logEl.appendChild(d);
+  while (logEl.children.length > 300) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ---- navigation --------------------------------------------------------------
+var view = { name: "main", addr: null, output: null };
+var tempUnit = "F";
+function show(name){
+  view.name = name;
+  document.getElementById("viewMain").style.display = name === "main" ? "" : "none";
+  document.getElementById("viewDevice").style.display = name === "device" ? "" : "none";
+  document.getElementById("viewOutput").style.display = name === "output" ? "" : "none";
+  render();
+}
+function agoText(t){
+  if (!t) return "—";
+  var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return new Date(t).toLocaleTimeString() + " (" + s + "s ago)";
+}
+function parentText(rec){
+  if (rec.parent === null || rec.parent === undefined) return "—";
+  if (rec.parent === 0xFFFF) return "FFFF (none — preemie)";
+  if (rec.parent === 0) return rec.addr === 0 ? "0000 (it is the founder)" : "0000 (the founder)";
+  return a4(rec.parent);
+}
+
+// ---- rendering ---------------------------------------------------------------
+function render(){
+  if (view.name === "main") renderMain();
+  else if (view.name === "device") renderDevice();
+  else if (view.name === "output") renderOutput();
+}
+function renderMain(){
+  var grid = document.getElementById("nodeGrid");
+  var addrs = Array.from(nodes.keys()).sort(function(x, y){ return x - y; });
+  document.getElementById("nodeEmpty").style.display = addrs.length ? "none" : "";
+  grid.innerHTML = addrs.map(function(a){
+    var r = nodes.get(a);
+    var stale = r.lastSeen && (Date.now() - r.lastSeen > STALE_MS);
+    return '<div class="devcard' + (stale ? " stale" : "") + '" data-addr="' + a + '">' +
+      '<div class="nm">' + (r.name ? esc(r.name) : "WHAT device") + "</div>" +
+      '<div class="ad">Address ' + a4(a) + " • last heard " + agoText(r.lastSeen) +
+      (r.rssi === null ? "" : " • RSSI " + r.rssi) + "</div></div>";
+  }).join("");
+}
+document.getElementById("nodeGrid").addEventListener("click", function(e){
+  var card = e.target.closest(".devcard");
+  if (!card) return;
+  view.addr = parseInt(card.getAttribute("data-addr"), 10);
+  show("device");
+  var rec = nodeRec(view.addr);
+  if (rec.abilities === null){  // First visit: ask who it is.
+    sendMsg(a4(view.addr), buildPayload(MID.GET_IDENTITY, [3]));
+  }
+});
+
+function renderDevice(){
+  if (view.addr === null) return;
+  var rec = nodeRec(view.addr);
+  document.getElementById("dvTitle").textContent = rec.name || "WHAT device";
+  document.getElementById("dvAddr").textContent = a4(rec.addr);
+  document.getElementById("dvAbilities").textContent = rec.abilities !== null ? rec.abilities : "— (ask with a census)";
+  document.getElementById("dvVersion").textContent = rec.version !== null ? rec.version + "  (YYMMDD##)" : "—";
+  document.getElementById("dvParent").textContent = parentText(rec);
+  // Inputs: live values heard from this device.
+  var rows = [];
+  var ai = abilityCount(rec, 1), di = abilityCount(rec, 2);
+  for (var ch = 1; ch <= ai; ch++){
+    var v = rec.pwmIn[ch];
+    rows.push('<div class="iorow"><span>Analog Input ' + ch + '</span><span class="val">' + (v === undefined ? "—" : v + "%") + "</span></div>");
+  }
+  for (var ch2 = 1; ch2 <= di; ch2++){
+    var d = rec.digIn[ch2];
+    rows.push('<div class="iorow"><span>Digital Input ' + ch2 + '</span><span class="val">' + (d === undefined ? "—" : (d ? "On" : "Off")) + "</span></div>");
+  }
+  if (abilityCount(rec, 0) && rec.tempF !== null){
+    var t = tempUnit === "F" ? Math.round(rec.tempF) + " °F" : Math.round((rec.tempF - 32) * 5 / 9) + " °C";
+    rows.push('<div class="iorow" id="tempRow" style="cursor:pointer"><span>Temperature</span><span class="val">' + t + "</span></div>");
+  }
+  document.getElementById("dvInputs").innerHTML = rows.length ? rows.join("") :
+    '<div class="hint">Nothing heard from this device yet — its inputs appear as it reports them.</div>';
+  var trow = document.getElementById("tempRow");
+  if (trow) trow.addEventListener("click", function(){ tempUnit = tempUnit === "F" ? "C" : "F"; renderDevice(); });
+  // Outputs: click through to the linking screen.
+  document.getElementById("dvOutputs").innerHTML = outputKinds(rec).map(function(o){
+    return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →</button>";
+  }).join("");
+}
+document.getElementById("dvOutputs").addEventListener("click", function(e){
+  var btn = e.target.closest("button[data-output]");
+  if (!btn || view.addr === null) return;
+  view.output = parseInt(btn.getAttribute("data-output"), 10);
+  document.getElementById("addLinkCard").style.display = "none";
+  document.getElementById("addCommandCard").style.display = "none";
+  show("output");
+  askLinks(view.addr);
+});
+
+// ---- link table plumbing -------------------------------------------------------
+function askLinks(addr){
+  var rec = nodeRec(addr);
+  rec.linkRows.clear(); rec.linksDone = false; rec.linksAskedAt = Date.now();
+  sendMsg(a4(addr), buildPayload(MID.GET_LINK_ENTRY, [0xFF]))
+    .then(function(ok){ if (ok) showMsg("Asked " + a4(addr) + " for its link table."); });
+  render();
+}
+function freeEntry(rec){
+  for (var i = 0; i < MAX_ENTRIES; i++) if (!rec.linkRows.has(i)) return i;
+  return -1;
+}
+function setEntry(addr, entry, output, source, command, channel, flags, value){
+  var data = [entry, output, source & 0xFF, (source >> 8) & 0xFF, command & 0xFF, (command >> 8) & 0xFF, channel, flags, value];
+  return sendMsg(a4(addr), buildPayload(MID.SET_LINK_ENTRY, data));
+}
+function clearEntry(addr, entry){
+  return setEntry(addr, entry, 0, 0xFFFF, 0, 0, 0, 0);
+}
+function commandLabel(mid){
+  for (var i = 0; i < NAMED_COMMANDS.length; i++) if (NAMED_COMMANDS[i].mid === mid) return NAMED_COMMANDS[i].label;
+  return COMMAND_NAMES[mid] || ("Command " + a4(mid));
+}
+function inputLabel(e){
+  if (e.command === MID.CMD_PWM) return "Analog Input " + e.channel;
+  if (e.command === MID.CMD_DIG) return "Digital Input " + e.channel;
+  if (e.command === MID.CMD_ANALOG) return "Analog Input";
+  return (COMMAND_NAMES[e.command] || a4(e.command)) + " ch " + e.channel;
+}
+function valueLabel(v){ return v === 0 ? "Turn Off" : (v >= 100 ? "Turn On" : "Level " + v); }
+
+function renderOutput(){
+  if (view.addr === null || view.output === null) return;
+  var rec = nodeRec(view.addr);
+  var kinds = outputKinds(rec);
+  var mine = kinds.filter(function(o){ return o.idx === view.output; })[0];
+  document.getElementById("ovTitle").textContent = (mine ? mine.label : "Output " + (view.output + 1)) +
+    " — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
+  var entries = Array.from(rec.linkRows.values()).filter(function(e){ return e.output === view.output; })
+    .sort(function(x, y){ return x.entry - y.entry; });
+  var hasInputLink = entries.some(function(e){ return !(e.flags & FLAG_VALUE); });
+  document.getElementById("ovReflect").style.display = hasInputLink ? "" : "none";
+  var st = document.getElementById("ovLinksStatus");
+  if (rec.linksAskedAt && !rec.linksDone && Date.now() - rec.linksAskedAt < 5000) st.textContent = "— listening for replies…";
+  else if (rec.linksAskedAt && !rec.linksDone) st.textContent = "— no end-of-list marker heard; what arrived is shown";
+  else if (rec.linksDone) st.textContent = "— complete";
+  else st.textContent = "";
+  var el = document.getElementById("ovLinks");
+  if (!entries.length){
+    el.innerHTML = '<div class="hint">' + (rec.linksAskedAt ? "Nothing is linked to this output yet." : "Asking the device for its link table…") + "</div>";
+  } else {
+    el.innerHTML = entries.map(function(e){
+      var label;
+      if (e.flags & FLAG_VALUE){
+        label = "<b>" + esc(commandLabel(e.command)) + ":</b>&nbsp; " + valueLabel(e.value);
+      } else {
+        label = "<b>" + esc(nameOf(e.source)) + ":</b>&nbsp; " + esc(inputLabel(e)) +
+          ' <span class="hint">Address ' + a4(e.source) + (e.flags & FLAG_TOGGLE ? " • toggle" : "") + "</span>";
+      }
+      return '<div class="linkrow"><span>' + label + '</span>' +
+        '<button class="small secondary" data-clear="' + e.entry + '">X</button></div>';
+    }).join("");
+  }
+  // Add Link candidates: every OTHER device's inputs, from the census.
+  var rows = [];
+  nodes.forEach(function(other){
+    if (other.addr === view.addr) return;
+    var ai = abilityCount(other, 1), di = abilityCount(other, 2);
+    for (var ch = 1; ch <= ai; ch++) rows.push({ src: other.addr, kind: "Analog Input " + ch, command: MID.CMD_PWM, channel: ch });
+    for (var ch2 = 1; ch2 <= di; ch2++) rows.push({ src: other.addr, kind: "Digital Input " + ch2, command: MID.CMD_DIG, channel: ch2 });
+  });
+  document.getElementById("addLinkList").innerHTML = rows.length ? rows.map(function(r, i){
+    return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + ":</b>&nbsp; " + r.kind +
+      ' <span class="hint">Address ' + a4(r.src) + '</span></span>' +
+      '<button class="small" data-addlink="' + i + '">Add</button></div>';
+  }).join("") : '<div class="hint">No other devices with inputs are known yet — run a census first.</div>';
+  document.getElementById("addLinkList")._rows = rows;
+  // Add Command: the four named commands, each with its on/off choice.
+  document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
+    return '<div class="linkrow"><span><b>' + esc(c.label) + '</b></span><span>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0">Turn Off</button> ' +
+      '<button class="small" data-cmd="' + c.mid + '" data-val="100">Turn On</button></span></div>';
+  }).join("");
+}
+document.getElementById("ovLinks").addEventListener("click", function(e){
+  var btn = e.target.closest("button[data-clear]");
+  if (!btn || view.addr === null) return;
+  var entry = parseInt(btn.getAttribute("data-clear"), 10);
+  clearEntry(view.addr, entry).then(function(ok){
+    if (ok){ showMsg("Entry " + entry + " cleared on " + a4(view.addr) + "."); askLinks(view.addr); }
+  });
+});
+document.getElementById("addLinkBtn").addEventListener("click", function(){
+  var c = document.getElementById("addLinkCard");
+  c.style.display = c.style.display === "none" ? "" : "none";
+  document.getElementById("addCommandCard").style.display = "none";
+});
+document.getElementById("addCommandBtn").addEventListener("click", function(){
+  var c = document.getElementById("addCommandCard");
+  c.style.display = c.style.display === "none" ? "" : "none";
+  document.getElementById("addLinkCard").style.display = "none";
+});
+document.getElementById("addLinkList").addEventListener("click", function(e){
+  var btn = e.target.closest("button[data-addlink]");
+  if (!btn || view.addr === null) return;
+  var rows = document.getElementById("addLinkList")._rows || [];
+  var r = rows[parseInt(btn.getAttribute("data-addlink"), 10)];
+  if (!r) return;
+  var rec = nodeRec(view.addr);
+  var slot = freeEntry(rec);
+  if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
+  setEntry(view.addr, slot, view.output, r.src, r.command, r.channel, 0, 0).then(function(ok){
+    if (ok){ showMsg("Linked: " + nameOf(r.src) + " " + r.kind + " → this output (entry " + slot + ")."); askLinks(view.addr); }
+  });
+});
+document.getElementById("addCommandList").addEventListener("click", function(e){
+  var btn = e.target.closest("button[data-cmd]");
+  if (!btn || view.addr === null) return;
+  var mid = parseInt(btn.getAttribute("data-cmd"), 10);
+  var val = parseInt(btn.getAttribute("data-val"), 10);
+  var rec = nodeRec(view.addr);
+  var slot = freeEntry(rec);
+  if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
+  setEntry(view.addr, slot, view.output, ANY_SOURCE, mid, 0, FLAG_VALUE, val).then(function(ok){
+    if (ok){ showMsg(commandLabel(mid) + " → " + valueLabel(val) + " on this output (entry " + slot + ")."); askLinks(view.addr); }
+  });
+});
+
+// ---- actions ------------------------------------------------------------------
+document.getElementById("censusBtn").addEventListener("click", function(){
+  sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
+    .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
+});
+document.getElementById("renameBtn").addEventListener("click", function(){
+  if (view.addr === null) return;
+  var name = document.getElementById("renameBox").value.trim();
+  if (name.length > 24){ showMsg("Names are capped at 24 characters.", true); return; }
+  if (/[^\x20-\x7E]/.test(name)){ showMsg("Plain ASCII characters only, please.", true); return; }
+  var data = name.split("").map(function(c){ return c.charCodeAt(0); }); data.push(0);
+  sendMsg(a4(view.addr), buildPayload(MID.SET_WHOAMI, data))
+    .then(function(ok){ if (ok) showMsg("Rename sent to " + a4(view.addr) + " — it answers with the name now in force."); });
+});
+document.getElementById("eraseBtn").addEventListener("click", function(){
+  if (view.addr === null) return;
+  sendMsg(a4(view.addr), buildPayload(MID.SET_WHOAMI, [0]))
+    .then(function(ok){ if (ok) showMsg("Erase sent to " + a4(view.addr) + " — it falls back to its factory name."); });
+});
+document.getElementById("rawSendBtn").addEventListener("click", function(){
+  var dst = document.getElementById("rawDst").value.trim().toUpperCase();
+  if (!/^[0-9A-F]{4}$/.test(dst)){ showMsg("Destination must be 4 hex digits.", true); return; }
+  var bytes = parseHexBytes(document.getElementById("rawPayload").value);
+  if (!bytes || bytes.length < 4 || bytes.length > 28){ showMsg("Payload must be 4 to 28 hex bytes.", true); return; }
+  if (bytes[0] !== bytes.length || bytes[1] !== bytes.length - 1){
+    showMsg("Length bytes disagree: byte 0 must be the byte count and byte 1 the count minus 1.", true); return;
+  }
+  sendMsg(dst, bytes);
+});
+document.getElementById("devHomeBtn").addEventListener("click", function(){ show("main"); });
+document.getElementById("outHomeBtn").addEventListener("click", function(){ show("main"); });
+document.getElementById("devBackBtn").addEventListener("click", function(){ show("main"); });
+document.getElementById("outBackBtn").addEventListener("click", function(){ show("device"); });
+
+// ---- feed + status --------------------------------------------------------------
+var feed = new EventSource("/events");
+feed.onopen = function(){
+  var el = document.getElementById("feedStatus");
+  el.textContent = "connected"; el.className = "ok";
+};
+feed.onerror = function(){
+  var el = document.getElementById("feedStatus");
+  el.textContent = "disconnected (retrying…)"; el.className = "bad";
+};
+feed.onmessage = function(e){ handleLine(e.data); };
+
+function pollStatus(){
+  fetch("/status").then(function(r){ return r.json(); }).then(function(s){
+    var el = document.getElementById("unitStatus");
+    if (s.unit_connected){ el.textContent = s.port + " @ " + s.baud; el.className = "ok"; }
+    else { el.textContent = "not connected"; el.className = "bad"; }
+  }).catch(function(){});
+}
+pollStatus();
+setInterval(pollStatus, 5000);
+setInterval(render, 2000);
+render();
+</script>
+</body>
+</html>
