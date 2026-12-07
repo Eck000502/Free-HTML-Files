@@ -243,9 +243,21 @@ function nameOf(addr){
 function handleTap(src, dst, pan, rssi, payload){
   var rec = nodeRec(src);
   rec.lastSeen = Date.now(); rec.rssi = rssi; rec.count++;
-  if (payload.length >= 4){
-    var mid = (payload[2] << 8) | payload[3];
-    var data = payload.slice(4);
+  // Block walk, mirroring the base's payload parser (Dec 7, 2026):
+  // MIDs at 0xF0xx and up are TWO bytes ([03][hi][lo], data trails to the
+  // end of the packet - one command per packet). The dictionary's legacy
+  // commands under 0xF0 are ONE byte and travel as self-sized blocks
+  // [len][MID][data...], possibly several in one packet (CMD_PWM01_04
+  // sends one block per channel). The old code here assumed every packet
+  // was modern - it could not see a real PWM/DIG block at all.
+  var _idx = 1;
+  while (_idx < payload.length - 1){
+    var _blen = payload[_idx];
+    var _b0 = payload[_idx + 1];
+    var _modern = _b0 > 0xEF;
+    var mid, data;
+    if (_modern){ mid = (_b0 << 8) | payload[_idx + 2]; data = payload.slice(_idx + 3); }
+    else { mid = _b0; data = payload.slice(_idx + 2, _idx + _blen); }
     if (mid === MID.REPLY_ABILITIES && data.length >= 24){
       rec.version = data.slice(0, 4).map(b2).join("");
       rec.abilityCounts = decodeAbilityCounts(data.slice(4, 12));
@@ -273,6 +285,8 @@ function handleTap(src, dst, pan, rssi, payload){
       var c = data[0] > 127 ? data[0] - 256 : data[0];
       rec.tempF = c * 9 / 5 + 32;
     }
+    if (_modern) break;
+    _idx += _blen;
   }
   render();
 }
