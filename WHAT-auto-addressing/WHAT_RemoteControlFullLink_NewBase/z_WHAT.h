@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120704
+#define WHAT_SOFTWARE_VERSION 26120705
 
 // ***************************
 // TableOfContents:
@@ -265,7 +265,7 @@ WHAT_Mailbox gblMailbox;
 //#define WHAT_TEMPORARY  // This device will only be part of the network for x days,and must re-new its membership.
 //#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
 //#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
-#define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (KEPT at 3, Dec 3, 2026: joins fire several frames in one pass - the burst margin is load-bearing.)
+#define TX_BUFFER_DEPTH 5 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (KEPT at 3, Dec 3, 2026: joins fire several frames in one pass - the burst margin is load-bearing.)
 #define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (CUT to 2 and REVERTED the same day, Dec 3, 2026: the cut saved 41 bytes, but the first census on the cut build - taken during the restore storm - showed one torn packet (a stray nibble in an abilities reply's zero tail), and while three later censuses on the settled network were clean, the depth-2 ring was the only structural suspect. Gary's ruling: revert for the freeze - proven beats clever. A lap guard (drop a frame rather than overwrite an undrained one) is the noted post-library way to earn the bytes back.)
 
 
@@ -285,6 +285,7 @@ struct WHAT_Joining
   //uint32_t latchkey = 0xFFFFFFFF; // SIZE (Dec 3, 2026): commented out, not deleted - dead since STEP 1 (Nov 24, 2026): the proposal stopped carrying a latchkey (it arrives with the ACCEPT instead), its one assignment in Rx_PROPOSE_CHILD_NUMBER_05 has been commented out ever since, and nothing reads the field. Verified unreferenced in every WHAT folder on the bench machine. Saves 4 bytes of RAM; restore by uncommenting here and at the NETWORK_SEEN reset in z_WHAT.ino.
   uint16_t tempID = 0xFFFF;       // STEP 1 (Nov 24, 2026): random per-attempt ID binding one join attempt - on a preemie, MY id, generated when a search begins, echoed back to me in the allow / offers / accept.
   uint16_t heardTempID = 0xFFFF;  // STEP 1 TIEBREAK (Nov 24, 2026): the temp ID of the preemie whose search (or alert) was last heard. Members echo THIS in their alert / allow / propose and check it against the accept; a searching preemie compares it against its own tempID to decide which of them founds a network.
+  uint32_t heardSearchAt = 0;      // ALERT SYNC (Dec 7, 2026, Gary): millis() when this member last heard a preemie's own search (stamped in Rx_REQUEST_JOIN_NETWORK_03). The sync guard: an alert only engages this member while a real search landed within the last few seconds, so members cannot keep each other in blue/green after the preemie has gone.
   uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). Deliberately UNKEYED: v1 keyed the window to the attempt's temp ID, but a preemie draws a fresh temp ID on every return to searching (WHAT_PRE_PREEMIE_NETWORK_SEARCH), so the key could never match the next cycle - the bench (Nov 27, 2026) showed instant re-engagement.
   uint32_t confirmNonce = 0;      // STEP 1 (Nov 24, 2026): preemie-side only - the nonce sent in ACCEPT_PARENT_06, against which the parent's NETWORK_JOIN_COMPLETE_03 proof is checked.
   uint16_t claimCandidate = 0xFFFF; // PROPOSED (Nov 25, 2026 as trunkCandidate): member-side - the address being claim-checked / offered in this join attempt (0xFFFF = none). (Nov 30, 2026: renamed when the guard extended the check from trunk candidates to every offered address.)
