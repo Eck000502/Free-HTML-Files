@@ -1,6 +1,6 @@
 #ifndef __WHATCommands_h_
 #define __WHATCommands_h_
-#define WHAT_COMMAND_VERSION 26120302
+#define WHAT_COMMAND_VERSION 26120701
 
 // ***************************
 // TableOfContents:
@@ -299,7 +299,7 @@
 
 // TOC Full link commands
 #define REQUEST_FULL_LINK_03        0xF060    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
-#define SET_LINK_ENTRY_03           0xF061    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
+#define SET_LINK_ENTRY_03           0xF061    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags, value. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
 #define GET_LINK_ENTRY_03           0xF062    // Per-output link table (Nov 27, 2026): interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Data: entry#, or 0xFF for all.
 #define REPLY_LINK_ENTRY_03         0xF063    // Per-output link table (Nov 27, 2026): directed answer to a GET, one packet per entry, same data layout as SET; entry# 0xFF = end of that unit's list.
 #define ACCEPT_FULL_LINK_03         0xF067    // 1 byte length, 2 byte command. Connected device's accepting response.
