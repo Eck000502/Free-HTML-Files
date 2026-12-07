@@ -1,10 +1,11 @@
-#define WHAT_BASE_TESTER_VERSION 26120304   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_BASE_TESTER_VERSION 26120701   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
 // TOC Setup
 // TOC Loop
+// TOC Tester output driver
 // TOC Network button and light
 // TOC Tester setup
 // TOC Tester serial commands
@@ -142,8 +143,29 @@ void loop() {
   Loop_WHAT(); // WHAT.ino -  Monitors and communicates for Wireless Home Automation and Telemetry
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
+  Loop_TesterOutputs(); // App-side output driver: link values -> FET pins (this file only).
 #endif
   Loop_TesterSerial();   // The tester's serial command set (this file only).
+}
+
+// TOC Tester output driver
+// The base's link dispatch maintains gblLinkIO.outputValue[]; DRIVING
+// the pins from those values is the app's job (every real app does its
+// own version of this). The tester keeps it minimal: on/off at the
+// halfway level, applied only when a value changes. (Dec 7, 2026: added
+// so the FullLink bench scenes have something physical to watch - the
+// tester previously never drove the FETs at all.)
+void Loop_TesterOutputs(void)
+{
+  static uint8_t _applied[NUM_OUTPUTS] = {0xFF, 0xFF, 0xFF};
+  for (uint8_t _i = 0; _i < NUM_OUTPUTS; _i++)
+  {
+    if (gblLinkIO.outputValue[_i] != _applied[_i])
+    {
+      _applied[_i] = gblLinkIO.outputValue[_i];
+      digitalWrite(gblLinkIO.outputPin[_i], (_applied[_i] >= 50) ? HIGH : LOW);
+    }
+  }
 }
 // *********************************************************************
 // ***************  Setup Routines *************************************
