@@ -2079,6 +2079,16 @@ bool gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;       // While a new network is 
 */
 
 // TOC Control the network light
+// LAMP SCHEME (Dec 7, 2026, Gary): blue = joining, green = the network.
+//   Preemie searching: blue flash every 2 s. Preemie sees a network:
+//   blue flash every 500 ms. Evaluating (offered addresses, PANIDs, an
+//   offer outstanding): blue toggle every 100 ms. Member waiting for a
+//   press to allow a join: green/blue alternating - the preemie never
+//   wears green, so the press target is unambiguous. Member healthy:
+//   green flash every 2 s. Join complete: green solid 5 s, both sides.
+//   Alerts stay outside the families: Silver white (parent lost),
+//   Amber yellow (child lost), solid yellow replace-ready, yellow/red
+//   replacement pairing. FullLink pairing patterns are Gary's, as-is.
 void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint16_t _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ uint16_t _Time2 )
 {
   // Consolidates all of the flash timers into one subroutine.
@@ -2935,8 +2945,8 @@ void WHAT_StateCheck(void)
               #endif
  
                // TOC Handle Light color based on network status
-            // Preemie state Looking for available network.  Toggle blue on/off while waiting.
-            // Toggle occurs at the same time as a new message is transmitted (once per second)
+            // Preemie state Looking for available network.  One search is
+            // transmitted per 2 s cycle; the lamp is driven below this block.
             // PROPOSED (Nov 25, 2026): a replacement-intent preemie shows steady
             // YELLOW instead of the toggle - "I am available to replace a
             // missing unit" - so the operator can tell the two searches apart
@@ -2945,16 +2955,17 @@ void WHAT_StateCheck(void)
               {
                 gblMailbox.networkStateColor = WHAT_LIGHT_YELLOW;
               }
-              else if(gblMailbox.networkStateColor != WHAT_LIGHT_BLUE )
-              {
-                gblMailbox.networkStateColor = WHAT_LIGHT_BLUE;
-              }
-              else
-              {
-                gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
-              }
               gbl_t_flash = millis() + 2000;
            } // End If Flash timer expired
+
+          // LAMP SCHEME (Dec 7, 2026, Gary): a searching preemie flashes
+          // BLUE every 2 s - brief blue, long dark. Driven from the clock
+          // each pass; gbl_t_flash belongs to the search transmissions,
+          // and a replacement search holds its steady YELLOW from above.
+          if (!gblJoining.replaceIntent)
+          {
+            gblMailbox.networkStateColor = ((millis() % 2000) < 200) ? WHAT_LIGHT_BLUE : WHAT_LIGHT_OFF;
+          }
 
         // ooo One way out is to form a network ooo
         // TOC    Creating a new network 
@@ -3074,13 +3085,14 @@ void WHAT_StateCheck(void)
           #endif
 
           //gblMailbox.networkState = WHAT_PRE_NET_ALIVE; // Control will transition to the program loop from here.
-          gblScratch.timer1 = millis()+ 1000; // This will hold the indication of successful creation.
+          gblScratch.timer1 = millis()+ 5000; // LAMP SCHEME (Dec 7, 2026, Gary): hold the solid green a full 5 s - the network stands.
           gblMailbox.networkState = WHAT_NETWORK_CREATED; //This device created a network.
         }
 
         // TOC Handle Light color based on network status
         // This node is creating a network and becoming node 0000.
-        // Fast blue blink is the indication.
+        // Fast blue toggle is the indication - evaluating PANIDs
+        // (Gary's lamp scheme, Dec 7, 2026: fast blue = evaluating).
        _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 100 );
 
        }//  break;
@@ -3180,8 +3192,9 @@ void WHAT_StateCheck(void)
                 #endif
                 }
                 // TOC Handle Light color based on network status
-                // This node is joining an existing network.
-                // blue/green alternation is the indication.
+                // This node is a preemie that sees an existing network,
+                // waiting to be allowed in. LAMP SCHEME (Dec 7, 2026,
+                // Gary): blue flash every 500 ms.
                 // PROPOSED FIX (Nov 26, 2026): a replacement-intent preemie
                 // spends this whole wait here, not in the search state - the
                 // green/blue alternation repainted the lamp every pass and
@@ -3200,7 +3213,7 @@ void WHAT_StateCheck(void)
        }
        else
        {
-         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_BLUE,/*Light Color 2 time*/ 100 );
+         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 150,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 350 );
        }
 
       }// break;
@@ -3294,7 +3307,7 @@ void WHAT_StateCheck(void)
          }
          else
          {
-           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 10,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 200 );
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 100 );
          }
   
       }// break;
@@ -3335,7 +3348,7 @@ void WHAT_StateCheck(void)
           }
           if(gblRxFlags.f_NETWORK_JOIN_COMPLETE_03)
           {
-            gblScratch.timer1 = millis() + 1000;     // Just hold the light red for 1 second to indicate the network join aborted.
+            gblScratch.timer1 = millis() + 5000;     // LAMP SCHEME (Dec 7, 2026, Gary): hold the solid green 5 s - the join is complete.
             #ifdef JOIN_MONITOR
             WHAT_MonDec(F("join confirmed "), millis());
             #endif
@@ -3522,7 +3535,7 @@ void WHAT_StateCheck(void)
            else if(f_gbl_t_NetworkAlive )     // Other nodes seen within the alive timeout - blink GREEN
            {
             // While in the alive state, blink the light every few seconds.
-           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 5000 );
+           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 1900 );  // LAMP SCHEME (Dec 7, 2026, Gary): green flash every 2 s - member, all well.
            }
            else
            {
@@ -3575,7 +3588,7 @@ void WHAT_StateCheck(void)
         }
         else
         {
-        _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 100 );
+        _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_BLUE,/*Light Color 2 time*/ 500 );  // LAMP SCHEME (Dec 7, 2026, Gary): green/blue alternating - press THIS unit to allow the join. The preemie never wears green, so there is no wrong unit to press.
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
@@ -3751,7 +3764,7 @@ void WHAT_StateCheck(void)
       }
       else
       {
-      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_BLUE,/*Light Color 2 time*/ 100 );
+      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_BLUE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 100 );  // LAMP SCHEME (Dec 7, 2026, Gary): blue toggle 100 ms - the offer is out, the address is being decided (same pattern as the preemie evaluating it).
       }
 
       if (gblScratch.timer1 <= millis()) //Timer set when a network button was pressed.  there is 30seconds to connect.
@@ -3784,7 +3797,8 @@ void WHAT_StateCheck(void)
            #ifdef JOIN_MONITOR
            Serial.print(F("\nbirth announcement"));
            #endif
-           gblScratch.timer1 = millis() + 2000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirmed-state hold time never got set.
+           gblScratch.timer1 = millis() + 5000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirmed-state hold time never got set. LAMP SCHEME (Dec 7, 2026, Gary): the hold is 5 s.
+          _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 50 );  // LAMP SCHEME: solid green for the hold - the join is complete.
           gblMailbox.networkState = WHAT_NEW_CHILD_CONFIRMED; // return to normal light operation.
         }
      
