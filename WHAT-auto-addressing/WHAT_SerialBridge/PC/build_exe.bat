@@ -36,7 +36,7 @@ if errorlevel 1 (
 )
 
 echo Building WHAT_Bridge.exe (this can take a minute)...
-python -m PyInstaller --onefile --name WHAT_Bridge --add-data "WHAT_Bridge.html;." --distpath dist --workpath build --specpath build bridge_server.py
+python -m PyInstaller --onefile --name WHAT_Bridge --add-data "%~dp0WHAT_Bridge.html;." --distpath dist --workpath build --specpath build bridge_server.py
 if errorlevel 1 (
     echo.
     echo The build failed - check the messages above.
