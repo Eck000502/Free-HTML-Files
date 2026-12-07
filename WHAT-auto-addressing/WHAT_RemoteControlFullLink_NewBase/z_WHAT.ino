@@ -906,8 +906,8 @@ void  WHATHouseKeeping(void)
       gblNetwork.childProofNonce[_i] = 0;   // Force a fresh challenge below.
       gblNetwork.childProofSentAt[_i] = 0;
     }
-    if (gblNetwork.childUnproven[_i] && (gblNetwork.childProofNonce[_i] == 0 || (uint32_t)(millis() - gblNetwork.childProofSentAt[_i]) >= (uint32_t)WHAT_PROOF_RETRY_MS))
-    { // No challenge outstanding, or the last one went unanswered: (re-)challenge with a fresh nonce.
+    if (gblNetwork.childUnproven[_i] && ((gblNetwork.childProofNonce[_i] == 0 && gblNetwork.childProofSentAt[_i] == 0) || (uint32_t)(millis() - gblNetwork.childProofSentAt[_i]) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    { // First challenge of an armed return (the trigger above zeroed both fields), or the last attempt has had its full retry interval - answered-and-failed attempts included, because the reply handler stamps SentAt when it settles one. BRAKE (Dec 7, 2026): a failed answer used to zero the nonce into an instant re-challenge, so an unmatchable record spun this exchange at full loop speed and flooded the network. (Re-)challenge with a fresh nonce:
       gblNetwork.childProofNonce[_i] = WHAT_Random32();
       if (gblNetwork.childProofNonce[_i] == 0) gblNetwork.childProofNonce[_i] = 1;  // 0 means "none outstanding".
       gblNetwork.childProofSentAt[_i] = millis();
@@ -962,8 +962,8 @@ void  WHATHouseKeeping(void)
       gblNetwork.parentProofNonce = 0;   // Force a fresh challenge below.
       gblNetwork.parentProofSentAt = 0;
     }
-    if (gblNetwork.parentUnproven && (gblNetwork.parentProofNonce == 0 || (uint32_t)(millis() - gblNetwork.parentProofSentAt) >= (uint32_t)WHAT_PROOF_RETRY_MS))
-    { // No challenge outstanding, or the last one went unanswered: (re-)challenge with a fresh nonce.
+    if (gblNetwork.parentUnproven && ((gblNetwork.parentProofNonce == 0 && gblNetwork.parentProofSentAt == 0) || (uint32_t)(millis() - gblNetwork.parentProofSentAt) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    { // First challenge of an armed return, or the last attempt has had its full retry interval - the BRAKE of Dec 7, 2026 applies here too (the reply handler stamps parentProofSentAt when it settles a failed attempt). (Re-)challenge with a fresh nonce:
       gblNetwork.parentProofNonce = WHAT_Random32();
       if (gblNetwork.parentProofNonce == 0) gblNetwork.parentProofNonce = 1;  // 0 means "none outstanding".
       gblNetwork.parentProofSentAt = millis();
@@ -2309,6 +2309,7 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       return;
     }
     gblNetwork.parentProofNonce = 0;   // This attempt is settled - the retry cycle re-challenges fresh.
+    gblNetwork.parentProofSentAt = millis();   // BRAKE (Dec 7, 2026): a settled attempt waits out the retry interval like an unanswered one.
     WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
     uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REJECT_PROOF_03, 12);
     WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _parentNonce); _pIndex += 4;
@@ -2340,12 +2341,40 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     }
   }
   if (!_attemptSeen) return;   // Stale or foreign attempt - not ours to judge.
+  // GHOST SETTLE (Dec 7, 2026): the answer IS bound to a live challenge (its
+  // nonce is outstanding) but verified against no challenged slot. Try it
+  // against EVERY record held for the address before rejecting: a stale
+  // duplicate record - a ghost from an earlier membership, holding a latchkey
+  // the child no longer has - challenges forever and can never be answered.
+  // If the answer verifies against any record for the address, the child
+  // holds a key this device itself issued for that address: the child is
+  // genuine, and the challenged records that hold a different key are the
+  // stale ones - they are blanked here rather than left to challenge again.
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+    if (_proof == WHAT_Mix32(gblNetwork.children[_i].LatchKeyValue, _nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress))
+    { // Verified against this record: the child is back.
+      uint32_t _provenKey = gblNetwork.children[_i].LatchKeyValue;
+      for (uint8_t _j = 1; _j < ChildMaxIndex; _j++)
+      {
+        if (gblNetwork.children[_j].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+        if (gblNetwork.children[_j].LatchKeyValue == _provenKey) { gblNetwork.childUnproven[_j] = false; gblNetwork.childProofNonce[_j] = 0; }
+        else if (gblNetwork.childUnproven[_j]) { gblNetwork.children[_j].ChildAddress = 0xFFFF; gblNetwork.children[_j].LatchKeyValue = 0xFFFFFFFF; gblNetwork.childUnproven[_j] = false; gblNetwork.childWasLost[_j] = false; gblNetwork.childProofNonce[_j] = 0; }
+      }
+      WHAT_StoreEEPROM();   // A ghost may have been blanked - persist the table.
+      #ifdef PROOF_MONITOR
+      WHAT_MonHex(F("proof accepted (ghost settled) "), _WHAT_Rx_Packet.sourceaddress);
+      #endif
+      return;
+    }
+  }
   // The attempt was outstanding but verified against no slot carrying the
   // address: reject THIS attempt (nonce + the exact proof that failed) and
   // clear the attempted nonces, so the next retry cycle re-challenges fresh.
   for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
   {
-    if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress && gblNetwork.childProofNonce[_i] == _nonce) gblNetwork.childProofNonce[_i] = 0;
+    if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress && gblNetwork.childProofNonce[_i] == _nonce) { gblNetwork.childProofNonce[_i] = 0; gblNetwork.childProofSentAt[_i] = millis(); }   // BRAKE (Dec 7, 2026): stamp the settle time, so the re-challenge waits WHAT_PROOF_RETRY_MS instead of firing on the next housekeeping pass.
   }
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REJECT_PROOF_03, 12);
@@ -4088,6 +4117,25 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         gblNetwork.children[_myChild_available_Index].LatchKeyValue = _Rx_Offered_Latchkey;  // STEP 1 (Nov 24, 2026): the 32-bit latchkey, parsed at +5..+8 above. (FIX history, Nov 24, 2026: the 16-bit value was once read at +4/+5, one field early.)
         gblNetwork.children[_myChild_available_Index].RelationshipType = _WHAT_Rx_Packet.payload[_index+9];  // STEP 1: the relation byte follows the 4-byte latchkey (+9). (Was +7 with the 2-byte latchkey.)
         gblNetwork.childLastHeard[_myChild_available_Index] = millis();  // PROPOSED (Nov 25, 2026): the new (or replacement) child starts its liveness clock at the commit - it has a full lost interval to be heard from.
+        // JOIN HYGIENE (Dec 7, 2026): this commit is now the authoritative
+        // record for the address - blank any OTHER slot still carrying it.
+        // Ghost records from an earlier membership (the table is keyed by
+        // address only and survives across networks) otherwise sit in the
+        // table holding a latchkey the child no longer has: the return-proof
+        // engine challenges the ghost, the child can never answer it, and a
+        // plainly alive child counts as lost (Amber) behind a proof flood.
+        // (Persisted by the WHAT_StoreEEPROM that follows the Birth
+        // Announcement in WHAT_NEW_CHILD_OFFER.)
+        for (uint8_t _j = 1; _j < ChildMaxIndex; _j++)
+        {
+          if (_j == _myChild_available_Index) continue;
+          if (gblNetwork.children[_j].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+          gblNetwork.children[_j].ChildAddress = 0xFFFF;
+          gblNetwork.children[_j].LatchKeyValue = 0xFFFFFFFF;
+          gblNetwork.childUnproven[_j] = false;
+          gblNetwork.childWasLost[_j] = false;
+          gblNetwork.childProofNonce[_j] = 0;
+        }
         if (_isReplaceCommit)
         { // PROPOSED (Nov 25, 2026): the lost record has been superseded - the address lives again under a fresh latchkey, and the replacement arming is spent.
           #ifdef JOIN_MONITOR
