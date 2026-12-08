@@ -375,10 +375,11 @@ uint8_t WHAT_IndicatedLostChild(void)
 // the group name already says these are receive flags - Gary, Nov 2026).
 struct WHAT_RxFlags
 {
-  bool f_RESET_TO_PREEMIE = false;          // Holding the network button at power on activates this. (was gblRxFlags.f_RESET_TO_PREEMIE)
+  // f_RESET_TO_PREEMIE and f_CHOOSE_NETWORK_05 REMOVED (Dec 8, 2026, Gary's
+  // ruling): never set or read in live code - the reset flow uses its own
+  // local flag. f_PROPOSE_CHILD_NUMBER_05 below stays (not yet ruled on).
   bool f_REQUEST_JOIN_NETWORK_03 = false;   // Preemie asking to join network
   bool f_NETWORK_ALERT_PREEMIE_03 = false;  // Notice from another device that a preemie is trying to join
-  bool f_CHOOSE_NETWORK_05  = false;        // Notice to other networks that a network has accepted this preemie
   bool f_NETWORK_ALLOW_PREEMIE_04 = false;  // Notice to this preemie that it may accept its parent.
   bool f_PROPOSE_CHILD_NUMBER_05 = false;   // Preemie asking the network for a child number
   bool f_ACCEPT_PARENT_06 = false;
@@ -1071,15 +1072,17 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // STEP 1 fix (Nov 24, 2026): this used to be _EEPROM_Child_LOCATION + 1 - an
 // address INSIDE the child records, harmless only because the FullLink code
 // that uses it is compiled out. The link table belongs AFTER the child table:
-// the store routine writes 14 records (indices 1..14) of 9 bytes each
-// (2 address + 4 latchkey + 1 relation + 2 security) = 126 bytes. If the child
-// record layout ever changes size, this number must change with it.
-#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 126)
+// the store routine writes 14 records (indices 1..14) of 7 bytes each
+// (2 address + 4 latchkey + 1 relation) = 98 bytes. (Was 9 bytes / 126 total
+// until Dec 8, 2026, when the never-read 2-byte Security field was removed -
+// Gary's ruling; it returns with the security work.) If the child record
+// layout ever changes size, this number must change with it.
+#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)
 // PER-OUTPUT LINK TABLE (Nov 27, 2026): the block at EEPROM_LINK_LOCATION
 // now holds the link ENTRY table, not the old peer list: a 2-byte magic
 // (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT_FullLink.h) followed by
 // WHAT_MAX_LINK_ENTRIES x 8 bytes (output, source, command, channel,
-// flags, value) = 130 bytes total, spanning 0x90..0x111. NOTE for Step 2: the
+// flags, value) = 130 bytes total, spanning 0x74..0xF5. NOTE for Step 2: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
 // it must be placed after the WHOAMI block (EEPROM_WHOAMI_LOCATION + 27)
 // when Step 2 is built.
@@ -1087,7 +1090,7 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // IDENTITY (Dec 1, 2026): the whoami block, right after the link entry
 // table: a 2-byte magic (WHAT_WHOAMI_MAGIC1/2, in z_WHAT.h) followed by
 // 25 name bytes (24 chars + 0) = 27 bytes total, spanning
-// EEPROM_WHOAMI_LOCATION..+26 (0x102..0x11C with the current layout).
+// EEPROM_WHOAMI_LOCATION..+26 (0xF6..0x110 with the current layout).
 
 void  WHAT_EEPROM(void)
 {
@@ -1166,7 +1169,6 @@ void  WHAT_EEPROM(void)
         gblNetwork.children[_i].LatchKeyValue = _v;
       }
       gblNetwork.children[_i].RelationshipType = EEPROM.read(_EEPROM_Child_Location++);
-      gblNetwork.children[_i].Security = EEPROM.read(_EEPROM_Child_Location++) + (EEPROM.read(_EEPROM_Child_Location++) * 0x100);
       //Serial.println(_EEPROM_Child_Location);
     }
   }
@@ -1211,8 +1213,7 @@ void _EEPORM_store_children (void)
   { // Store index 1 to the end (index 0 is this device - its identity is stored in the fields above). STEP 1 fix (Nov 24, 2026): the bound was 16, which stored a 15th record from children[15] - one PAST the end of the 15-entry array (indices 0..14); the retrieve loop never read that record back (it also stops at ChildMaxIndex), so aligning the bound changes nothing that was ever restored - it only stops reading memory past the array.
     EEPROM.write(_EEPROM_Child_Location++, lowByte(gblNetwork.children[_i].ChildAddress)); EEPROM.write(_EEPROM_Child_Location++, highByte(gblNetwork.children[_i].ChildAddress));
     EEPROM.write(_EEPROM_Child_Location++, (uint8_t)(gblNetwork.children[_i].LatchKeyValue & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 8) & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 16) & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 24) & 0xFF));  // 32-bit since STEP 1 (Nov 24, 2026)
-    EEPROM.write(_EEPROM_Child_Location++, gblNetwork.children[_i].RelationshipType); 
-    EEPROM.write(_EEPROM_Child_Location++, lowByte(gblNetwork.children[_i].Security)); EEPROM.write(_EEPROM_Child_Location++, highByte(gblNetwork.children[_i].Security));
+    EEPROM.write(_EEPROM_Child_Location++, gblNetwork.children[_i].RelationshipType);
     //Serial.println(_EEPROM_Child_Location,HEX);
    }
    #ifdef BOOT_VERBOSE
@@ -1349,7 +1350,6 @@ void Rx_FORGET_ADDRESS_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       gblNetwork.children[_i].ChildAddress = 0xFFFF;
       gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
       gblNetwork.children[_i].RelationshipType = 0;
-      gblNetwork.children[_i].Security = 0xFFFF;
       _childCleared = true;
     }
   }
@@ -1879,11 +1879,10 @@ void WHAT_LinkDispatch(void)
   if (gblLinkRxFlags.f_CMD_PWM01_04)
   {
     gblLinkRxFlags.f_CMD_PWM01_04 = false;
-    if (gblLink.commandedDestination == mySourceAddress)
-    {
-      gblLinkRxFlags.f_LINK_LEGACY_PWM = true;  // Directed command: the app applies it directly.
-    }
-    else if (gblLink.commandedDestination == 0xFFFF)
+    // Directed packets no longer apply directly (Dec 8, 2026, Gary's ruling -
+    // the legacy direct-apply flags were removed): only broadcasts reach the
+    // link table below; outputs answer through link entries only.
+    if (gblLink.commandedDestination == 0xFFFF)
     {
       bool _applied = false;
       for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
@@ -1917,11 +1916,7 @@ void WHAT_LinkDispatch(void)
   if (gblLinkRxFlags.f_CMD_DIG01_04)
   {
     gblLinkRxFlags.f_CMD_DIG01_04 = false;
-    if (gblLink.commandedDestination == mySourceAddress)
-    {
-      gblLinkRxFlags.f_LINK_LEGACY_DIG = true;  // Directed command: the app applies it directly.
-    }
-    else if (gblLink.commandedDestination == 0xFFFF)
+    if (gblLink.commandedDestination == 0xFFFF)
     {
       bool _applied = false;
       for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
@@ -1976,7 +1971,6 @@ void WHAT_Default_EEPROM_Values(void)
   myLatchKeyNumber = 0xFFFFFFFF;
   gblNetwork.panID = 0xFFFF;
 //  myChildIndex = 0;    // each child will be indexed into the "gblNetwork.children" array.
-  mySecurity = 0xFFFF;
   // Reset all link entries (Nov 27, 2026 - was the peer address list).
   for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
   {
@@ -1994,7 +1988,6 @@ void WHAT_Default_EEPROM_Values(void)
     gblNetwork.children[_i].ChildAddress = 0xFFFF;
     gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
     gblNetwork.children[_i].RelationshipType = 0;
-    gblNetwork.children[_i].Security = 0xFFFF;
   }
 }
 
@@ -3121,7 +3114,6 @@ void WHAT_StateCheck(void)
           gblNetwork.parentAddress = 0;  // This is the only device that is its own parent.
           myLatchKeyNumber = WHAT_Random32();  // STEP 1 (Nov 24, 2026): was (uint16_t)millis() - a 16-bit value anyone could guess from uptime. This device will make its own latchkey number (which really can not be used, because no one will know it.
           //myChildIndex = 0;             // When forming a new network, this device will start with no children.
-          mySecurity = myLatchKeyNumber; // use this device's latchkey number as the base security number.
           WHAT_set_SourceAddress(mySourceAddress);
           gblJoining.replaceIntent = false;  // PROPOSED (Nov 25, 2026): a founder is nobody's replacement - the intent ends here.
 
@@ -4622,7 +4614,6 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
             gblNetwork.children[_i].ChildAddress = 0xFFFF;
             gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
             gblNetwork.children[_i].RelationshipType = 0;
-            gblNetwork.children[_i].Security = 0xFFFF;
             // PROPOSED (Nov 25, 2026): two completions this handler always
             // owed. (1) SAVE the release - the blanking used to be RAM-only,
             // so a power cycle resurrected the released child from EEPROM and
