@@ -84,7 +84,6 @@
 
 // TOC Put new message into buffer
 // TOC Transmit Message from buffer
-// TOC Re-Transmit message
 // ***************************
 
   TODO:
@@ -370,10 +369,8 @@ uint8_t WHAT_IndicatedLostChild(void)
 // the group name already says these are receive flags - Gary, Nov 2026).
 struct WHAT_RxFlags
 {
-  bool f_RESET_TO_PREEMIE = false;          // Holding the network button at power on activates this. (was gblRxFlags.f_RESET_TO_PREEMIE)
   bool f_REQUEST_JOIN_NETWORK_03 = false;   // Preemie asking to join network
   bool f_NETWORK_ALERT_PREEMIE_03 = false;  // Notice from another device that a preemie is trying to join
-  bool f_CHOOSE_NETWORK_05  = false;        // Notice to other networks that a network has accepted this preemie
   bool f_NETWORK_ALLOW_PREEMIE_04 = false;  // Notice to this preemie that it may accept its parent.
   bool f_PROPOSE_CHILD_NUMBER_05 = false;   // Preemie asking the network for a child number
   bool f_ACCEPT_PARENT_06 = false;
@@ -659,88 +656,6 @@ void RX_WHAT (void)
         #endif
         break;
     }// End Switch
-// TOC Re-Transmit message
-//    #ifdef RETRANSMIT
-    // Forward message (if necessary)
-/*    Rev 200224
-      revised view:  (copied to message reception area)
-      1) If this device does not have any children, no need to forward ANY messages.
-          - any recieved message would be from a different parentation line or this devices parent.
-          - Later implimentation of "AmberAlert" when child loses parent will allow it to re-address, so all childrent should communicate direclty with parents.
-          - targeted and global messages should come from parent, though direct messages will still be conveyed through lineage.
-          
-      2)  If this device DOES have children:
-          - if message is destination specific, verify destination is in this devices lineage:
-            for example, this address is 0123.  message arrives for DA 0223, do NOT forward. (sibling)
-                         this address is 0123.  message arrives for DA 0243, do NOT forward. (cousin)
-                         this address is 0123.  message arrives for DA 1243, do NOT forward. (nephew)
-                         this address is 0123.  message arrives for DA 1224, do NOT forward. (great-nephew)
-                         this address is 0123.  message arrives for DA 1123, ALWAYS forward. (to my child)
-                         this address is 0123.  message arrives for DA 0023, CHECK source address.... 
-                                                      only forward if source is THIS device's child.(to parent)
-                         this address is 0123.  message arrives for DA 1323, CHECK source address.... 
-                                                      only forward if SOURCE is THIS device's child.(to parent)
-              To summarize, only forward destination specific messages if they are FROM THIS devices child.          
-           - if destination is global, ensure message SOURCE address includes this child's lineage... 
-            for example, this address is 0123.  message arrives from SA 0223, do NOT forward. (sibling)
-                         this address is 0123.  message arrives from SA 0243, do NOT forward. (cousin)
-                         this address is 0123.  message arrives from SA 1243, do NOT forward. (nephew)
-                         this address is 0123.  message arrives from SA 1224, do NOT forward. (great-nephew)
-                         this address is 0123.  message arrives from SA 0023, DO forward (from parent, to children)
-                         this address is 0123.  message arrives from SA 1323, DO forward (from children, to parent)
-              To summarize, only forward global destination messages if they are from THIS devices child, or this device's parent.
-          - Combining these, always forward messages with children's source address, destination address, OR 
-                global destination from THIS DEVICE's parent.         
- */
-     if ((gblQueues.rxPacket.pan_id == gblNetwork.panID) & (gblQueues.rxPacket.destination != mySourceAddress) & gblNetwork.hasChildren) 
-     {  // Only consider re-transmit if the PANID matches, THIS device was not targeted, and this device has children.
-        bool _retransmit_message = false;
-        if(gblQueues.rxPacket.destination == GLOBAL_DESTINATION) 
-        {
-           if(gblQueues.rxPacket.sourceaddress == gblNetwork.parentAddress) _retransmit_message = true;
-        }
-        if(!_retransmit_message)// If already transmitting, no need to evaluate the source and destination...
-        {   // source or destination of grand children and great grand children also need be considered....
-            // mask to isolate this child's children and grandchildren in the destination  and source address.
-            // This is multiplying a comparison with a number.  A false comparison resolves to 0 and when multiplied, removes the term from the equation.
-            uint16_t myMask = ( ((mySourceAddress > 0x00) * 0x0F) | ((mySourceAddress > 0x0F) * 0x0FF) | ((mySourceAddress > 0xFF) * 0xFFF) );
-            #ifdef RX_MONITOR
-            Serial.print(F("Mask:0x"));Serial.println(myMask);
-            #endif
-             //Apply the mask to the incoming source address to verify that the lineage matches this device before sending this message.
-            uint16_t _temporary = gblQueues.rxPacket.sourceaddress & myMask;
-            if(_temporary == mySourceAddress) _retransmit_message = true; //This message came FROM one of my (grand)children. 
-            _temporary = gblQueues.rxPacket.destination & myMask;
-            if(_temporary == mySourceAddress) _retransmit_message = true; //This message is going TO one of my (grand)children. 
-        }
-        if(!_retransmit_message)// If already transmitting, no need to evaluate the children...
-        {// Not re-transmitting.  see if any of the children are targeted.
-          for (uint8_t _i=1;_i<ChildMaxIndex;_i++)
-          { //see if the arriving souce address or destination address matches any of the children of this device. 
-            if(gblQueues.rxPacket.destination == gblNetwork.children[_i].ChildAddress) _retransmit_message = true;
-            if(gblQueues.rxPacket.sourceaddress == gblNetwork.children[_i].ChildAddress) _retransmit_message = true;
-          }
-        }
-        if(_retransmit_message)
-        { // re transmit this message.
-            // My initial thoughts were to use the MSB as an indicator for if the message was 
-            // traveling inbound or outbound, but I think the use of the source and destination
-            // eliminate the need for that.  That might allow twice as many source addresses to be used.
-            WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-            _WHAT_Tx_Packet = gblQueues.rxPacket; // Make it the same as the incoming message.
-            #ifdef RX_MONITOR
-            Serial.println(F("Retransmitting"));
-            #endif
-        }
-    }
-    #ifdef RX_MONITOR
-    else
-    {
-      //Serial.println(F("Not Retransmitted.  PANID DESTINATION SOURCE gblNetwork.hasChildren"));
-      //Serial.print(gblQueues.rxPacket.pan_id,HEX);Serial.print(" ");Serial.print(gblQueues.rxPacket.destination,HEX);Serial.print(" ");Serial.print(mySourceAddress,HEX);Serial.print(" ");Serial.println(gblNetwork.hasChildren);
-    }
-    #endif  // RX_MONITOR
-  //  #endif  // RETRANSMIT
 
     _st_RxbufferIndex++;
     // FIX: Enforce proper zero-indexed circular buffer bounds
@@ -962,17 +877,17 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // STEP 1 fix (Nov 24, 2026): this used to be _EEPROM_Child_LOCATION + 1 - an
 // address INSIDE the child records, harmless only because the FullLink code
 // that uses it is compiled out. The link table belongs AFTER the child table:
-// the store routine writes 14 records (indices 1..14) of 9 bytes each
-// (2 address + 4 latchkey + 1 relation + 2 security) = 126 bytes. If the child
+// the store routine writes 14 records (indices 1..14) of 7 bytes each
+// (2 address + 4 latchkey + 1 relation) = 98 bytes (REBUILD step 2a, Dec 8, 2026: Security field removed from the child record). If the child
 // record layout ever changes size, this number must change with it.
-#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 126)
+#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)
 // PER-OUTPUT LINK TABLE (Nov 27, 2026): the block at EEPROM_LINK_LOCATION
 // now holds the link ENTRY table, not the old peer list: a 2-byte magic
 // (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT_FullLink.h) followed by
 // WHAT_MAX_LINK_ENTRIES x 7 bytes (output, source, command, channel,
-// flags) = 114 bytes total, spanning 0x90..0x101. NOTE for Step 2: the
+// flags) = 114 bytes total, spanning 0x74..0xE5. NOTE for Step 2: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
-// it must be placed after 0x102 when Step 2 is built.
+// it must be placed after 0xE6 when Step 2 is built.
 
 void  WHAT_EEPROM(void)
 {
@@ -1049,7 +964,6 @@ void  WHAT_EEPROM(void)
         gblNetwork.children[_i].LatchKeyValue = _v;
       }
       gblNetwork.children[_i].RelationshipType = EEPROM.read(_EEPROM_Child_Location++);
-      gblNetwork.children[_i].Security = EEPROM.read(_EEPROM_Child_Location++) + (EEPROM.read(_EEPROM_Child_Location++) * 0x100);
       //Serial.println(_EEPROM_Child_Location);
     }
   }
@@ -1095,7 +1009,6 @@ void _EEPORM_store_children (void)
     EEPROM.write(_EEPROM_Child_Location++, lowByte(gblNetwork.children[_i].ChildAddress)); EEPROM.write(_EEPROM_Child_Location++, highByte(gblNetwork.children[_i].ChildAddress));
     EEPROM.write(_EEPROM_Child_Location++, (uint8_t)(gblNetwork.children[_i].LatchKeyValue & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 8) & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 16) & 0xFF)); EEPROM.write(_EEPROM_Child_Location++, (uint8_t)((gblNetwork.children[_i].LatchKeyValue >> 24) & 0xFF));  // 32-bit since STEP 1 (Nov 24, 2026)
     EEPROM.write(_EEPROM_Child_Location++, gblNetwork.children[_i].RelationshipType); 
-    EEPROM.write(_EEPROM_Child_Location++, lowByte(gblNetwork.children[_i].Security)); EEPROM.write(_EEPROM_Child_Location++, highByte(gblNetwork.children[_i].Security));
     //Serial.println(_EEPROM_Child_Location,HEX);
    }
    #ifdef CHILD_VERBOSE
@@ -1603,7 +1516,6 @@ void WHAT_Default_EEPROM_Values(void)
   myLatchKeyNumber = 0xFFFFFFFF;
   gblNetwork.panID = 0xFFFF;
 //  myChildIndex = 0;    // each child will be indexed into the "gblNetwork.children" array.
-  mySecurity = 0xFFFF;
   // Reset all link entries (Nov 27, 2026 - was the peer address list).
   for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
   {
@@ -1620,7 +1532,6 @@ void WHAT_Default_EEPROM_Values(void)
     gblNetwork.children[_i].ChildAddress = 0xFFFF;
     gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
     gblNetwork.children[_i].RelationshipType = 0;
-    gblNetwork.children[_i].Security = 0xFFFF;
   }
 }
 
@@ -2608,7 +2519,6 @@ void WHAT_StateCheck(void)
           gblNetwork.parentAddress = 0;  // This is the only device that is its own parent.
           myLatchKeyNumber = WHAT_Random32();  // STEP 1 (Nov 24, 2026): was (uint16_t)millis() - a 16-bit value anyone could guess from uptime. This device will make its own latchkey number (which really can not be used, because no one will know it.
           //myChildIndex = 0;             // When forming a new network, this device will start with no children.
-          mySecurity = myLatchKeyNumber; // use this device's latchkey number as the base security number.
           WHAT_set_SourceAddress(mySourceAddress);
           gblJoining.replaceIntent = false;  // PROPOSED (Nov 25, 2026): a founder is nobody's replacement - the intent ends here.
 
@@ -4023,7 +3933,6 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
             gblNetwork.children[_i].ChildAddress = 0xFFFF;
             gblNetwork.children[_i].LatchKeyValue = 0xFFFFFFFF;
             gblNetwork.children[_i].RelationshipType = 0;
-            gblNetwork.children[_i].Security = 0xFFFF;
             // PROPOSED (Nov 25, 2026): two completions this handler always
             // owed. (1) SAVE the release - the blanking used to be RAM-only,
             // so a power cycle resurrected the released child from EEPROM and
