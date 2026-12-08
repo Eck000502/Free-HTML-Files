@@ -28,6 +28,7 @@ import re
 import socket
 import sys
 import threading
+import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -96,11 +97,36 @@ class Bridge:
 
     def reader_loop(self):
         while True:
+            if self.ser is None:
+                # No unit right now: powered off, unplugged, or not plugged
+                # in yet. Keep trying quietly and pick it up when it comes
+                # back - no bridge restart needed. (Dec 8, 2026: the old
+                # loop RETURNED on the first read failure, so one unplug
+                # killed the feed for good while /status kept claiming
+                # "connected" forever.)
+                if not self.port_name:
+                    found = list_ports.comports()
+                    self.port_name = found[0].device if found else None
+                if self.port_name:
+                    try:
+                        self.ser = serial.Serial(self.port_name, self.baud, timeout=0.5)
+                        print(f"Unit connected on {self.port_name} at {self.baud} baud.")
+                    except (serial.SerialException, OSError):
+                        self.ser = None
+                if self.ser is None:
+                    time.sleep(2)
+                continue
             try:
                 raw = self.ser.readline()
-            except serial.SerialException as exc:
+            except (serial.SerialException, OSError) as exc:
                 print(f"Serial read failed: {exc}")
-                return
+                print("Unit disconnected - will reconnect when it comes back.")
+                try:
+                    self.ser.close()
+                except Exception:
+                    pass
+                self.ser = None
+                continue
             if not raw:
                 continue
             line = raw.decode("utf-8", errors="replace").strip("\r\n")
@@ -139,6 +165,21 @@ class Bridge:
     def unsubscribe(self, q):
         with self.clients_lock:
             self.clients.discard(q)
+
+
+class QuietHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that stays quiet when a BROWSER goes away.
+
+    Reloading or closing the page aborts its connections mid-request;
+    the stock server prints a scary ConnectionAbortedError traceback
+    for that, which reads like a crash and is not one. (Dec 8, 2026.)
+    Real server errors still print as usual."""
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def validate_send(body):
@@ -267,10 +308,10 @@ def main():
         port = found[0].device if found else None
 
     bridge = Bridge(port, args.baud)
-    if bridge.open_serial():
-        threading.Thread(target=bridge.reader_loop, daemon=True).start()
+    bridge.open_serial()
+    threading.Thread(target=bridge.reader_loop, daemon=True).start()
 
-    server = ThreadingHTTPServer((args.host, args.http_port), make_handler(bridge))
+    server = QuietHTTPServer((args.host, args.http_port), make_handler(bridge))
     server.daemon_threads = True
     print(f"WHAT Bridge page:  http://localhost:{args.http_port}/")
     ip = lan_ip()
