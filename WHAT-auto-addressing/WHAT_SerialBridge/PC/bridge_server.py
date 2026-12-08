@@ -72,6 +72,13 @@ class Bridge:
         self.clients_lock = threading.Lock()
         self.history = deque(maxlen=HISTORY_LINES)
 
+    def clear_history(self):
+        """Forget every serial line heard so far (Dec 8, 2026): the page's
+        Clear button calls this so a fresh start is really fresh - without
+        it, the replay on connect would resurrect every ghost device and
+        log line the operator just cleared."""
+        self.history.clear()
+
     # -- serial ------------------------------------------------------
     def open_serial(self):
         if not self.port_name:
@@ -212,6 +219,10 @@ def make_handler(bridge):
                 bridge.unsubscribe(q)
 
         def do_POST(self):
+            if self.path == "/clear":
+                bridge.clear_history()
+                self._reply(200, json.dumps({"ok": True}))
+                return
             if self.path != "/send":
                 self._reply(404, json.dumps({"ok": False, "error": "not found"}))
                 return
