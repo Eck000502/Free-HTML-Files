@@ -2343,6 +2343,9 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   {
     uint32_t _parentNonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
     uint32_t _parentProof = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 7);
+    #ifdef PROOF_MONITOR
+    if (_parentNonce != 0 && _parentNonce != gblNetwork.parentProofNonce) { Serial.print(F("proof outstanding ")); Serial.println(gblNetwork.parentProofNonce, HEX); }   // DIAGNOSTIC (Dec 8, 2026): the other half of the comparison the entry print starts - 0 means the attempt state is being wiped; a different live value means the answer lags the attempt.
+    #endif
     if (_parentNonce == 0 || _parentNonce != gblNetwork.parentProofNonce) return;   // Not my outstanding attempt - not mine to judge.
     if (_parentProof == WHAT_Mix32(myLatchKeyNumber, _parentNonce, (((uint32_t)gblNetwork.panID) << 16) | gblNetwork.parentAddress))
     { // Verified against my parent: it is back, and it is itself.
