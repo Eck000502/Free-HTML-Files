@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120707
+#define WHAT_SOFTWARE_VERSION 26120708
 
 // ***************************
 // TableOfContents:
@@ -321,13 +321,15 @@ struct ChildType
   uint16_t ChildAddress = 0xFFFF;
   uint32_t LatchKeyValue = 0xFFFFFFFF;  // 32-bit since STEP 1 (Nov 24, 2026) - was a 16-bit value derived from millis().
   uint8_t  RelationshipType = 0;
-  uint16_t  Security = 0xFFFF;
+  // Security field REMOVED (Dec 8, 2026, Gary's ruling): it was assigned and
+  // stored but never read by any decision. It returns when the security work
+  // begins. The EEPROM child record is 7 bytes without it (was 9) - see
+  // EEPROM_LINK_LOCATION in z_WHAT.ino.
 };
 
 // gblNetwork.children[0] is used by THIS device to hold its own information
 #define mySourceAddress gblNetwork.children[0].ChildAddress   // This is saved in and loaded from EEPROM
 #define myLatchKeyNumber gblNetwork.children[0].LatchKeyValue  // A secret number shared between parent and child nodes.
-#define mySecurity gblNetwork.children[0].Security
 
 // Group: WHAT_Network (instance gblNetwork) - who I am, who my family is. Saved to EEPROM field-by-field.
 // (The macros above point into gblNetwork.children[0] - this device holds its own info there.)
@@ -712,8 +714,9 @@ struct WHAT_LinkRxFlags
   bool f_CMD_DIG01_04 = false;   // A digital command arrived and is staged (commandedDigMask / commandedOutputs).
   bool f_CMD_PWM01_04 = false;   // A PWM command arrived and is staged (commandedPWM).
   bool f_LINK_OUTPUTS_APPLIED = false;   // WHAT_LinkDispatch changed at least one output from the entry table - the app renders gblLinkIO.outputValue[].
-  bool f_LINK_LEGACY_PWM = false;   // A PWM packet arrived DIRECTED at this device - the app applies it directly (all channels), bypassing the table.
-  bool f_LINK_LEGACY_DIG = false;   // A digital packet arrived DIRECTED at this device - the app applies it directly, bypassing the table.
+  // f_LINK_LEGACY_PWM / f_LINK_LEGACY_DIG REMOVED (Dec 8, 2026, Gary's ruling):
+  // a PWM/DIG packet directed at a device no longer applies directly - outputs
+  // answer through link entries (broadcast) and the page's SET path only.
   bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
 };
 WHAT_LinkRxFlags gblLinkRxFlags;
