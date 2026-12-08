@@ -31,6 +31,7 @@
 // TOC Link table messages
 // TOC Link entry messages
 // TOC Link interrogation
+// TOC Identity handlers
 // TOC Link entry helpers
 // TOC Link dispatch
 // TOC SETUP
@@ -453,6 +454,9 @@ void WHAT_begin(void)
   RegisterWHATMessage (NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04); // This is an entry that will not change. (FIX, Nov 27, 2026: registered permanently - a MEMBER must hear another member's allow so it can offer a child too (Gary's design: any member offers when any member's button is pressed; the preemie chooses the lowest address). It used to be reachable only through the reusable slot a waiting preemie parks, so members never heard it and only the pressed unit could offer.)
   gblRegistry.reusableSlot = RegisterWHATMessage (0xFFFF, &holdingFunction); // This entry can be re-used during network adoption.
   WHAT_LinkTableBegin();  // LINK TABLE IN THE BASE (Nov 30, 2026): register the entry table's messages - every WHAT device carries the table by default since the split.
+  RegisterWHATMessage (GET_IDENTITY_03, &Rx_GET_IDENTITY_03); // IDENTITY (Dec 1, 2026; rebuild step 2b, Dec 8, 2026): every device can be asked what it is and what it is called - the configurator's census starts here.
+  RegisterWHATMessage (SET_WHOAMI_03, &Rx_SET_WHOAMI_03); // IDENTITY (Dec 1, 2026): a configurator renames this node - directed only, EEPROM-backed, confirmed by a REPLY_WHOAMI_03.
+  WHAT_LoadWhoami();  // IDENTITY (Dec 1, 2026): load the live name - the EEPROM name when its magic is good, else the factory name from the Identity panel.
       #ifdef RX_MONITOR
       WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
       #endif
@@ -494,6 +498,7 @@ void Loop_WHAT(void)
 
   WHAT_LinkDispatch();  // LINK TABLE IN THE BASE (Nov 30, 2026): match this pass's staged value packets against the entry table. (Before the split this ran from Loop_WHAT_LINK; the table is base infrastructure now, so its dispatch runs with the base loop. The app renders applied outputs after Loop_WHAT returns.)
   WHAT_LinkDumpCheck();  // Pace out REPLY packets for a pending GET.
+  WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
 
 
@@ -887,7 +892,11 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // WHAT_MAX_LINK_ENTRIES x 7 bytes (output, source, command, channel,
 // flags) = 114 bytes total, spanning 0x74..0xE5. NOTE for Step 2: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
-// it must be placed after 0xE6 when Step 2 is built.
+// it must be placed after the WHOAMI block (EEPROM_WHOAMI_LOCATION + 27).
+// IDENTITY (Dec 1, 2026; rebuild step 2b, Dec 8, 2026): the WHOAMI block sits
+// right after the link table: 2 magic bytes ('W','1') + 25 name bytes (24 + 0) =
+// 27 bytes, EEPROM_WHOAMI_LOCATION..+26 (0xE6..0x100 with the current layout).
+#define EEPROM_WHOAMI_LOCATION (EEPROM_LINK_LOCATION + 114)
 
 void  WHAT_EEPROM(void)
 {
@@ -1356,6 +1365,189 @@ void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    }
    #endif
 }
+
+// *************************************************************************
+// TOC Identity handlers
+// IDENTITY HANDLERS (Dec 1, 2026, Gary's design): the answering half of
+// GET_IDENTITY_03. A directed GET asks one node; a broadcast GET censuses
+// the network - every member answers, paced exactly like the link census
+// ((address % 16) x LINK_DUMP_JITTER_MS before the first reply, parts
+// LINK_REPLY_SPACING_MS apart) so the answers do not collide. A preemie
+// never answers: it has no parent and no place in the census yet. The
+// asking half (Tx_GET_IDENTITY_03) is here for configurator apps; the
+// replies are received and interpreted THERE, not on the nodes -
+// discovery lives in the base, interpretation on the configurator.
+void Rx_GET_IDENTITY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (mySourceAddress >= 0xFFFF) return;  // A preemie has no identity to give.
+  uint8_t _selector = _WHAT_Rx_Packet.payload[_index + 3] & 0x03;  // Known parts only, for now.
+  if (_selector == 0) return;  // Nothing asked, nothing owed.
+  bool _broadcast = (_WHAT_Rx_Packet.destination >= 0xFFFF);
+  gblIdentity.replyTo = _WHAT_Rx_Packet.sourceaddress;
+  gblIdentity.replySelector = _selector;
+  gblIdentity.replyNextAt = millis() + (_broadcast ? (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS : 0);
+  gblIdentity.replyActive = true;
+   #ifdef IDENTITY_MONITOR
+   WHAT_MonHexC(F("GET identity from "), _WHAT_Rx_Packet.sourceaddress); WHAT_MonDec(F(" selector "), _selector);
+   #endif
+}
+
+void WHAT_IdentityReplyCheck(void)
+{
+  if (!gblIdentity.replyActive) return;
+  if ((int32_t)(millis() - gblIdentity.replyNextAt) < 0) return;
+
+  if (gblIdentity.replySelector & 1)
+  { // Abilities first.
+    Tx_REPLY_ABILITIES_03(gblIdentity.replyTo);
+    gblIdentity.replySelector &= ~1;
+  }
+  else if (gblIdentity.replySelector & 2)
+  { // Then whoami.
+    Tx_REPLY_WHOAMI_03(gblIdentity.replyTo);
+    gblIdentity.replySelector &= ~2;
+  }
+  if (gblIdentity.replySelector == 0) { gblIdentity.replyActive = false; return; }
+  gblIdentity.replyNextAt = millis() + LINK_REPLY_SPACING_MS;
+}
+
+void Tx_REPLY_ABILITIES_03 (uint16_t _destination)
+{
+  // The abilities reply, 24 data bytes: this device's software version as
+  // 4 BCD bytes (the bytes read as the date), the abilities word composed
+  // from the Identity panel (most significant byte first, so a hex dump
+  // reads in dictionary order), the parent address (high byte first),
+  // then spare bytes, zero until a future field earns one. Byte count:
+  // 24 data bytes after a 2-byte MID; block 26; total 28.
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_ABILITIES_03, 28);   // Directed back to the asker.
+  uint32_t _version = WHAT_SOFTWARE_VERSION;
+  for (int8_t _i = 3; _i >= 0; _i--)
+  {
+    uint8_t _pair = _version % 100;
+    _WHAT_Tx_Packet.payload[_index + _i] = ((_pair / 10) << 4) | (_pair % 10);
+    _version /= 100;
+  }
+  _index += 4;
+  for (int8_t _i = 7; _i >= 0; _i--)
+    _WHAT_Tx_Packet.payload[_index++] = (WHAT_ABILITY_WORD >> (_i * 8)) & 0xFF;
+  _WHAT_Tx_Packet.payload[_index++] = highByte(gblNetwork.parentAddress);
+  _WHAT_Tx_Packet.payload[_index++] = lowByte(gblNetwork.parentAddress);
+  for (uint8_t _i = 0; _i < 10; _i++)
+    _WHAT_Tx_Packet.payload[_index++] = 0;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+   #ifdef IDENTITY_MONITOR
+   WHAT_MonHex(F("REPLY abilities to "), _destination);
+   #endif
+}
+
+void Tx_REPLY_WHOAMI_03 (uint16_t _destination)
+{
+  // The whoami reply: the node's live name (gblIdentity.whoami - the
+  // EEPROM name when one is set, else the factory name) as bytes ending
+  // in a 0 byte. Byte count: name + 1 data bytes after a 2-byte MID;
+  // total 4 + name + 1. The 24-character cap (panel guard on the factory
+  // name, length check on SET_WHOAMI_03) means this always fits one packet.
+  uint8_t _len = strlen(gblIdentity.whoami);
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_WHOAMI_03, 4 + _len + 1);   // Directed back to the asker.
+  for (uint8_t _i = 0; _i < _len; _i++)
+    _WHAT_Tx_Packet.payload[_index++] = gblIdentity.whoami[_i];
+  _WHAT_Tx_Packet.payload[_index++] = 0;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+   #ifdef IDENTITY_MONITOR
+   WHAT_MonHex(F("REPLY whoami to "), _destination);
+   #endif
+}
+
+void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector)
+{
+  // The asking half, for configurator apps: _destination is one unit, or
+  // 0xFFFF to census every member; _selector is the parts mask (1
+  // abilities, 2 whoami, 3 both). Byte count: 1 data byte after a 2-byte
+  // MID; block 4; total 5 - the same arithmetic as Tx_GET_LINK_ENTRY_03.
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_IDENTITY_03, 5);
+  _WHAT_Tx_Packet.payload[_index++] = _selector;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+
+void WHAT_LoadWhoami(void)
+{
+  // Boot (Dec 1, 2026): the EEPROM name wins when its magic is good, else
+  // the factory name from the Identity panel. A preemie reset never
+  // touches the block (Gary's ruling, Dec 1, 2026): the label belongs to
+  // the room, not the network. Only an EEPROM layout change (the used
+  // value) wipes it, along with everything else.
+  if ((EEPROM.read(EEPROM_WHOAMI_LOCATION) == WHAT_WHOAMI_MAGIC1) && (EEPROM.read(EEPROM_WHOAMI_LOCATION + 1) == WHAT_WHOAMI_MAGIC2))
+  {
+    for (uint8_t _i = 0; _i < 25; _i++)
+      gblIdentity.whoami[_i] = EEPROM.read(EEPROM_WHOAMI_LOCATION + 2 + _i);
+    gblIdentity.whoami[24] = 0;  // Never trust the block to be terminated.
+  }
+  else
+  {
+    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+  }
+   #ifdef BOOT_VERBOSE
+   Serial.print(F("WHOAMI: ")); Serial.println(gblIdentity.whoami);
+   #endif
+}
+
+void WHAT_StoreWhoami(void)
+{
+  // Persist the live name behind its magic (27 bytes: 2 magic + 25 name).
+  EEPROM.write(EEPROM_WHOAMI_LOCATION, WHAT_WHOAMI_MAGIC1);
+  EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, WHAT_WHOAMI_MAGIC2);
+  for (uint8_t _i = 0; _i < 25; _i++)
+    EEPROM.write(EEPROM_WHOAMI_LOCATION + 2 + _i, gblIdentity.whoami[_i]);
+}
+
+void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;  // Directed only - a broadcast rename is never honoured.
+  // The name is the bytes from the data start to the first 0. No 0 within
+  // 25 bytes means the name runs past the 24-character cap (or the packet
+  // is malformed): refuse it whole rather than truncate somebody's label.
+  uint8_t _len = 0;
+  while ((_len < 25) && (_WHAT_Rx_Packet.payload[_index + 3 + _len] != 0)) _len++;
+  if (_len > 24) return;
+  if (_len == 0)
+  { // An empty name erases the EEPROM override - back to the factory name.
+    EEPROM.write(EEPROM_WHOAMI_LOCATION, 0xFF);
+    EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, 0xFF);
+    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+  }
+  else
+  {
+    for (uint8_t _i = 0; _i < _len; _i++)
+      gblIdentity.whoami[_i] = _WHAT_Rx_Packet.payload[_index + 3 + _i];
+    gblIdentity.whoami[_len] = 0;
+    WHAT_StoreWhoami();
+  }
+   #ifdef IDENTITY_MONITOR
+   WHAT_MonHex(F("SET whoami from "), _WHAT_Rx_Packet.sourceaddress);
+   #endif
+  Tx_REPLY_WHOAMI_03(_WHAT_Rx_Packet.sourceaddress);  // Confirm with the name now in force.
+}
+
+void Tx_SET_WHOAMI_03 (uint16_t _destination, const char *_name)
+{
+  // The renaming half, for configurator apps: DIRECTED at one unit (the
+  // receiver refuses a broadcast rename). An empty name erases the unit's
+  // EEPROM name - back to its factory name. Names over 24 characters are
+  // refused here too; the receiver would refuse them anyway. Byte count:
+  // name + 1 data bytes after a 2-byte MID; total 4 + name + 1.
+  uint8_t _len = strlen(_name);
+  if (_len > 24) return;
+  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_WHOAMI_03, 4 + _len + 1);
+  for (uint8_t _i = 0; _i < _len; _i++)
+    _WHAT_Tx_Packet.payload[_index++] = _name[_i];
+  _WHAT_Tx_Packet.payload[_index++] = 0;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+
 
 // *************************************************************************
 // TOC Link entry helpers
