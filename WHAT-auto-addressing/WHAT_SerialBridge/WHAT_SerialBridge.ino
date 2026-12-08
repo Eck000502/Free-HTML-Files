@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120503   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120708   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -66,7 +66,7 @@
 // unit's own identity replies report the panel as it stands. The panel
 // lives in a base file, so changing it is a base edit, not an app edit.
 
-#define USED_EEPROM_VALUE 0x7D   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7D to match the Nov 24, 2026 base EEPROM layout - 32-bit latchkeys.) The base reads this define from the app file.
+#define USED_EEPROM_VALUE 0x7F   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7F, Dec 8, 2026: bumped from 0x7E because base 26120708 removed the ChildType Security field - the EEPROM child record shrank 9 -> 7 bytes and the link/whoami blocks moved, so every unit reloads defaults once and starts from a known state.) The base reads this define from the app file.
 
 #define NANO_REMOTE_BOARD  1
 
