@@ -945,6 +945,7 @@ void  WHATHouseKeeping(void)
       WHAT_TransmitPacket(_WHAT_Tx_Packet);
       #ifdef PROOF_MONITOR
       WHAT_MonHex(F("proof challenge "), gblNetwork.children[_i].ChildAddress);
+      Serial.print(F("proof nonce sent ")); Serial.println(gblNetwork.childProofNonce[_i], HEX);   // DIAGNOSTIC (Dec 8, 2026): the exact nonce this challenge carries - compared against the answer print in Rx_REPLY_PROOF_03.
       #endif
     }
   }
@@ -2314,6 +2315,22 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  #ifdef PROOF_MONITOR
+  { // DIAGNOSTIC (Dec 8, 2026): prove this handler runs, and show the nonce the answer carries next to the outstanding attempt it should bind to. The Dec 8 bench showed answers arriving with NO verdict print at all - every verdict path prints, so the exit must be a silent one; this print sits before all of them.
+    uint32_t _dbgNonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+    Serial.print(F("proof answer nonce ")); Serial.print(_dbgNonce, HEX);
+    for (uint8_t _di = 1; _di < ChildMaxIndex; _di++)
+    {
+      if (gblNetwork.children[_di].ChildAddress == _WHAT_Rx_Packet.sourceaddress)
+      {
+        Serial.print(F(" slot ")); Serial.print(_di);
+        Serial.print(F(" unproven ")); Serial.print(gblNetwork.childUnproven[_di] ? 1 : 0);
+        Serial.print(F(" outstanding ")); Serial.print(gblNetwork.childProofNonce[_di], HEX);
+      }
+    }
+    Serial.println();
+  }
+  #endif
   // SILVER (Dec 3, 2026): an answer from my PARENT's address settles MY
   // challenge of it (child-challenges-parent) - it is never a child's
   // answer, so it is judged here, before the child-slot scan below. The
