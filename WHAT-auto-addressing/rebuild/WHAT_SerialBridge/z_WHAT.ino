@@ -61,9 +61,6 @@
 
 // TOC Individual Recieve messages
       //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
-    #ifdef WHAT_TAP
-    WHAT_TapDump();  // MONITOR TAP (Dec 5, 2026): dump the frame into the tap ring (gblTapRing) before the base decides whether it is for this unit.
-    #endif
 // TOC Identify the message type and act accordingly
   // TOC Rx Beacon message
   // TOC Rx Data message
@@ -549,6 +546,9 @@ void RX_WHAT (void)
   static uint8_t _st_RxbufferIndex = 0;
   if (WHAT_Buffer_RX(gblQueues.rxPacket,_st_RxbufferIndex) )
   { //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
+    #ifdef WHAT_TAP
+    WHAT_TapDump();  // MONITOR TAP (Dec 5, 2026): dump the frame into the tap ring (gblTapRing) before the base decides whether it is for this unit.
+    #endif
     #ifdef RX_MONITOR
     Serial.print(F("\nRx WHAT"));
     #endif
