@@ -934,11 +934,12 @@ void  WHATHouseKeeping(void)
       gblNetwork.childProofNonce[_i] = 0;   // Force a fresh challenge below.
       gblNetwork.childProofSentAt[_i] = 0;
     }
-    if (gblNetwork.childUnproven[_i] && ((gblNetwork.childProofNonce[_i] == 0 && gblNetwork.childProofSentAt[_i] == 0) || (uint32_t)(millis() - gblNetwork.childProofSentAt[_i]) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    if (gblNetwork.childUnproven[_i] && ((gblNetwork.childProofNonce[_i] == 0 && gblNetwork.childProofSentAt[_i] == 0) || (uint32_t)(millis() - gblNetwork.childProofSentAt[_i]) >= (uint32_t)WHAT_PROOF_RETRY_MS) && (uint32_t)(millis() - gblNetwork.childProofLastTxAt) >= (uint32_t)WHAT_PROOF_RATE_LIMIT_MS)
     { // First challenge of an armed return (the trigger above zeroed both fields), or the last attempt has had its full retry interval - answered-and-failed attempts included, because the reply handler stamps SentAt when it settles one. BRAKE (Dec 7, 2026): a failed answer used to zero the nonce into an instant re-challenge, so an unmatchable record spun this exchange at full loop speed and flooded the network. (Re-)challenge with a fresh nonce:
       gblNetwork.childProofNonce[_i] = WHAT_Random32();
       if (gblNetwork.childProofNonce[_i] == 0) gblNetwork.childProofNonce[_i] = 1;  // 0 means "none outstanding".
       gblNetwork.childProofSentAt[_i] = millis();
+      gblNetwork.childProofLastTxAt = millis();   // RATE LIMIT (Dec 8, 2026): the hard floor's stamp - transmit time only, nothing else writes it.
       WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
       uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, gblNetwork.children[_i].ChildAddress, mySourceAddress, REQUEST_PROOF_03, 8);   // Directed to the returning child.
       WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, gblNetwork.childProofNonce[_i]); _pIndex += 4;
@@ -991,11 +992,12 @@ void  WHATHouseKeeping(void)
       gblNetwork.parentProofNonce = 0;   // Force a fresh challenge below.
       gblNetwork.parentProofSentAt = 0;
     }
-    if (gblNetwork.parentUnproven && ((gblNetwork.parentProofNonce == 0 && gblNetwork.parentProofSentAt == 0) || (uint32_t)(millis() - gblNetwork.parentProofSentAt) >= (uint32_t)WHAT_PROOF_RETRY_MS))
+    if (gblNetwork.parentUnproven && ((gblNetwork.parentProofNonce == 0 && gblNetwork.parentProofSentAt == 0) || (uint32_t)(millis() - gblNetwork.parentProofSentAt) >= (uint32_t)WHAT_PROOF_RETRY_MS) && (uint32_t)(millis() - gblNetwork.parentProofLastTxAt) >= (uint32_t)WHAT_PROOF_RATE_LIMIT_MS)
     { // First challenge of an armed return, or the last attempt has had its full retry interval - the BRAKE of Dec 7, 2026 applies here too (the reply handler stamps parentProofSentAt when it settles a failed attempt). (Re-)challenge with a fresh nonce:
       gblNetwork.parentProofNonce = WHAT_Random32();
       if (gblNetwork.parentProofNonce == 0) gblNetwork.parentProofNonce = 1;  // 0 means "none outstanding".
       gblNetwork.parentProofSentAt = millis();
+      gblNetwork.parentProofLastTxAt = millis();   // RATE LIMIT (Dec 8, 2026): the hard floor's stamp - transmit time only, nothing else writes it.
       WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
       uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, gblNetwork.parentAddress, mySourceAddress, REQUEST_PROOF_03, 8);   // Directed to the claimant at my parent's address.
       WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, gblNetwork.parentProofNonce); _pIndex += 4;
@@ -2266,6 +2268,8 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
+  // RATE LIMIT (Dec 8, 2026, Gary's call): at most one answer per challenger per WHAT_PROOF_RATE_LIMIT_MS. Answers are idempotent and an unsatisfied challenger retries on its own brake, so a skipped answer costs nothing - and a challenge flood can no longer become an answer flood.
+  if ((_WHAT_Rx_Packet.sourceaddress == gblNetwork.proofLastAnswerFor) && ((uint32_t)(millis() - gblNetwork.proofLastAnswerAt) < (uint32_t)WHAT_PROOF_RATE_LIMIT_MS)) return;
   if (gblMailbox.networkState != WHAT_NET_ALIVE) return;            // Only a member answers.
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
   uint32_t _key;
@@ -2289,6 +2293,8 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(_key, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
+  gblNetwork.proofLastAnswerFor = _WHAT_Rx_Packet.sourceaddress;   // RATE LIMIT (Dec 8, 2026): stamp the answer for the floor at this handler's entry.
+  gblNetwork.proofLastAnswerAt = millis();
   if (_fromParent)
   { // Only answers to my parent are recorded: proofLastNonce validates my parent's rejections, and a child's challenge must not overwrite the attempt my parent may still be judging.
     gblNetwork.proofLastNonce = _nonce;
