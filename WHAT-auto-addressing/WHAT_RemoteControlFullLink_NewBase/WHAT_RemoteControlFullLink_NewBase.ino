@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26120703   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26120708   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // NEWBASE FOLDER (Dec 7, 2026, Gary's direction): this folder is the
 // old FullLink application (WHAT_RemoteControlFullLink.ino, carried
@@ -51,7 +51,7 @@
 // (Loop_SendData) are what other devices' entries listen to: a source
 // needs no link code at all.
 
-#define USED_EEPROM_VALUE 0x7D   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7D to match the Nov 24, 2026 base EEPROM layout - 32-bit latchkeys.)
+#define USED_EEPROM_VALUE 0x7F   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7F, Dec 8, 2026: bumped from 0x7E because base 26120708 removed the ChildType Security field - the EEPROM child record shrank 9 -> 7 bytes and the link/whoami blocks moved, so every unit reloads defaults once and starts from a known state.)
 
 // PORTED to the WHAT_Remote base, Nov 24, 2026 (Muse, at Gary's direction):
 // This app file is the Nov 11, 2026 fixed RemoteControl (all FIXED: changes kept),
@@ -414,8 +414,11 @@ void Loop_LinkApplyOutputs(void)
   //  - a BROADCAST the table names: entries drove outputs - copy the
   //    table's values to the PWM duties (a digital entry's 0/100 renders
   //    as a duty too - the FET cannot tell the difference);
-  //  - a packet DIRECTED at this device: this app's original direct
-  //    control, through the handlers below, exactly as before links.
+  //  - a packet DIRECTED at this device no longer applies directly
+  //    (Dec 8, 2026, Gary's ruling - the legacy direct-apply path was
+  //    removed): outputs answer through link entries only. The old
+  //    Rx_CMD_PWM01_04_FET / Rx_CMD_DIG01_04_FET handlers remain in this
+  //    file, unreferenced, in case direct control is ever wanted back.
   //  - a broadcast naming no entry never reaches this function.
   if (gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED)
   {
@@ -424,16 +427,6 @@ void Loop_LinkApplyOutputs(void)
     PWM_OUT_1 = gblLinkIO.outputValue[0];
     PWM_OUT_2 = gblLinkIO.outputValue[1];
     PWM_OUT_3 = gblLinkIO.outputValue[2];
-  }
-  else if (gblLinkRxFlags.f_LINK_LEGACY_PWM)
-  {
-    gblLinkRxFlags.f_LINK_LEGACY_PWM = false;
-    Rx_CMD_PWM01_04_FET();
-  }
-  else if (gblLinkRxFlags.f_LINK_LEGACY_DIG)
-  {
-    gblLinkRxFlags.f_LINK_LEGACY_DIG = false;
-    Rx_CMD_DIG01_04_FET();
   }
 }
 
