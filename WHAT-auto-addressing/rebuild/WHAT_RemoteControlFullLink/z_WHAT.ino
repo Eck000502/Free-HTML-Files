@@ -2512,8 +2512,8 @@ void WHAT_StateCheck(void)
         }
       }
     // TOC Handle Light color based on network status
-    // Same fast green flash as the activation wait.
-      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 50 );
+    // Solid green (Dec 8, 2026, Gary): the second press has been TAKEN - the lamp changes the moment the press registers, so the operator can see the press landed. The armed wait above keeps the fast flash; this state holds solid until the wipe completes.
+      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 1000,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 1000 );
     }//  break;
 
     if(gblMailbox.networkState == WHAT_PREEMIE_RESTORED )//     case WHAT_PREEMIE_RESTORED:
