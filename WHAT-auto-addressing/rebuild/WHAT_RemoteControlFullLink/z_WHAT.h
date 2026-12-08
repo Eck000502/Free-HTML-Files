@@ -1,11 +1,13 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120802
+#define WHAT_SOFTWARE_VERSION 26120803
 
 // ***************************
 // TableOfContents:
 // TOC Monitor switches
+// TOC Identity panel
+// TOC Identity state
 // TOC Light colors
 // TOC Network states
 // TOC Mailbox
@@ -51,10 +53,42 @@
 #define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it.
 #define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
-#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build.
+//#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
+//#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
 //#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
 //#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Off at Gary's request for a cleaner serial log; the raw packet dump (DX_ONLY) and the join narrative (CHILD_MONITOR) stay on.
+
+// TOC Identity panel
+// IDENTITY PANEL (Dec 1, 2026, Gary's design): this folder's WHOAMI name and ability
+// counts - the whole identity a configurator can ask for, in one visible place. Each
+// app folder carries its OWN panel in its own z_WHAT.h: set the name and the counts
+// to what THIS board actually is. Declare what the board has, not what the code could
+// do - identity is self-declared, and a configurator trusts it exactly like the name.
+// Counts above 15 saturate at 15 ("15 or more") when the word is composed.
+#define WHAT_WHOAMI        "WHAT Generic IO"   // Factory name, max 24 characters. A configurator can rename this node in the field (SET_WHOAMI_03); the EEPROM name then wins at boot and this stays the factory default it falls back to.
+#define WHAT_COUNT_TMPTR    1
+#define WHAT_COUNT_AI      3
+#define WHAT_COUNT_DI      3
+#define WHAT_COUNT_DO      3
+#define WHAT_COUNT_LED     0
+#define WHAT_COUNT_RGB     1
+#define WHAT_COUNT_FET_LOW 3
+#define WHAT_COUNT_FET_HI  0
+#define WHAT_COUNT_TRIAC   0
+#define WHAT_COUNT_PWM     0
+#define WHAT_COUNT_DISP    0
+// The factory name as a flash string, composed from the panel (the base serves THIS,
+// or the EEPROM name when one is set). The length check enforces the 24-character cap
+// at compile time: a longer name simply does not build.
+const char WHAT_WHOAMI_DEFAULT[] PROGMEM = WHAT_WHOAMI;
+typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : -1];
+// The abilities word, composed at compile time from the counts above and the Ability
+// dictionary positions (z_WHAT_Command.h). This node: 13 33 01 30 00 00 00 00.
+#define WHAT_WHOAMI_MAGIC1 0x57   // 'W' - guards the EEPROM whoami block (at EEPROM_WHOAMI_LOCATION, z_WHAT.ino): EEPROM written before the block existed has no magic, and the node falls back to its factory name instead of a garbage one.
+#define WHAT_WHOAMI_MAGIC2 0x31   // '1' - whoami block layout version 1.
+#define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TMPTR, WHAT_COUNT_TMPTR) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
+
 
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project.
 #include "z_WHAT_Command.h"
@@ -604,6 +638,23 @@ struct WHAT_LinkRxFlags
   bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
 };
 WHAT_LinkRxFlags gblLinkRxFlags;
+
+// TOC Identity state
+// Group: WHAT_Identity (instance gblIdentity) - the identity reply state.
+// A received GET_IDENTITY_03 arms this; WHAT_IdentityReplyCheck() paces the
+// replies out (abilities first, then whoami, LINK_REPLY_SPACING_MS apart) so
+// a broadcast GET does not make every unit answer in the same instant - the
+// link census idiom, shared numbers and all.
+struct WHAT_Identity
+{
+  bool     replyActive = false;
+  uint16_t replyTo = 0xFFFF;      // The asker, answered directed.
+  uint8_t  replySelector = 0;     // Parts still owed: bit 1 abilities, bit 2 whoami.
+  uint32_t replyNextAt = 0;
+  char     whoami[25];            // The live name (24 chars + 0): the EEPROM name when one is set, else the factory name from the Identity panel. Loaded at boot by WHAT_LoadWhoami.
+};
+WHAT_Identity gblIdentity;
+
 
 // TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300
