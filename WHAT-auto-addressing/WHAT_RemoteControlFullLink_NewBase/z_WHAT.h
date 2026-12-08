@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120705
+#define WHAT_SOFTWARE_VERSION 26120707
 
 // ***************************
 // TableOfContents:
@@ -339,11 +339,14 @@ struct WHAT_Network
   // RETURN PROOF (Nov 29, 2026): parent-side challenge state, one set per child slot (slot 0 unused). RAM ONLY, like childLastHeard - a power cycle starts every child unchallenged inside its boot grace, and a parent that rebooted has seen no loss, so it issues no challenge (Gary's trigger rule: return-from-lost only).
   uint32_t childProofNonce[ChildMaxIndex];   // The outstanding challenge nonce for this slot; 0 = no challenge outstanding.
   uint32_t childProofSentAt[ChildMaxIndex];  // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
+  uint32_t childProofLastTxAt = 0;  // RATE LIMIT (Dec 8, 2026): millis() of the last child challenge actually transmitted, any slot - the hard floor under the child-watch challenge rate. Stamped only at transmit.
   bool childUnproven[ChildMaxIndex];         // This child was lost and has been heard again, but has not yet proven it holds the slot's latchkey: it still counts as LOST (Amber) until a REPLY_PROOF_03 verifies.
   bool childWasLost[ChildMaxIndex];          // This slot has been observed lost since the child was last proven - arms the return challenge when its traffic resumes.
   // RETURN PROOF (Nov 29, 2026): child-side state for MY edge to my parent. RAM ONLY.
   uint32_t proofLastNonce = 0;      // The nonce of the last challenge I answered (0 = none). A REJECT_PROOF_03 counts only if it names this nonce and the exact proof I computed for it.
   uint32_t proofAnsweredAt = 0;     // millis() of my last answer - a rejection strike expires if no rejection follows within WHAT_PROOF_REJECT_WINDOW_MS.
+  uint32_t proofLastAnswerAt = 0;   // RATE LIMIT (Dec 8, 2026): millis() of my last REPLY_PROOF_03 answer to any challenger - separate from proofAnsweredAt above, which tracks only answers to my parent for the rejection window.
+  uint16_t proofLastAnswerFor = 0xFFFF;  // RATE LIMIT (Dec 8, 2026): the challenger my last answer went to - the answer floor applies per challenger.
   uint8_t proofRejectCount = 0;     // Consecutive rejections of my answers. At WHAT_PROOF_MAX_REJECTS my claim to my address is dead and I resign to preemie (Gary's hara-kiri, Nov 28, 2026).
   // SILVER (Dec 3, 2026): I watch my parent the way my parent watches me. RAM ONLY, like childLastHeard - a power cycle starts the watch fresh inside the boot grace WHAT_begin stamps.
   uint32_t parentLastHeardAt = 0;   // millis() of the last traffic heard from my parent's address.
@@ -351,6 +354,7 @@ struct WHAT_Network
   bool parentUnproven = false;      // My parent's address has been heard again after a loss, but the claimant has not yet proven it holds our latchkey: I am an orphan until a REPLY_PROOF_03 verifies.
   uint32_t parentProofNonce = 0;    // The outstanding challenge nonce to my parent; 0 = no challenge outstanding.
   uint32_t parentProofSentAt = 0;   // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
+  uint32_t parentProofLastTxAt = 0;  // RATE LIMIT (Dec 8, 2026): millis() of the last parent challenge actually transmitted - the hard floor under the parent-watch challenge rate. Stamped only at transmit.
   bool hasChildren = false;         // quick check (during message forwarding) to see if this device has children.
                                     // This device does not need to forward any messages if it does not have children.
                                     // See WHAT.ino/RX_WHAT (after switch)
@@ -399,6 +403,13 @@ WHAT_Network gblNetwork;
 // sent accidentally, and a jokester who can forge one rejection can forge
 // two just as easily. One is a trustworthy signal.
 #define WHAT_PROOF_MAX_REJECTS 1
+// PROOF RATE LIMIT (Dec 8, 2026, Gary's call): the hard floor under the
+// return-proof exchange - at most one challenge per watch and one answer
+// per challenger per interval, whatever the attempt state does. The retry
+// brake paces retries of an attempt; this floor is stamped ONLY at
+// transmit and no arm, verdict or reject path can reset it, so a state
+// fault that re-arms attempts cannot turn into a message flood.
+#define WHAT_PROOF_RATE_LIMIT_MS 1000
 
 // The network-alive deadline stays a standalone global, NOT a member of gblNetwork:
 // its value is millis()+20000 - a runtime value, not a compile-time constant. Putting it
