@@ -1,0 +1,717 @@
+
+#ifndef __WHAT_h
+#define __WHAT_h
+#define WHAT_SOFTWARE_VERSION 26120704
+
+// ***************************
+// TableOfContents:
+// TOC Monitor switches
+// TOC Identity panel
+// TOC Identity state
+// TOC Light colors
+// TOC Network states
+// TOC Mailbox
+// TOC Joining state
+// TOC Child record
+// TOC Network
+// TOC Heartbeat and lost timing
+// TOC Packet
+// TOC Queues
+// TOC Message registry
+// TOC Link configuration
+// TOC Link entry
+// TOC Link entry EEPROM layout
+// TOC Link IO
+// TOC Link table
+// TOC Link receive flags
+// TOC Packet address map
+// ***************************
+// This revision requires library to set BBREG2 or it will not work. 
+
+//#include "z_WHAT.h"  // Wireless zigbee communications.
+//WHAT_begin(bool *_network_button, uint8_t *_network_light); // WHAT.ino -  Configures and autoaddresses Wireless Home Automation and Telemetry
+//Loop_WHAT(void) // WHAT.ino -  Monitors and communicates for Wireless Home Automation and Telemetry
+/* Define these in the main program: */
+//#define WHAT_CHIP_SELECT 7   // Hardware chip select pin
+//Mrf24j mrf(WHAT_CHIP_SELECT);
+//WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
+/* Define these in the main program: */
+
+//#define WHAT_CHIP_SELECT ZIGBEE_CS   // Hardware chip select pin
+#define EEPROM_WHAT_LOCATION 0x6 // redefine if this EEPROM address is used by other routines.
+//#define EEPROM_WHAT_SHOW_VALUES true // At the end of reading and writing, this prints all EEPROM values to the monitor.
+#define AUTO_ADDRESSING true    // If this is commented out, auto-addressing is disabled.
+// Serial monitor switches for the WHAT infrastructure prints.
+// MONITOR SLICING (Dec 1, 2026, Gary's call, this folder): the old bench set
+// (CHILD_MONITOR + CHILD_VERBOSE + LINK_MONITOR all ON) cost 4,622 bytes of
+// flash - measured 30,698 with them on, 26,076 with them off. Most of the
+// issues they chased are resolved, so the catch-all is now sliced by problem
+// area and EVERY switch defaults OFF: dial in only the monitor for the
+// problem in front of you. Costs below are the Dec 1, 2026 audit figures
+// (the old combined switches); each sliced switch costs only its own part.
+// TOC Monitor switches
+//#define RX_MONITOR true     // Raw received-message display. Dial in for: is it even hearing?
+//#define TX_MONITOR true     // Raw transmitted-message display.
+//#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
+//#define JOIN_MONITOR true   // SLICED (Dec 1, 2026): founding, preemie search, claim check, allow, propose, accept, join-complete, new-child offers - both sides of a join. Dial in for: they won't form / won't join. (Was the join half of CHILD_MONITOR.)
+//#define CHILD_MONITOR true  // SLICED (Dec 1, 2026, narrowed): child table changes, child lost (Amber), abandon + preemie-reset ritual, housekeeping, network error states. Dial in for: children vanish / slots wrong / a unit won't let go. (The join and proof prints that used to ride this switch have their own now.)
+//#define PROOF_MONITOR true  // RETURN PROOF (Nov 29, 2026): the return-proof exchange only (challenge / answered / accepted / failed / rejected / resigning). SLICED (Dec 1, 2026): proof prints ride this switch ALONE - they no longer ride CHILD_MONITOR too. Dial in for: a return was rejected.
+//#define BOOT_VERBOSE true   // SLICED (Dec 1, 2026): boot identity census, EEPROM restore/store prints, child-slot scan. Renamed from CHILD_VERBOSE - its StateCheck sites were join diagnostics and moved to JOIN_MONITOR; what remains is the boot/EEPROM half, which cracked two bench mysteries (Nov 30, 2026) and now defaults off, solved. Dial in for: it boots as the wrong thing.
+//#define LINK_MONITOR 1      // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices) plus the WHAT_LINKING state print. Dial in for: links dispatch wrong.
+//#define LINK_VERBOSE 1      // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
+//#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
+//#define MATCH_MONITOR true  // PROPOSED (Nov 25, 2026): per-message match confirmations (pan / destination / MID match and compare lines). Dial in for: packets arrive but nothing matches.
+//#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
+
+// TOC Identity panel
+// IDENTITY PANEL (Dec 1, 2026, Gary's design): this folder's WHOAMI name and ability
+// counts - the whole identity a configurator can ask for, in one visible place. Each
+// app folder carries its OWN panel in its own z_WHAT.h: set the name and the counts
+// to what THIS board actually is. Declare what the board has, not what the code could
+// do - identity is self-declared, and a configurator trusts it exactly like the name.
+// Counts above 15 saturate at 15 ("15 or more") when the word is composed.
+#define WHAT_WHOAMI        "WHAT Generic IO"   // Factory name, max 24 characters. A configurator can rename this node in the field (SET_WHOAMI_03); the EEPROM name then wins at boot and this stays the factory default it falls back to.
+#define WHAT_COUNT_TMPTR    1
+#define WHAT_COUNT_AI      3
+#define WHAT_COUNT_DI      3
+#define WHAT_COUNT_DO      3
+#define WHAT_COUNT_LED     0
+#define WHAT_COUNT_RGB     1
+#define WHAT_COUNT_FET_LOW 3
+#define WHAT_COUNT_FET_HI  0
+#define WHAT_COUNT_TRIAC   0
+#define WHAT_COUNT_PWM     0
+#define WHAT_COUNT_DISP    0
+// The factory name as a flash string, composed from the panel (the base serves THIS,
+// or the EEPROM name when one is set). The length check enforces the 24-character cap
+// at compile time: a longer name simply does not build.
+const char WHAT_WHOAMI_DEFAULT[] PROGMEM = WHAT_WHOAMI;
+typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : -1];
+// The abilities word, composed at compile time from the counts above and the Ability
+// dictionary positions (z_WHAT_Command.h). This node: 13 33 01 30 00 00 00 00.
+#define WHAT_WHOAMI_MAGIC1 0x57   // 'W' - guards the EEPROM whoami block (at EEPROM_WHOAMI_LOCATION, z_WHAT.ino): EEPROM written before the block existed has no magic, and the node falls back to its factory name instead of a garbage one.
+#define WHAT_WHOAMI_MAGIC2 0x31   // '1' - whoami block layout version 1.
+#define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TMPTR, WHAT_COUNT_TMPTR) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
+
+#include <mrf24j_G.h> // *****************  trying to remove this from the final project.
+#include "z_WHAT_Command.h"
+
+
+/*
+ * Allows Zigbee communications.
+ * Easy message reception can be handled through a registration process.
+ *  RegisterZIGMessage (uint16_t PANID_Mask, uint16_t PANID_Value, uint16_t Dest_Mask, uint16_t Dest_Value, uint16_t Source_Mask, uint16_t Source_Value, void(*callback)(ZIG_Packet))
+ *  the "callback" is the function that is called when the specified message arrives. 
+
+ * I pulled the useful information from the mrf24jmodule library into this file.
+ * Without needing the library, this file initializes the mrf24j module, and will establish "WHAT" communications
+ * including:
+ *    - Network creation
+ *    - Joining to network (with auto-addressing)
+ *    - child/parent protocols
+ *    - MessageID registration, monitoring, reception and callback.
+
+*/
+
+
+// * EXAMPLE Button/Light Interface Routine.
+// *  A version of this should be placed in your MAIN program.
+// *  The networking architecture requires that the user physically accept
+// *  the addition of new devices, which gives a semblance of security.
+// *  
+//void Loop_Network_Button_Light(void)    // checks the RAW button reserved for networking, and outputs the light state.
+//{
+//  /*  This does not make sense at first, however by operating the network button and light
+//   *   through variables, the Zigbee is passed a pointer to the variables, and the actual 
+//   *   state of the light and button can be either hardwired, on a touchscreen, or even 
+//   *   completely remote through the Zigbee connection!  The variables are the virtual state
+//   *   of the input and output no matter what form that I/O takes.
+//
+//   */
+//  static uint8_t _LastNetworkLight = 255;   // initialize the value as invalid so it will get the initial color updated.
+//  
+//  //WHAT_NetworkButton = digitalRead(b_BUTTON_PIN);   // Read the state of the button designated for networking, and put it in the holding variable.
+//  btn_NETWORK();
+//
+//  //digitalWrite(b_BUTTON_LIGHT_PIN,WHAT_NetworkLight); //make the physical light reflect the state of the network light value.
+//
+//   if(_st_lastNetworkStateColor != gblMailbox.networkStateColor )
+//   {
+//     _st_lastNetworkStateColor = gblMailbox.networkStateColor;
+//     switch(gblMailbox.networkStateColor)
+//     {
+//       case WHAT_LIGHT_OFF:
+//         digitalWrite(b_RED_RGB_PIN,HIGH);   //Light off.
+//         digitalWrite(b_GREEN_RGB_PIN,HIGH); 
+//         digitalWrite(b_BLUE_RGB_PIN,HIGH);
+//         // Show_btn_NETWORK(/*Color of the button*/ILI9341_DARKGREY, /*Color of the text*/ILI9341_BLACK, /*line1 Text*/ "Network",/*line2 Text*/ "  OFF   ");
+//         break;
+      
+//      case WHAT_LIGHT_RED:
+//         digitalWrite(b_RED_RGB_PIN,LOW);    // Red light.
+//         digitalWrite(b_GREEN_RGB_PIN,HIGH); 
+//         digitalWrite(b_BLUE_RGB_PIN,HIGH);
+// //        Show_btn_NETWORK(/*Color of the button*/ILI9341_RED, /*Color of the text*/ILI9341_BLACK, /*line1 Text*/ "Network",/*line2 Text*/ "FAILED");
+//         break;
+ 
+//     case WHAT_LIGHT_GREEN:
+//         digitalWrite(b_RED_RGB_PIN,HIGH);  //Light Green
+//         digitalWrite(b_GREEN_RGB_PIN,LOW); 
+//         digitalWrite(b_BLUE_RGB_PIN,HIGH);
+//         // Show_btn_NETWORK(/*Color of the button*/ILI9341_DARK_RED, /*Color of the text*/ILI9341_BLACK, /*line1 Text*/ "Network",/*line2 Text*/ "PENDING");
+//         break;
+ 
+//     case WHAT_LIGHT_BLUE:
+//         digitalWrite(b_RED_RGB_PIN,HIGH);  //Light Blue
+//         digitalWrite(b_GREEN_RGB_PIN,HIGH); 
+//         digitalWrite(b_BLUE_RGB_PIN,LOW);
+//         // Show_btn_NETWORK(/*Color of the button*/ILI9341_DARK_RED, /*Color of the text*/ILI9341_BLACK, /*line1 Text*/ "Network",/*line2 Text*/ "PENDING");
+//         break;
+         
+//      default:
+//         Serial.print("Invalid Light State : 0x");Serial.println(gblMailbox.networkStateColor,HEX);
+//         gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
+//         break;   
+//     }
+//     Show_btn_NETWORK(/*Color of the button*/ILI9341_DARKGREEN, /*Color of the text*/ILI9341_BLACK, /*line1 Text*/ " Online ",/*line2 Text*/ String(gblNetwork.panID));
+//         break;
+
+
+#include <SPI.h>
+#include "z_WHAT_Command.h" //All command data bytes used with WHAT
+#include "z_mrf24j_Registers.h"
+
+//  **********************   Network Button and lights   **********************  //
+//#define NETWORK_LIGHT  A5
+//#define NETWORK_BUTTON A4
+
+// TOC Light colors
+enum WHAT_LedColor{
+  WHAT_LIGHT_OFF,
+  WHAT_LIGHT_RED,
+  WHAT_LIGHT_GREEN,
+  WHAT_LIGHT_BLUE,
+  WHAT_LIGHT_WHITE,   // PROPOSED (Nov 25, 2026): all three channels on. A preemie that powered on with its network button held shows steady WHITE while searching - "I am available to replace a missing unit."
+  WHAT_LIGHT_YELLOW  // RETURN PROOF (Nov 29, 2026): red + green. The Amber alert (Gary, Nov 28, 2026): the parent of a lost child blinks YELLOW, changed from RED so a lost child reads as a warning rather than a failure. Appended at the END of this enum - existing values must never move.
+};
+
+// TOC Network states
+enum WHAT_State{
+
+  WHAT_STARTUP,
+  WHAT_PRE_INVALID,
+  CHECK_PREEMIE_RESET,
+  WHAT_RESET_PREMIE_INITIATED,
+  WHAT_RESET_PREMIE_PENDING,
+  WHAT_RESET_PREMIE_AWAITING_ACTIVATION,
+
+  WHAT_PREEMIE_RESTORED,
+  WHAT_PRE_PREEMIE_NETWORK_SEARCH,  // Looking to see if a network is seen.
+  WHAT_PREEMIE_NETWORK_SEARCH,    // Looking to see if a network is seen.
+  WHAT_NETWORK_SEEN,      // An existing network is seen, but no actions have been taken to join it yet.
+  WHAT_NETWORK_SEEN_WAIT, // Preemie sees an existing network, and is collecting offered child addresses while waiting for net button press.
+  WHAT_NETWORK_CREATING,  // Fast blue toggle while creating the network (evaluating PANIDs - Gary's lamp scheme, Dec 7, 2026).
+  WHAT_NETWORK_CREATED,   // This device created the network and is the Master Parent Node 0000
+  WHAT_PRE_NETWORK_ALLOW_PREEMIE_04,
+  WHAT_NETWORK_JOINING,   // This device is joining the network.
+  WHAT_PRE_NETWORK_ABORT,
+  WHAT_NETWORK_ABORT,
+  WHAT_PRE_CONFIRM_NEW_CHILD,
+  WHAT_CONFIRM_NEW_CHILD,    
+  WHAT_NEW_CHILD_CONFIRMED,
+
+
+  /*When a device is a part of a network: */
+  WHAT_PRE_NEW_CHILD_REQ,
+  WHAT_NEW_CHILD_REQ,     // A device is asking to be a child of this device.
+  WHAT_NEW_CHILD_ALLOWED, // A device is asking to be a child of this device.
+  WHAT_PRE_NEW_CHILD_OFFER, // Sending an offered child address.
+  WHAT_NEW_CHILD_OFFER,
+
+   /*Forming Network values */
+  WHAT_PRE_NEW_NETWORK_ACK,
+ WHAT_NETWORK_NONE,      // Network has timed out.
+  WHAT_PRE_NETWORK_ERROR,
+  WHAT_NETWORK_ERROR,     // Network Connection Error
+  WHAT_NETWORK_ERROR_WAIT,  // Holds the light blinking red for a few seconds.
+  WHAT_PRE_NET_ALIVE,
+  WHAT_NET_ALIVE,         // A device is connected to an active network.
+  WHAT_LINKING,         // This is only used if z_WHAT_FullLink.h is included.
+
+  // PROPOSED (Nov 25, 2026): appended at the END of the enum so every existing
+  // state's number - which Gary reads in the serial logs - stays unchanged.
+  WHAT_REPLACE_INTENT_CHECK,        // A preemie powered on with its button held: validating the hold before declaring replacement intent.
+  WHAT_RESET_PREMIE_AWAITING_CONFIRM  // A leaver has sent ABANDON_CHILD_05 and is waiting (bounded retries) for the parent's REPLY_ABANDON_CONFIRM_03 before wiping itself.
+
+};
+
+// Group: WHAT_Mailbox (instance gblMailbox) - the app <-> WHAT core interface.
+// Only the application layer and the WHAT core touch these, each in one direction.
+// TOC Mailbox
+struct WHAT_Mailbox
+{
+  bool networkButton = 0;                    // App writes, WHAT reads: state of the physical or virtual network button.
+  WHAT_State networkState = WHAT_STARTUP;    // WHAT writes, app may display: current network status.
+  WHAT_LedColor networkStateColor = WHAT_LIGHT_OFF; // WHAT writes, app renders: network light color (RGB pins, or a screen section).
+  bool childLost = false;                    // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - at least one of this device's children has been silent past WHAT_CHILD_LOST_MS. The core blinks the network light YELLOW (the Amber alert, Gary Nov 28, 2026 - RED before Nov 29, 2026) while this is set; an app with a richer display may show more.
+  uint16_t childLostAddress = 0xFFFF;        // WHAT writes, app may display: PROPOSED (Nov 25, 2026) - the indicated lost child (a trunk child outranks fill children, then the longest-lost). This is the address a replacement offer carries if a replacement preemie is accepted; the indication itself authorizes nothing (Gary's ruling, Nov 25, 2026 - there is no button-erase).
+  bool parentLost = false;                    // WHAT writes, app may display: SILVER (Dec 3, 2026) - my parent has been silent past WHAT_PARENT_LOST_MS, or its address is heard again but unproven. The core blinks the network light WHITE (the Silver alert) while this is set, outranking Amber: a lost parent is the more detrimental loss (Gary, Dec 3, 2026), and the blinking unit points at where the problem is.
+};
+WHAT_Mailbox gblMailbox;
+
+//  **********************   Network Button and lights   **********************  //
+// Uncomment ONE of these to determine what type of device this is.
+#define WHAT_PERMANENT 0x41  // The intent is for this device to be a permanent member of this network.
+//#define WHAT_TEMPORARY  // This device will only be part of the network for x days,and must re-new its membership.
+//#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
+//#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
+#define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (KEPT at 3, Dec 3, 2026: joins fire several frames in one pass - the burst margin is load-bearing.)
+#define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small. (CUT to 2 and REVERTED the same day, Dec 3, 2026: the cut saved 41 bytes, but the first census on the cut build - taken during the restore storm - showed one torn packet (a stray nibble in an abilities reply's zero tail), and while three later censuses on the settled network were clean, the depth-2 ring was the only structural suspect. Gary's ruling: revert for the freeze - proven beats clever. A lap guard (drop a frame rather than overwrite an undrained one) is the noted post-library way to earn the bytes back.)
+
+
+#ifdef AUTO_ADDRESSING
+
+#define ChildMaxIndex 15
+#define WHAT_CLAIM_CHECK_MS 2000 // CLAIM CHECK (Nov 25, 2026 trunk; Nov 30, 2026 the guard): how long an offerer listens for a REPLY_ACKNOWLEDGE_03 after asking a candidate address to claim itself. Silence means the address is free to offer. SHORTENED 5000 -> 2000 (Nov 30, 2026, Gary): the preemie collects offers for only 5 s from the ALLOW, so a 5 s check landed the PROPOSE at/past the window's close and the join failed on the bench; a live holder answers a directed check within milliseconds (its registry sits parked on REQUEST_ACK), so 2 s keeps a wide margin and lands the offer ~2 s into the window.
+#define WHAT_BIRTH_DEDUPE_MS 10000 // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): a member with children re-transmits a birth once; copies of the same birth (the original plus other members' relays) arriving within this window do not trigger a second relay.
+// Group: WHAT_Joining (instance gblJoining) - an offer in progress while a preemie joins.
+// These only have meaning during joining; reset them together when a join ends or times out.
+// TOC Joining state
+struct WHAT_Joining
+{
+  uint16_t panID = 0xFF;          // PANID of the network being joined.
+  uint16_t sourceAddress = 0xFF;  // Lowest new address offered.
+  uint16_t parent = 0xFF;         // Parent offering that address.
+  //uint32_t latchkey = 0xFFFFFFFF; // SIZE (Dec 3, 2026): commented out, not deleted - dead since STEP 1 (Nov 24, 2026): the proposal stopped carrying a latchkey (it arrives with the ACCEPT instead), its one assignment in Rx_PROPOSE_CHILD_NUMBER_05 has been commented out ever since, and nothing reads the field. Verified unreferenced in every WHAT folder on the bench machine. Saves 4 bytes of RAM; restore by uncommenting here and at the NETWORK_SEEN reset in z_WHAT.ino.
+  uint16_t tempID = 0xFFFF;       // STEP 1 (Nov 24, 2026): random per-attempt ID binding one join attempt - on a preemie, MY id, generated when a search begins, echoed back to me in the allow / offers / accept.
+  uint16_t heardTempID = 0xFFFF;  // STEP 1 TIEBREAK (Nov 24, 2026): the temp ID of the preemie whose search (or alert) was last heard. Members echo THIS in their alert / allow / propose and check it against the accept; a searching preemie compares it against its own tempID to decide which of them founds a network.
+  uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). Deliberately UNKEYED: v1 keyed the window to the attempt's temp ID, but a preemie draws a fresh temp ID on every return to searching (WHAT_PRE_PREEMIE_NETWORK_SEARCH), so the key could never match the next cycle - the bench (Nov 27, 2026) showed instant re-engagement.
+  uint32_t confirmNonce = 0;      // STEP 1 (Nov 24, 2026): preemie-side only - the nonce sent in ACCEPT_PARENT_06, against which the parent's NETWORK_JOIN_COMPLETE_03 proof is checked.
+  uint16_t claimCandidate = 0xFFFF; // PROPOSED (Nov 25, 2026 as trunkCandidate): member-side - the address being claim-checked / offered in this join attempt (0xFFFF = none). (Nov 30, 2026: renamed when the guard extended the check from trunk candidates to every offered address.)
+  uint16_t ackSourceAddress = 0xFFFF; // PROPOSED (Nov 25, 2026): source address of the most recent REPLY_ACKNOWLEDGE_03. (Founding ignores it; the claim check matches it against claimCandidate.)
+  bool claimPending = false;   // PROPOSED (Nov 25, 2026 as trunkClaimPending): an ACK claim check is waiting out its silence window.
+  bool claimPassed = false;    // PROPOSED (Nov 25, 2026 as trunkClaimPassed): the silence window expired with no reply - the address is free to offer.
+  unsigned long claimDeadline = 0;    // PROPOSED (Nov 25, 2026 as trunkClaimDeadline): when the claim check's silence window ends (millis()-based, like the other timers).
+  bool claimIsTrunk = false;        // THE GUARD (Nov 30, 2026): the candidate under claim check is a trunk rollover (a claimed trunk ends the offer - there is no next trunk) rather than a fill child (a claimed fill is skipped for the next candidate).
+  uint8_t claimSlot = 0xFF;         // THE GUARD (Nov 30, 2026): the child-table slot the fill candidate under claim check was computed from - masked in claimSkipMask if the address turns out claimed.
+  uint16_t claimSkipMask = 0;       // THE GUARD (Nov 30, 2026): bits of child-table slots already found claimed during THIS offer attempt; the fill scan skips them. Cleared when a new offer attempt begins.
+  bool claimExhausted = false;      // THE GUARD (Nov 30, 2026): every fill candidate in this attempt was claimed - the offer state reads this and stands down.
+  uint16_t birthChild = 0xFFFF;     // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): the child address of a birth this member has yet to relay down its subtree (see WHAT_BirthRelayCheck).
+  uint16_t birthSource = 0xFFFF;    // BIRTH ANNOUNCEMENT: the parent that announced the birth - a relay re-transmits under the ORIGINAL source, so the announcement stays the parent's own (and can still complete the newborn's commit if the original was missed).
+  uint32_t birthProof = 0;          // BIRTH ANNOUNCEMENT: the birth's proof, carried verbatim into the relay.
+  bool birthRelayPending = false;   // BIRTH ANNOUNCEMENT: a relay is owed on the next loop pass.
+  uint16_t lastBirthChild = 0xFFFF; // BIRTH ANNOUNCEMENT: the child of the last birth this member actually relayed (dedupe, with lastBirthAt).
+  unsigned long lastBirthAt = 0;    // BIRTH ANNOUNCEMENT: when that relay was sent (millis()).
+  bool replaceIntent = false;       // PROPOSED (Nov 25, 2026): PREEMIE side - this device powered on with its network button held, so its searches carry the replacement flag and its light shows WHITE. Cleared when it joins a network or founds one.
+  bool heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): MEMBER side - the searching preemie whose attempt is in flight declared replacement intent (latched by Rx_REQUEST_JOIN_NETWORK_03 from the search's flags byte).
+  bool replaceOffer = false;        // PROPOSED (Nov 25, 2026): MEMBER side - the offer currently being made is a replacement offer for the lost child in replaceSlot, not an ordinary fill / trunk offer.
+  uint8_t replaceSlot = 0xFF;       // PROPOSED (Nov 25, 2026): MEMBER side - the child-table slot whose lost record a replacement offer would supersede at commit.
+  bool replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): PREEMIE side - a replacement offer has been taken (it outranks ordinary offers, which are then ignored for this attempt).
+};
+WHAT_Joining gblJoining;
+// NOTE (Nov 2026 rename pass): _WHAT_Child_Used is no longer a global - it is a local
+// variable at its one call site in z_WHAT.ino (Gary's decision).
+
+// TOC Child record
+struct ChildType
+{
+  uint16_t ChildAddress = 0xFFFF;
+  uint32_t LatchKeyValue = 0xFFFFFFFF;  // 32-bit since STEP 1 (Nov 24, 2026) - was a 16-bit value derived from millis().
+  uint8_t  RelationshipType = 0;
+  uint16_t  Security = 0xFFFF;
+};
+
+// gblNetwork.children[0] is used by THIS device to hold its own information
+#define mySourceAddress gblNetwork.children[0].ChildAddress   // This is saved in and loaded from EEPROM
+#define myLatchKeyNumber gblNetwork.children[0].LatchKeyValue  // A secret number shared between parent and child nodes.
+#define mySecurity gblNetwork.children[0].Security
+
+// Group: WHAT_Network (instance gblNetwork) - who I am, who my family is. Saved to EEPROM field-by-field.
+// (The macros above point into gblNetwork.children[0] - this device holds its own info there.)
+// TOC Network
+struct WHAT_Network
+{
+  uint16_t panID = 0xFFFF;          // This is saved in and loaded from EEPROM
+  uint16_t parentAddress = 0xFFFF;  // When I am adopted, I will record the parent's address
+  ChildType children[ChildMaxIndex]; // each device can have up to 15 children. Index 0 is THIS device.
+  uint32_t childLastHeard[ChildMaxIndex]; // PROPOSED (Nov 25, 2026): millis() of the last traffic heard from each child's subtree (slot 0 unused). RAM ONLY - never stored to EEPROM: a power cycle must not resurrect a stale "heard". WHAT_begin stamps restored children with the boot time, so each gets a full lost interval to reappear before it can be flagged.
+  // RETURN PROOF (Nov 29, 2026): parent-side challenge state, one set per child slot (slot 0 unused). RAM ONLY, like childLastHeard - a power cycle starts every child unchallenged inside its boot grace, and a parent that rebooted has seen no loss, so it issues no challenge (Gary's trigger rule: return-from-lost only).
+  uint32_t childProofNonce[ChildMaxIndex];   // The outstanding challenge nonce for this slot; 0 = no challenge outstanding.
+  uint32_t childProofSentAt[ChildMaxIndex];  // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
+  bool childUnproven[ChildMaxIndex];         // This child was lost and has been heard again, but has not yet proven it holds the slot's latchkey: it still counts as LOST (Amber) until a REPLY_PROOF_03 verifies.
+  bool childWasLost[ChildMaxIndex];          // This slot has been observed lost since the child was last proven - arms the return challenge when its traffic resumes.
+  // RETURN PROOF (Nov 29, 2026): child-side state for MY edge to my parent. RAM ONLY.
+  uint32_t proofLastNonce = 0;      // The nonce of the last challenge I answered (0 = none). A REJECT_PROOF_03 counts only if it names this nonce and the exact proof I computed for it.
+  uint32_t proofAnsweredAt = 0;     // millis() of my last answer - a rejection strike expires if no rejection follows within WHAT_PROOF_REJECT_WINDOW_MS.
+  uint8_t proofRejectCount = 0;     // Consecutive rejections of my answers. At WHAT_PROOF_MAX_REJECTS my claim to my address is dead and I resign to preemie (Gary's hara-kiri, Nov 28, 2026).
+  // SILVER (Dec 3, 2026): I watch my parent the way my parent watches me. RAM ONLY, like childLastHeard - a power cycle starts the watch fresh inside the boot grace WHAT_begin stamps.
+  uint32_t parentLastHeardAt = 0;   // millis() of the last traffic heard from my parent's address.
+  bool parentLost = false;          // My parent has been silent past WHAT_PARENT_LOST_MS (Silver raised). The lamp-facing copy is gblMailbox.parentLost (parentLost || parentUnproven), refreshed by WHATHouseKeeping.
+  bool parentUnproven = false;      // My parent's address has been heard again after a loss, but the claimant has not yet proven it holds our latchkey: I am an orphan until a REPLY_PROOF_03 verifies.
+  uint32_t parentProofNonce = 0;    // The outstanding challenge nonce to my parent; 0 = no challenge outstanding.
+  uint32_t parentProofSentAt = 0;   // millis() the outstanding challenge was sent - an unanswered challenge is re-sent with a fresh nonce after WHAT_PROOF_RETRY_MS.
+  bool hasChildren = false;         // quick check (during message forwarding) to see if this device has children.
+                                    // This device does not need to forward any messages if it does not have children.
+                                    // See WHAT.ino/RX_WHAT (after switch)
+};
+WHAT_Network gblNetwork;
+
+// STEP 1 (Nov 24, 2026): the liveness heartbeat interval. Every member guarantees the
+// network at least one transmission per interval (WHATHouseKeeping sends a
+// NETWORK_HEARTBEAT_03 if the device has been transmit-quiet for the whole interval).
+// The network-alive timeout below is DERIVED from this (Gary's rule: 2 x heartbeat) -
+// one missed heartbeat is tolerated, two flip the alive light from green to blue.
+// TOC Heartbeat and lost timing
+#define WHAT_HEARTBEAT_INTERVAL_MS 10000
+
+// PROPOSED (Nov 25, 2026): a child counts as LOST when no traffic from its
+// subtree has been heard for this long. DERIVED from the heartbeat interval by
+// the same rule as the network-alive timeout (Gary, Nov 24, 2026: 2 x
+// heartbeat) - every member transmits at least once per heartbeat interval, so
+// two silent intervals mean the child is gone or out of range, never merely
+// quiet. A lost child that is heard again is NOT simply back since the
+// return proof build (Nov 29, 2026): it must first prove it holds the slot's
+// latchkey (see childUnproven above). Its record and latchkey are never
+// touched either way.
+#define WHAT_CHILD_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+
+// SILVER (Dec 3, 2026): a parent counts as LOST when no traffic from it has
+// been heard for this long - the same derivation as WHAT_CHILD_LOST_MS
+// (2 x heartbeat), aimed upward. Past it the child raises Silver (flashing
+// white) and, when the parent's address is heard again, demands the return
+// proof before trusting it (child-challenges-parent, built with Silver).
+#define WHAT_PARENT_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+
+// RETURN PROOF (Nov 29, 2026): an unanswered challenge is re-sent (with a
+// fresh nonce) after this long. The claimant's heartbeat guarantees traffic
+// in the meantime, so a live claimant answers within one retry cycle.
+#define WHAT_PROOF_RETRY_MS 5000
+// RETURN PROOF (Nov 29, 2026): a rejection strike against my last answer
+// expires after this long with no rejection. An unsatisfied parent
+// re-challenges within WHAT_PROOF_RETRY_MS, so silence past this window
+// means my answer was accepted.
+#define WHAT_PROOF_REJECT_WINDOW_MS 12000
+// RETURN PROOF (Nov 29, 2026): counted rejections of my answers before I
+// conclude my claim to my address is dead and resign to preemie. ONE
+// (Nov 30, 2026, Gary's ruling - the two-strike hardening is vetoed): a
+// counted rejection is bound to a live challenge's nonce, so it cannot be
+// sent accidentally, and a jokester who can forge one rejection can forge
+// two just as easily. One is a trustworthy signal.
+#define WHAT_PROOF_MAX_REJECTS 1
+
+// The network-alive deadline stays a standalone global, NOT a member of gblNetwork:
+// its value is millis()+20000 - a runtime value, not a compile-time constant. Putting it
+// inside the struct would make the whole struct dynamically initialized, and the compiler
+// then keeps a second template copy of the children array in RAM (+105 bytes on a Nano).
+unsigned long gbl_t_NetworkAlive = millis()+(2 * WHAT_HEARTBEAT_INTERVAL_MS);  // Timeout - when messages on this PANID arrive, reset this.
+bool f_gbl_t_NetworkAlive = true;           // Flag that other network nodes have been seen using THIS PANID
+unsigned long gbl_t_NextHeartbeat = millis()+WHAT_HEARTBEAT_INTERVAL_MS;  // STEP 1: deadline for this device's next guaranteed transmission - re-armed by WHAT_TransmitPacket on every send, watched by WHATHouseKeeping. Standalone for the same reason as gbl_t_NetworkAlive above.
+
+// (gblNetwork.panID, gblNetwork.parentAddress, gblNetwork.hasChildren and the network-alive timer/flag moved into
+//  the WHAT_Network group defined just below the macros that follow - Nov 2026 rename pass.)
+// NOTE: the global myMask that used to be declared here is commented out (Gary, Nov 2026):
+// it appeared unused - the retransmit code in z_WHAT.ino declares its own local myMask.
+//uint16_t myMask = 0x000F;     // this mask is re-calculated when a source address is obtained.  it can be used to remove children from an address comparison, making sure the message should be routed through this device.
+
+#endif  // If Autoaddressing
+
+#ifndef ArrayElementSize
+  #define ArrayElementSize(x) (sizeof(x)/sizeof(x[0]))
+#endif
+//bool * _network_button = &WHAT_NetworkButton;     // This will mirror the button styate in the main program.
+//WHAT_State * _network_state = &gblMailbox.networkState;    // This will mirror the network light words in the main program.
+//WHAT_LedColor * _network_light_color = &gblMailbox.networkStateColor;  // This will mirror the Light color to the main program.
+
+//void * _Loop_Network_Button_Light();
+#define GLB_T_NETWORKALIVE_RESET (2 * WHAT_HEARTBEAT_INTERVAL_MS)  // Gary's rule (Nov 24, 2026): the alive timeout is twice the heartbeat interval, never a free-standing number.
+// (gbl_t_NetworkAlive / f_gbl_t_NetworkAlive moved into gblNetwork - Nov 2026 rename pass.)
+
+unsigned long gbl_t_flash = millis();   // Network-light blink timing, shared by the light routines in z_WHAT.ino.
+//#define _NETWORK_PRESSED *WHAT_network_button = true;
+//#define _NETWORK_RELEASED *WHAT_network_button = false;
+
+//union
+//{
+//   // This union lets a value be converted for transmit and reception of floating point values (AS 4 bytes).
+//   // This is a re-usable variable definition.
+//   // you can put in either a floating point number (referred to as float2byte.myFloat = some floating point value)
+//   // and then you can use the converted version as an array of bytes: (convertedbyte[?] = float2byte.mybyte[?])
+//  float myFloat;
+//  uint8_t myBytes[4];
+//} float2byte;
+
+// *****************************
+#define MASK_RXIF 0b0001000
+#define GLOBAL_PANID   0xFFFF    // Used with J1939 Callback registration to verify a matching PGN.
+#define GLOBAL_DESTINATION 0xFFFF //
+#define GLOBAL_MASK    0xFFFF
+
+#define NUM_PAYLOAD_BYTES 28   // Number of bytes that will be sent in the message. (CUT 32 -> 28, Dec 3, 2026, Gary's ruling in the pre-library size pass: an audit of the wire found no message block over 28 - the abilities reply and SET_WHOAMI both sit exactly at 28 - so the 4 spare bytes were pure headroom in all 7 packet buffers (28 bytes of RAM). The radio receive path clamps any longer frame to the buffer, so an oversized foreign frame truncates instead of overrunning. An app that ever needs a longer data message raises this one define.)
+// Frame types (ANDed with ZIG_ADR_FRAMECTRL)
+#define MASK_FC_BEACON      0b0000000000000000           // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
+#define MASK_FC_DATA        0b0000000000000001            // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
+#define MASK_FC_ACKFRAME    0b0000000000000010            // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
+#define MASK_FC_MAC_CMD     0b0000000000000011            // ANDed with FRAMECONTROL to identify the recieved frame is just an acknowledgement
+// All other frame type values are reserved.
+#define MASK_FC_SECURITY    0b0000000000001000
+#define MASK_FC_NO_SECURITY 0b0000000000000000   
+#define MASK_FC_PENDING     0b0000000000010000   
+#define MASK_FC_NOT_PENDING 0b0000000000000000   
+#define MASK_FC_ACK_REQ     0b0000000000100000
+#define MASK_FC_NO_ACK_REQ  0b0000000000000000
+#define MASK_FC_INTRAPAN    0b0000000001000000
+#define MASK_FC_DEST64BIT   0b0000110000000000
+#define MASK_FC_DEST16BIT   0b0000100000000000
+#define MASK_FC_NODEST      0b0000000000000000
+#define MASK_FC_SRC64BIT    0b1100000000000000
+#define MASK_FC_SRC16BIT    0b1000000000000000
+#define MASK_FC_NOSRC       0b0000000000000000
+
+#define MASK_FC_SOURCEMODE  0b0000011000000000
+
+// Usage for this would be:  _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
+#define WHAT_MAC_MESSAGE frame_control = (MASK_FC_MAC_CMD | MASK_FC_NO_SECURITY | MASK_FC_NOT_PENDING | MASK_FC_NO_ACK_REQ | MASK_FC_INTRAPAN | MASK_FC_DEST16BIT | MASK_FC_SRC16BIT)  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+// Usage for this would be:  _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
+#define WHAT_DATA_MESSAGE frame_control = (MASK_FC_DATA | MASK_FC_NO_SECURITY | MASK_FC_NOT_PENDING | MASK_FC_NO_ACK_REQ | MASK_FC_INTRAPAN | MASK_FC_DEST16BIT | MASK_FC_SRC16BIT)  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+// Usage for this would be:  _WHAT_Tx_Packet.WHAT_BEACON_MESSAGE;
+#define WHAT_BEACON_MESSAGE frame_control = (MASK_FC_BEACON | MASK_FC_NO_SECURITY | MASK_FC_NOT_PENDING | MASK_FC_NO_ACK_REQ | MASK_FC_INTRAPAN | MASK_FC_DEST16BIT | MASK_FC_SRC16BIT)  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+
+
+// TOC Packet
+struct WHAT_Packet
+{
+  uint8_t frame_length = 5; //FrameControl,Seq#,PANID,Dest,Source
+  uint8_t header_length = 9;  // FrameControl,SequenceNum,PANID,Dest,Source,
+  uint16_t frame_control = (MASK_FC_DATA | MASK_FC_NO_SECURITY | MASK_FC_NOT_PENDING | MASK_FC_NO_ACK_REQ | MASK_FC_INTRAPAN | MASK_FC_DEST16BIT | MASK_FC_SRC16BIT);  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+              //   Bits:  15-14   13-12  11-10  9-7    6      5    4        3      2-0
+              //        SourceMode RES DestMode RES IntraPAN Ack pending Security FrameType        Res   
+//  uint16_t frame_control = 0b00100010001000001    ;  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+//              //   Bits:  15-14   13-12  11-10  9-7    6      5    4        3      2-0
+//              //        SourceMode RES DestMode RES IntraPAN Ack pending Security FrameType        Res   
+//  uint16_t frame_control = 0x8861    ;  // Default:DataFrame,NoSecurity,NoPendingData,NoAck,Intra-PAN,16BitDest, 16BitSource.
+//              //   Bits:  15-14   13-12  11-10  9-7    6      5    4        3      2-0
+//              //        SourceMode RES DestMode RES IntraPAN Ack pending Security FrameType        Res   
+  uint8_t sequence_number = 0;   
+  uint16_t pan_id = 0xFFFF;
+  uint16_t destination = 0xFFFF;
+  uint16_t sourceaddress = 0xFFFF;
+  uint8_t payload[NUM_PAYLOAD_BYTES]; 
+  uint8_t lqi = 0;
+  uint8_t rssi = 0;
+};
+//#define NumWHATTxMessages TX_BUFFER_DEPTH  // Make this muber bigger if a lot of different messages are being sent asynchronously.
+// Group: WHAT_Queues (instance gblQueues) - packets waiting to send, and the packet in hand.
+// TOC Queues
+struct WHAT_Queues
+{
+  WHAT_Packet tx[TX_BUFFER_DEPTH];
+  uint8_t txPendIndex = 0;
+  uint8_t txSentIndex = 0;
+  WHAT_Packet rxPacket;
+};
+WHAT_Queues gblQueues;
+//WHAT_Packet WHAT_Tx_Packet;
+
+//MID reception table
+#define NUM_MAX_MESSAGE_REGISTRATIONS 32
+// TOC Message registry
+struct WHATCallback
+{
+  uint16_t MessageID;
+  void (* callback)(WHAT_Packet, uint8_t); // Function to be called if this message arrives. 
+};
+// Group: WHAT_Registry (instance gblRegistry) - who to call when a message arrives.
+struct WHAT_Registry
+{
+  WHATCallback message[NUM_MAX_MESSAGE_REGISTRATIONS];  // incoming messages will be compared to this list of messages.
+  uint8_t index = 0;        // tracks the number of entries used in the message array.  "RegisterWHATMessage" increments this value.
+  uint8_t reusableSlot = 0xFF; // One registry slot whose MessageID/callback is swapped as needed (was gblRegistry.reusableSlot, in z_WHAT.ino).
+};
+WHAT_Registry gblRegistry;
+
+// 888888888888888888 Prototypes 88888888888888888888888888
+// Public:
+//void Mrf24j_begin (uint16_t _myPANID = 0xFFFF, uint16_t _mySourceAddress = 0xFFFF);
+//uint8_t RegisterWHATMessage (uint16_t _MessageID,void(*callback)(WHAT_Packet ,uint8_t));
+//void Mrf24j_reset (void);
+//uint16_t Mrf24j_get_pan(void);
+//void Mrf24j_set_pan(uint16_t _panid);
+//void Mrf24j_set_SourceAddress(uint16_t _mySourceAddress);
+//void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet);
+//uint16_t Mrf24j_get_SourceAddress(void);  
+//void Mrf24j_set_promiscuous(boolean _enabled);
+//void Mrf24j_set_channel(uint8_t _channel);
+//void Mrf24j_set_palna(bool _enabled);
+//uint8_t Mrf24j_Read(uint16_t _address);
+//void Mrf24j_Write(uint16_t _address,uint8_t _data);
+
+// Private
+//void RX_WHAT (void);
+//void WHAT_Buffer_RX(void);
+//void  WHAT_EEPROM(void);
+//bool preemie_check_restore(void);
+//uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
+//void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+
+// 888888888888888888 Prototypes 88888888888888888888888888
+
+#define ZIG_WAKE_TIMEOUT 1000
+//double WAKE_Timer = millis(); // Global virtual Key Timer
+//bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
+
+// TOC Link configuration
+// LINK TABLE IN THE BASE (Nov 30, 2026, Gary's split): the per-output link
+// table lives in the base now, present in every WHAT device by default.
+// The doctrine (Gary, Nov 30, 2026): an app SENDS its inputs freely, but
+// its outputs respond only per this table - plus commands directed at the
+// device itself, which stay open ("a device that can never receive
+// commands is of limited use"). The over-the-air SET/GET/REPLY that
+// configure the table live in the base too, so a capable device (a Teensy
+// app, a computer) can configure even the simplest node - Gary's
+// cheapest mesh-chain unit: no I/O for the pairing ritual, but its one
+// relay still answers to buttons anywhere on the network. Only the
+// button PAIRING ritual stayed in z_WHAT_FullLink, included by folders
+// whose devices have the I/O to dance.
+#define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
+#define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
+#define WHAT_MAX_LINK_ENTRIES 16  // PER-OUTPUT LINK TABLE (Nov 27, 2026): entries in gblLink.entries[].
+
+// TOC Link entry
+// PER-OUTPUT LINK TABLE (Nov 27, 2026, Gary's design): one entry = one
+// output's subscription - the output, the source address it listens to,
+// the command it watches, and which of the source's channels it follows.
+// Several entries may name the same output (x-way control); an output is
+// driven by whichever of its sources CHANGED last - each entry remembers
+// the last value its source sent, and a re-sent unchanged value has no
+// vote. A value entry ADOPTS its new value on change; an entry flagged
+// TOGGLE flips its output on change instead (the hallway switch case).
+// COMMAND ENTRIES (Dec 7, 2026, Gary's design): an entry may instead name
+// one of the household commands (GOODMORNING_02, GOODNIGHT_02,
+// I_ARRIVEDHOME_02, I_LEAVINGHOME_02) in its command field, flagged
+// LINK_ENTRY_FLAG_VALUE. Those commands carry no value of their own, so
+// the entry's VALUE field says what the output does when the command
+// arrives (0 = off, 100 = on, or a level between), and the command may
+// come from ANY source - the stored source of a command entry is 0xFFFE
+// ("any"), never a device. For an ordinary input entry the value field
+// is ignored: the output reflects the input's value, as always.
+#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
+#define LINK_ENTRY_FLAG_VALUE 0x02   // Command entry (Dec 7, 2026, Gary): when this entry's command arrives (from any source), set the output to the entry's stored VALUE instead of adopting a packet value.
+struct WHAT_LinkEntry
+{
+  uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
+  uint16_t source = 0xFFFF;   // The address this output listens to. 0xFFFF = blank entry.
+  uint16_t command = 0;       // The message ID watched (e.g. CMD_PWM01_04, CMD_DIG01_04).
+  uint8_t channel = 0;        // Which of the source's channels this output follows (1-based).
+  uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
+  uint8_t value = 0;          // Stored action for a LINK_ENTRY_FLAG_VALUE command entry (0-100: 0 = off, 100 = on). Ignored by input-following entries.
+  uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
+};
+// TOC Link entry EEPROM layout
+// EEPROM stores output/source/command/channel/flags/value (8 bytes per
+// entry, 16 entries = 128 bytes, behind a 2-byte magic at
+// EEPROM_LINK_LOCATION).
+// lastValue is RAM only (0xFF at boot = nothing heard yet, so the first
+// packet from a source counts as a change).
+#define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
+#define WHAT_LINK_ENTRY_MAGIC2 0x33   // '3' - entry table layout version 3 (Dec 7, 2026: the value byte added, Gary's design; version 2 tables load blank. The peer list was 1, implicitly).
+
+// TOC Link IO
+// Group: WHAT_LinkIO (instance gblLinkIO) - the link layer's input/output value tables.
+struct WHAT_LinkIO
+{
+  uint8_t inputPin[NUM_INPUTS];     // Pin number
+  uint8_t inputValue[NUM_INPUTS];   // Value read for the given pin.
+  uint8_t outputPin[NUM_OUTPUTS];   // Pin number
+  volatile uint8_t outputValue[NUM_OUTPUTS]; // Value for the given pin. (volatile: read by the app's PWM timer ISR in the RemoteControl build.)
+};
+WHAT_LinkIO gblLinkIO;
+
+// TOC Link table
+// Group: WHAT_Link (instance gblLink) - the entry table and its working state.
+struct WHAT_Link
+{
+  WHAT_LinkEntry entries[WHAT_MAX_LINK_ENTRIES];   // PER-OUTPUT LINK TABLE (Nov 27, 2026) - see WHAT_LinkEntry.
+  uint8_t lastAdoptedLevel[NUM_OUTPUTS] = {0xFF, 0xFF, 0xFF};   // RAM only: the last level a VALUE entry adopted per output (0xFF = never) - a TOGGLE entry flips back to this.
+  uint8_t commandedOutputs = 0;  // Staging: the STATES byte of a received CMD_DIG01_04 (its MASK byte is commandedDigMask).
+  uint8_t commandedDigMask = 0;  // Staging: the MASK byte of a received CMD_DIG01_04 - a channel whose mask bit is clear is not being commanded and produces no change.
+  uint8_t commandedPWM[NUM_OUTPUTS];  // Staging: a received packet's per-channel PWM values (0-100), by channel-1. WHAT_LinkDispatch matches them against the entry table.
+  uint16_t commandedSource = 0xFFFF;   // Staging: the source address of the staged value packet, captured WITH the values - gblJoining.sourceAddress is shared scratch that a later packet in the same receive batch could overwrite before dispatch runs.
+  uint16_t commandedDestination = 0xFFFF;   // Staging: the staged packet's destination, captured with it. It decides how dispatch treats the packet (Gary's rule, Nov 27, 2026): DIRECTED at this device (== mySourceAddress) applies directly; BROADCAST (0xFFFF) applies only through the entry table.
+  // GET/REPLY dump state (Nov 27, 2026): a received GET arms this; WHAT_LinkDumpCheck() paces the REPLY packets out (one per entry, then an end-of-list marker) so a broadcast GET does not make every unit answer in the same instant.
+  bool     dumpActive = false;
+  uint16_t dumpRequester = 0xFFFF;
+  uint8_t  dumpSelector = 0xFF;   // Entry# asked for, or 0xFF = all entries.
+  uint8_t  dumpNextEntry = 0;
+  uint32_t dumpNextAt = 0;
+  bool     dumpEndPending = false;
+  // The last REPLY heard, staged for the asking app (replyEntry 0xFF = that unit's end-of-list marker).
+  uint16_t replyFrom = 0xFFFF;
+  uint8_t  replyEntry = 0xFF;
+  uint8_t  replyOutput = 0xFF;
+  uint16_t replySource = 0xFFFF;
+  uint16_t replyCommand = 0xFFFF;
+  uint8_t  replyChannel = 0xFF;
+  uint8_t  replyFlags = 0xFF;
+  uint8_t reusableSlot = 0xFF;   // The link layer's own reusable registry slot: armed to receive REPLY_LINK_ENTRY_03 when this device sends a GET (the one window the device itself opens - Gary's rotation rule), parked on the holding function otherwise.
+};
+WHAT_Link gblLink;
+
+// TOC Link receive flags
+// Group: WHAT_LinkRxFlags (instance gblLinkRxFlags) - the link table's "a message arrived" flags.
+// Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
+struct WHAT_LinkRxFlags
+{
+  bool f_CMD_DIG01_04 = false;   // A digital command arrived and is staged (commandedDigMask / commandedOutputs).
+  bool f_CMD_PWM01_04 = false;   // A PWM command arrived and is staged (commandedPWM).
+  bool f_LINK_OUTPUTS_APPLIED = false;   // WHAT_LinkDispatch changed at least one output from the entry table - the app renders gblLinkIO.outputValue[].
+  bool f_LINK_LEGACY_PWM = false;   // A PWM packet arrived DIRECTED at this device - the app applies it directly (all channels), bypassing the table.
+  bool f_LINK_LEGACY_DIG = false;   // A digital packet arrived DIRECTED at this device - the app applies it directly, bypassing the table.
+  bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
+};
+WHAT_LinkRxFlags gblLinkRxFlags;
+
+// TOC Identity state
+// Group: WHAT_Identity (instance gblIdentity) - the identity reply state.
+// A received GET_IDENTITY_03 arms this; WHAT_IdentityReplyCheck() paces the
+// replies out (abilities first, then whoami, LINK_REPLY_SPACING_MS apart) so
+// a broadcast GET does not make every unit answer in the same instant - the
+// link census idiom, shared numbers and all.
+struct WHAT_Identity
+{
+  bool     replyActive = false;
+  uint16_t replyTo = 0xFFFF;      // The asker, answered directed.
+  uint8_t  replySelector = 0;     // Parts still owed: bit 1 abilities, bit 2 whoami.
+  uint32_t replyNextAt = 0;
+  char     whoami[25];            // The live name (24 chars + 0): the EEPROM name when one is set, else the factory name from the Identity panel. Loaded at boot by WHAT_LoadWhoami.
+};
+WHAT_Identity gblIdentity;
+
+// TOC Packet address map
+#define WHAT_ADR_RxSTART 0x300
+#define WHAT_ADR_PACKETLENGTH WHAT_ADR_RxSTART
+#define WHAT_ADR_HEADERLENGTH WHAT_ADR_RxSTART + 1
+#define WHAT_ADR_FRAMECTRL  WHAT_ADR_RxSTART + 2
+#define WHAT_ADR_FRAMECTRH  WHAT_ADR_RxSTART + 3
+#define WHAT_ADR_PANIDL    WHAT_ADR_RxSTART + 4
+#define WHAT_ADR_PANIDH    WHAT_ADR_RxSTART + 5
+#define WHAT_ADR_DESTL     WHAT_ADR_RxSTART + 6
+#define WHAT_ADR_DESTH     WHAT_ADR_RxSTART + 7
+#define WHAT_ADR_SOURCEL   WHAT_ADR_RxSTART + 8
+#define WHAT_ADR_SOURCEH   WHAT_ADR_RxSTART + 9
+//#define WHAT_CMD_DATAL WHAT_ADR_RxSTART + 10
+//#define WHAT_CMD_DATAH WHAT_ADR_RxSTART + 11
+#define WHAT_ADR_PAYLOADSTART WHAT_ADR_RxSTART + 10
+#define WHAT_ADR_PAYLOADLENGTH WHAT_ADR_PAYLOADSTART
+
+#define COMMAND_NUM_BYTES _index
+#define COMMAND_MID (_index + 1)
+#define COMMAND_DB1 (_index + 2)
+#define COMMAND_DB2 (_index + 3)
+#define COMMAND_DB3 (_index + 4)
+#define COMMAND_DB4 (_index + 5)
+#define COMMAND_DB5 (_index + 6)
+#define COMMAND_DB6 (_index + 7)
+#define COMMAND_DB7 (_index + 8)
+
+#include "z_WHAT_mrf24j.h"
+#endif
