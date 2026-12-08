@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120801
+#define WHAT_SOFTWARE_VERSION 26120802
 
 // ***************************
 // TableOfContents:
@@ -280,13 +280,11 @@ struct ChildType
   uint16_t ChildAddress = 0xFFFF;
   uint32_t LatchKeyValue = 0xFFFFFFFF;  // 32-bit since STEP 1 (Nov 24, 2026) - was a 16-bit value derived from millis().
   uint8_t  RelationshipType = 0;
-  uint16_t  Security = 0xFFFF;
 };
 
 // gblNetwork.children[0] is used by THIS device to hold its own information
 #define mySourceAddress gblNetwork.children[0].ChildAddress   // This is saved in and loaded from EEPROM
 #define myLatchKeyNumber gblNetwork.children[0].LatchKeyValue  // A secret number shared between parent and child nodes.
-#define mySecurity gblNetwork.children[0].Security
 
 // Group: WHAT_Network (instance gblNetwork) - who I am, who my family is. Saved to EEPROM field-by-field.
 // (The macros above point into gblNetwork.children[0] - this device holds its own info there.)
