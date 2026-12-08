@@ -60,7 +60,8 @@
       <h2>Devices on the network <span class="hint">(click to configure)</span></h2>
       <div class="row">
         <button id="censusBtn">Census — ask everyone who they are</button>
-        <span class="hint">The list itself is built just by listening. A device that has gone quiet goes grey.</span>
+        <button id="clearBtn">Clear page data</button>
+        <span class="hint">The list itself is built just by listening. A device that has gone quiet goes grey. Clear wipes the list, the traffic log, and the server's replay memory, so a fresh start shows no ghosts.</span>
       </div>
       <div class="grid" id="nodeGrid"></div>
       <div class="hint" id="nodeEmpty">Nothing heard yet.</div>
@@ -538,6 +539,16 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
 document.getElementById("censusBtn").addEventListener("click", function(){
   sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
     .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
+});
+document.getElementById("clearBtn").addEventListener("click", function(){
+  nodes.clear();
+  logEl.innerHTML = "";
+  view.name = "main"; view.addr = null;
+  showView("main");
+  render();
+  fetch("/clear", { method: "POST" })
+    .then(function(){ showMsg("Page cleared — device list, traffic log, and the server's replay memory are empty."); })
+    .catch(function(){ showMsg("Page cleared here, but the server's replay memory could not be cleared.", true); });
 });
 document.getElementById("renameBtn").addEventListener("click", function(){
   if (view.addr === null) return;
