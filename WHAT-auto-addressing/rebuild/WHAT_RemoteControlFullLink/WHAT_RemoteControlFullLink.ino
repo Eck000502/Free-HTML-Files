@@ -42,7 +42,7 @@
 // (Loop_SendData) are what other devices' entries listen to: a source
 // needs no link code at all.
 
-#define USED_EEPROM_VALUE 0x7D   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x7D to match the Nov 24, 2026 base EEPROM layout - 32-bit latchkeys.)
+#define USED_EEPROM_VALUE 0x80   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x80 to match the Nov 24, 2026 base EEPROM layout - 32-bit latchkeys.)
 
 // PORTED to the WHAT_Remote base, Nov 24, 2026 (Muse, at Gary's direction):
 // This app file is the Nov 11, 2026 fixed RemoteControl (all FIXED: changes kept),
