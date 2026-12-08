@@ -80,6 +80,10 @@
 
     <div class="card">
       <h2>Raw traffic</h2>
+      <div class="row">
+        <button id="copyLogBtn">Copy log</button>
+        <span class="hint">Copies everything currently in the log, even while it is scrolling too fast to select.</span>
+      </div>
       <div id="log"></div>
     </div>
   </div>
@@ -539,6 +543,22 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
 document.getElementById("censusBtn").addEventListener("click", function(){
   sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
     .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
+});
+document.getElementById("copyLogBtn").addEventListener("click", function(){
+  var text = logEl.innerText;
+  function done(){ showMsg("Log copied — " + logEl.children.length + " lines on the clipboard."); }
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); }
+    catch (e){ showMsg("Copy failed — the browser refused it.", true); }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(fallback);
+  } else fallback();
 });
 document.getElementById("clearBtn").addEventListener("click", function(){
   nodes.clear();
