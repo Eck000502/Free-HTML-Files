@@ -2012,14 +2012,17 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // TOC Individual Recieve messages
 // TOC Proof: answer a challenge, self-resign on rejection
 // RETURN PROOF (Nov 29, 2026): my parent challenges me to prove I hold the
-// latchkey we share. Only my parent may challenge me, and only while I am
-// a member. The proof is WHAT_Mix32(my latchkey, the nonce, PANID | my
+// latchkey we share. Only my parent may challenge me - the source check
+// below is the only gate. (Dec 8, 2026, Gary: an earlier state gate here
+// answered only in WHAT_NET_ALIVE, so a member busy in a join engagement
+// silently dropped its parent's challenges and was re-challenged until
+// the engagement drained. Removed - a unit with no parent can only be
+// challenged by a source of FFFF, which no member sends as.) The proof is WHAT_Mix32(my latchkey, the nonce, PANID | my
 // address) - the same construction as the join completion - so the key
 // itself never crosses the air.
 void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
-  if (gblMailbox.networkState != WHAT_NET_ALIVE) return;            // Only a member answers.
   if (_WHAT_Rx_Packet.sourceaddress != gblNetwork.parentAddress) return;  // Only my parent may challenge me (this build - the child-challenges-parent direction reuses these same messages in a later slice).
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
