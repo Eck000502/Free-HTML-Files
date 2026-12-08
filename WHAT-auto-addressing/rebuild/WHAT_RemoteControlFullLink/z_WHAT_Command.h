@@ -9,6 +9,8 @@
 // TOC Join requests from a preemie
 // TOC Join responses from the network
 // TOC Return proof commands
+// TOC Identity commands
+// TOC Ability dictionary
 // TOC Network and communications requests
 // TOC Replies
 // TOC Full link commands
@@ -218,6 +220,48 @@
 #define FORGET_ADDRESS_03           0xF032   // 1 byte length, 2 byte command, 2 byte forgotten address. (destination is broadcast, source is the parent that confirmed the abandon) FORGET ON ABANDON (Nov 30, 2026, Gary's ruling): when a parent confirms a verified ABANDON_CHILD_05 it broadcasts this notice, and every device clears its link-table entries naming the departed address - link entries leave by the device's own verified act, exactly as child records do. ABANDON ONLY: a lost declaration never triggers it (a lost child may return, and a replacement at a lost address keeps its inherited entries). No proof field: a forged notice can only erase link entries, which a configurator or the pairing ritual can rewrite - it grants no authority.
 
 #define PARENT_GIVE_SECURITY_KEY_17 0xF030  //1 byte length, 2 byte command, 14 bytes with latchkey followed by security key.
+
+// TOC Identity commands
+// IDENTITY / WHOAMI (Dec 1, 2026, Gary's design): a configurator (Teensy/PC) can census the
+// network in human terms - what a node IS (abilities), what it is CALLED (whoami), what code
+// it runs, and who its parent is. Source addresses are not human-compliant; this is the fix.
+// The GET carries one selector byte, a parts mask (the GET_LINK_ENTRY_03 selector precedent):
+// 1 = the abilities reply, 2 = the whoami reply, 3 = both. Directed asks one node;
+// broadcast asks everyone (members only), replies paced from the loop with an address-keyed
+// stagger, like the link census. The abilities reply's data area is 24 bytes: version (4, BCD -
+// the bytes read as the date, e.g. 0x26 0x11 0x30 0x04), abilities word (8, see the Ability
+// dictionary below), parent address (2, high byte first), then spare bytes to the end, zero
+// until a future field earns one. The whoami reply carries the node's name as bytes ending in a 0
+// byte (names are capped at 24 characters, so name + 0 always fits one packet).
+#define GET_IDENTITY_03             0xF034   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 abilities, 2 whoami, 3 both)
+#define REPLY_ABILITIES_03          0xF036   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 10 spare zero)
+#define REPLY_WHOAMI_03             0xF038   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
+#define SET_WHOAMI_03               0xF03A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
+
+// TOC Ability dictionary
+// The shared vocabulary of what a node can have, in the command families' own order.
+// Each ability owns ONE nibble position in the 8-byte abilities word; the nibble's VALUE
+// is the count of that ability on the node (0 = none, 15 = 15 or more - counts saturate,
+// they never wrap into a neighbour's nibble). A hex dump of the word reads as the counts
+// in this order, no decoder needed (Gary's "Binary Coded Hex"). Positions are APPEND-ONLY:
+// never reuse a position, never renumber - a configurator reads old and new nodes with the
+// same dictionary. Positions 11-15 are reserved for abilities not yet invented.
+// A node's own counts are declared in its Identity panel in z_WHAT.h (WHAT_COUNT_*).
+#define ABILITY_TMPTR      0   // Temperature sensors (family: TEMPERATURE01_DEG_C_03)
+#define ABILITY_AI        1   // Analog inputs (family: CMD_ANALOG01_06)
+#define ABILITY_DI        2   // Digital inputs (family: CMD_DIG01_04)
+#define ABILITY_DO        3   // Digital outputs (family: CMD_DIG01_04)
+#define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_LIGHTS01_04)
+#define ABILITY_RGB       5   // Colour lights (family: CMD_COLOR00_05)
+#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_FET01_04)
+#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_FET01_04)
+#define ABILITY_TRIAC     8   // Triac outputs (family: CMD_TRIAC01_04)
+#define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PWM01_04). PWM that rides FET pins is counted at the FETs, not here.
+#define ABILITY_DISP     10   // A display. No command family - app hardware, listed last.
+// Positions 11-15: reserved, unassigned.
+// One nibble of the abilities word: the count, saturated at 15, shifted to its position
+// (position 0 is the most significant nibble, so the word prints in dictionary order).
+#define WHAT_ABILITY_NIBBLE(_pos, _count)  ((uint64_t)(((_count) > 15 ? 15 : (_count)) & 0xF) << ((15 - (_pos)) * 4))
 
 // TOC Network and communications requests
 // Network/communications information
