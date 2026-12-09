@@ -1025,17 +1025,15 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 #define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)
 // PER-OUTPUT LINK TABLE (Nov 27, 2026): the block at EEPROM_LINK_LOCATION
 // now holds the link ENTRY table, not the old peer list: a 2-byte magic
-// (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT.h) followed by
-// WHAT_MAX_LINK_ENTRIES x 8 bytes (output, source, command, channel,
-// flags, value) = 130 bytes total, spanning 0x74..0xF5. (The value byte
-// joined the entry Dec 7, 2026, Gary's design; rebuild port Dec 8, 2026.)
-// NOTE for Step 2: the
+// (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT_FullLink.h) followed by
+// WHAT_MAX_LINK_ENTRIES x 7 bytes (output, source, command, channel,
+// flags) = 114 bytes total, spanning 0x74..0xE5. NOTE for Step 2: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
 // it must be placed after the WHOAMI block (EEPROM_WHOAMI_LOCATION + 27).
 // IDENTITY (Dec 1, 2026; rebuild step 2b, Dec 8, 2026): the WHOAMI block sits
 // right after the link table: 2 magic bytes ('W','1') + 25 name bytes (24 + 0) =
-// 27 bytes, EEPROM_WHOAMI_LOCATION..+26 (0xF6..0x110 with the current layout).
-#define EEPROM_WHOAMI_LOCATION (EEPROM_LINK_LOCATION + 130)
+// 27 bytes, EEPROM_WHOAMI_LOCATION..+26 (0xE6..0x100 with the current layout).
+#define EEPROM_WHOAMI_LOCATION (EEPROM_LINK_LOCATION + 114)
 
 void  WHAT_EEPROM(void)
 {
@@ -1084,7 +1082,6 @@ void  WHAT_EEPROM(void)
         gblLink.entries[_i].command = EEPROM.read(_EEPROM_Link_Location++) + EEPROM.read(_EEPROM_Link_Location++) * 0x100;
         gblLink.entries[_i].channel = EEPROM.read(_EEPROM_Link_Location++);
         gblLink.entries[_i].flags = EEPROM.read(_EEPROM_Link_Location++);
-        gblLink.entries[_i].value = EEPROM.read(_EEPROM_Link_Location++);
         gblLink.entries[_i].lastValue = 0xFF;  // RAM only: nothing heard yet this boot, so the first packet counts as a change.
       }
     }
@@ -1097,7 +1094,6 @@ void  WHAT_EEPROM(void)
         gblLink.entries[_i].command = 0;
         gblLink.entries[_i].channel = 0;
         gblLink.entries[_i].flags = 0;
-        gblLink.entries[_i].value = 0;
         gblLink.entries[_i].lastValue = 0xFF;
       }
     }
@@ -1182,7 +1178,6 @@ void _EEPROM_store_links(void)
   EEPROM.write(_EEPROM_Link_Location++, lowByte(gblLink.entries[_i].command)); EEPROM.write(_EEPROM_Link_Location++, highByte(gblLink.entries[_i].command));
   EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].channel);
   EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].flags);
-  EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].value);
   }
 }
 
