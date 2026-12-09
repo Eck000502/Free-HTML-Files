@@ -590,13 +590,62 @@ void WHAT_TapDump(void)
 // WHAT_PayloadHandler, which RX_WHAT calls, can compare against the same
 // entry values); WHAT_PayloadHandler checks after every block dispatch, and
 // RX_WHAT checks once more at pass exit.
+// TRAP ROUND 2 (Dec 9, 2026): the snapshot also copies the gblNetwork tail
+// (offsets 256..343, which contain all four watched bytes). The first firing
+// check in a pass prints one TRAP span line: the first..last tail offsets the
+// write touched, and the bytes now sitting there - so the write's width and
+// content can be matched against the packet in flight (its TAP line sits
+// beside the TRAP line). Every event line also carries the transmit ring
+// indices (pend=/sent=) to test whether the write coincides with the ring
+// lapping itself.
+#define TRAP_TAIL_OFFSET 256
+#define TRAP_TAIL_LENGTH 88
 static uint8_t _trapSnapCU1, _trapSnapCL1, _trapSnapPU, _trapSnapPL;
+static uint8_t _trapTail[TRAP_TAIL_LENGTH];
+static bool _trapSpanPrinted = false;
 static void _TrapSnap(void)
 {
   _trapSnapCU1 = *(uint8_t*)&gblNetwork.childUnproven[1];
   _trapSnapCL1 = *(uint8_t*)&gblNetwork.childWasLost[1];
   _trapSnapPU  = *(uint8_t*)&gblNetwork.parentUnproven;
   _trapSnapPL  = *(uint8_t*)&gblNetwork.parentLost;
+  memcpy(_trapTail, (uint8_t*)&gblNetwork + TRAP_TAIL_OFFSET, TRAP_TAIL_LENGTH);
+  _trapSpanPrinted = false;
+}
+static void _TrapHexByte(uint8_t _b)
+{ // Two hex chars per byte, always - WHAT_MonHexC prints unpadded, so the
+  // span dump rolls its own nibble printer to keep every byte two chars wide.
+  static const char _trapHex[] PROGMEM = "0123456789ABCDEF";
+  Serial.print((char)pgm_read_byte(&_trapHex[_b >> 4]));
+  Serial.print((char)pgm_read_byte(&_trapHex[_b & 0x0F]));
+}
+static void _TrapSpan(void)
+{ // Compare the pass-entry tail snapshot against the live bytes; print the
+  // first..last differing offsets (relative to gblNetwork) and the CURRENT
+  // bytes of that range. A range touching offset 256 or 343 means the write
+  // ran past the watched region - the edge clipping is itself the signal.
+  uint8_t* _live = (uint8_t*)&gblNetwork + TRAP_TAIL_OFFSET;
+  int16_t _first = -1;
+  int16_t _last = -1;
+  for (uint8_t _i = 0; _i < TRAP_TAIL_LENGTH; _i++)
+  {
+    if (_live[_i] != _trapTail[_i])
+    {
+      if (_first < 0) _first = _i;
+      _last = _i;
+    }
+  }
+  if (_first < 0)
+  { // A watched byte fired but no tail byte differs - should not happen (the
+    // watched bytes live inside the tail); print it so the anomaly is visible.
+    Serial.println(F("TRAP span none"));
+    return;
+  }
+  WHAT_MonDecC(F("TRAP span "), TRAP_TAIL_OFFSET + _first);
+  WHAT_MonDecC(F(".."), TRAP_TAIL_OFFSET + _last);
+  Serial.print(F(" now "));
+  for (int16_t _i = _first; _i <= _last; _i++) _TrapHexByte(_live[_i]);
+  Serial.println();
 }
 static void _TrapCheck(bool _isEnd, uint16_t _mid)
 {
@@ -615,7 +664,14 @@ static void _TrapCheck(bool _isEnd, uint16_t _mid)
     WHAT_MonDecC(F(" cL1="), _cL1);
     WHAT_MonDecC(F(" pU="), _pU);
     WHAT_MonDecC(F(" pL="), _pL);
-    WHAT_MonDec(F(" t="), millis());
+    WHAT_MonDecC(F(" t="), millis());
+    WHAT_MonDecC(F(" pend="), gblQueues.txPendIndex);
+    WHAT_MonDec(F(" sent="), gblQueues.txSentIndex);
+    if (!_trapSpanPrinted)
+    { // TRAP ROUND 2: one span line per pass, from the first firing check.
+      _trapSpanPrinted = true;
+      _TrapSpan();
+    }
   }
 }
 #endif
