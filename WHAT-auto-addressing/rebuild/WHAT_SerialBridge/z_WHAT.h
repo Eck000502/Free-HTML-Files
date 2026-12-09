@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120902
+#define WHAT_SOFTWARE_VERSION 26120903
 
 // ***************************
 // TableOfContents:
