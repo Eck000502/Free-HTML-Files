@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120805   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120901   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -374,6 +374,22 @@ void Bridge_RunLine(char *_line, bool _overflow)
 // non-passing frames are silently skipped, and the read index advances
 // either way. With WHAT_TAP undefined (the define above commented out)
 // this compiles to nothing at all.
+// NON-BLOCKING DRAIN (Dec 9, 2026): the drain may not hold up the WHAT
+// loop. The old drain printed EVERY waiting frame back to back, and
+// Serial.print blocks when the UART TX buffer fills - so a busy radio
+// window could stretch the loop (and delay the network button, which
+// is only sampled at the top of it) by the whole backlog. Now: frames
+// that fail the PAN filter are still skipped freely (skipping costs no
+// serial time), but a passing frame's line is started ONLY when the
+// TX buffer is completely empty, and at most ONE line is printed per
+// call. A busy buffer leaves the frame waiting in the ring for the
+// next pass; if the ring wraps first, that line is lost - the tap
+// must never slow the network down (the Dec 5 note in WHAT_TapDump).
+#ifdef SERIAL_TX_BUFFER_SIZE
+  #define TAP_TX_EMPTY (SERIAL_TX_BUFFER_SIZE - 1)  // availableForWrite() reading when the TX buffer is empty.
+#else
+  #define TAP_TX_EMPTY 63
+#endif
 void App_TapPrint(void)
 {
 #ifdef WHAT_TAP
@@ -381,27 +397,35 @@ void App_TapPrint(void)
   { // The ring has grown since our last cycle: pull the next frame.
     WHAT_TapFrame *_frame = &gblTapRing[gblTapRead];
     bool _pass = (gblNetwork.panID == 0xFFFF) || (_frame->panID == gblNetwork.panID) || (_frame->panID == GLOBAL_PANID);
-    if (_pass)
-    {
-      Serial.print(F("TAP "));
-      Bridge_PrintAddr(_frame->source);
-      Serial.print(' ');
-      Bridge_PrintAddr(_frame->destination);
-      Serial.print(' ');
-      Bridge_PrintAddr(_frame->panID);
-      Serial.print(' ');
-      Serial.print(_frame->rssi, DEC);
-      Serial.print(':');
-      for (uint8_t _i = 0; _i < _frame->length; _i++)
-      {
-        Serial.print(F(" "));
-        if (_frame->payload[_i] < 0x10) Serial.print('0');
-        Serial.print(_frame->payload[_i], HEX);
-      }
-      Serial.println();
+    if (!_pass)
+    { // Skipping is free: advance and keep looking for a frame to print.
+      gblTapRead++;
+      if (gblTapRead >= WHAT_TAP_RING_DEPTH) gblTapRead = 0;
+      continue;
     }
+    // A frame worth printing. Start its line only with an empty TX
+    // buffer; if the buffer is still draining a previous line, leave
+    // this frame in the ring and try again next pass.
+    if (Serial.availableForWrite() < TAP_TX_EMPTY) return;
+    Serial.print(F("TAP "));
+    Bridge_PrintAddr(_frame->source);
+    Serial.print(' ');
+    Bridge_PrintAddr(_frame->destination);
+    Serial.print(' ');
+    Bridge_PrintAddr(_frame->panID);
+    Serial.print(' ');
+    Serial.print(_frame->rssi, DEC);
+    Serial.print(':');
+    for (uint8_t _i = 0; _i < _frame->length; _i++)
+    {
+      Serial.print(F(" "));
+      if (_frame->payload[_i] < 0x10) Serial.print('0');
+      Serial.print(_frame->payload[_i], HEX);
+    }
+    Serial.println();
     gblTapRead++;
     if (gblTapRead >= WHAT_TAP_RING_DEPTH) gblTapRead = 0;
+    return; // One printed line per pass, by design.
   }
 #endif
 }
