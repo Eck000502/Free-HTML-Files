@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120903   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120905   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -65,6 +65,32 @@
 // that hardware; this app just does not drive it, and the bridge
 // unit's own identity replies report the panel as it stands. The panel
 // lives in a base file, so changing it is a base edit, not an app edit.
+//
+// *** NEVER FORGET - KNOWN UNRESOLVED ISSUE (Dec 9, 2026, Gary) ***
+// This bridge build, sitting in a NON-FOUNDER member seat, cannot
+// originate a successful join: press its network button to allow a
+// searching preemie and the allow is built correctly (narration
+// verified: button seen, temp echo correct, offer correct) yet no
+// other unit acts on it - the founder offers nothing and the preemie
+// never takes this unit's offer. Pressing the founder's button joins
+// the preemie instantly. Bench-proven repeatable on two physical
+// units (unit3 and unit0) and two seats (0002 and 0001); the plain
+// app build on the same hardware, same seat, works immediately, and
+// this build as FOUNDER admits children normally. The mechanism was
+// never named: desk diffs cleared the shared base (identical except
+// the WHAT_TAP hook, the narration, and the version stamp), the temp
+// echo, and the join cooldown; a transmit-queue bunching theory was
+// considered and dismissed by Gary as too unlikely to explain a
+// failure this repeatable. GARY'S RULING (Dec 9, 2026): a bridge is a
+// window on the network - it should never need to found a network or
+// button-allow a join, so the path is outside this app's job and the
+// issue is PARKED, not fixed. Do not delete this note: if the symptom
+// ever matters again, the full record is in the goal files
+// (WHAT_Bridge_Page_And_Command_Entries_2026-12-07.md and
+// WHAT_Bridge_LeafJoin_DeskDiff_2026-12-09.md). A matching marker
+// sits at WHAT_TapDump in z_WHAT.ino - the tap is the bridge build's
+// most visible difference, named there as a landmark, NOT as a
+// proven cause.
 
 #define USED_EEPROM_VALUE 0x80   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x80, Dec 8, 2026: the bridge now sits on the REBUILD base (26120804) - 7-byte child records, link block at 0x74, whoami at 0xE6 - and the token matches the full app's, so a unit keeps its network identity when its app is swapped for the bridge.) The base reads this define from the app file.
 
