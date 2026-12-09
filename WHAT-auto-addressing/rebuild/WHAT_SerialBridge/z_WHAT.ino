@@ -539,6 +539,15 @@ void Loop_WHAT(void)
 // drains the ring on its own cycle and applies the PAN filter itself.
 // If the app falls a full ring behind, the oldest untaken frame is
 // overwritten - the tap must never slow the network down.
+// *** NEVER FORGET (Dec 9, 2026, Gary): the bridge build - currently
+// the only build with WHAT_TAP on - cannot originate a join from a
+// non-founder member seat: its button-pressed allow is built
+// correctly yet no other unit acts on it, while the app build in the
+// same seat works and the bridge build as founder works. Mechanism
+// never named; the tap is named here as the build's most visible
+// difference (a landmark, NOT a proven cause). Parked by Gary's
+// ruling: a bridge never needs to found or button-allow. Full note
+// in WHAT_SerialBridge.ino's header; records in the goal files. ***
 #ifdef WHAT_TAP
 void WHAT_TapDump(void)
 {
