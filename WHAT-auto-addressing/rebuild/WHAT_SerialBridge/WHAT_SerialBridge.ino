@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120905   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120906   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -159,6 +159,7 @@ void setup() {
   WHAT_begin();
   Serial.println(F("WHAT_Began"));
   Serial.println(F("WHAT Serial Bridge - TAP out, SEND in (serial protocol v1)"));
+  Serial.print(F("Bridge base v")); Serial.println(WHAT_SOFTWARE_VERSION);
 
 #ifdef __WHAT_FULLLINK_h
   // FULL LINK: the link layer's pin tables, then begin (registers the
