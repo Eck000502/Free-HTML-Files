@@ -20,6 +20,7 @@
   .row label { font-size: 14px; color: #444; }
   .mono { font-family: Consolas, "Courier New", monospace; }
   #log { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #14181d; color: #cfe3cf; border-radius: 6px; padding: 10px; height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+  #logHead { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #14181d; color: #8fa38f; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; white-space: pre; }
   #log .sent { color: #8ec5ff; }
   #log .err { color: #ff9c9c; }
   .status { font-size: 14px; }
@@ -84,6 +85,7 @@
         <button id="copyLogBtn">Copy log</button>
         <span class="hint">Copies everything currently in the log, even while it is scrolling too fast to select.</span>
       </div>
+      <div id="logHead">TAP src  dst  PAN  rssi payload</div>
       <div id="log"></div>
     </div>
   </div>
