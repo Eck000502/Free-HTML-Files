@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120807
+#define WHAT_SOFTWARE_VERSION 26120808
 
 // ***************************
 // TableOfContents:
@@ -606,6 +606,8 @@ WHAT_Registry gblRegistry;
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
 #define WHAT_MAX_LINK_ENTRIES 16  // PER-OUTPUT LINK TABLE (Nov 27, 2026): entries in gblLink.entries[].
+#define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
+#define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 
 // TOC Link entry
 // PER-OUTPUT LINK TABLE (Nov 27, 2026, Gary's design): one entry = one
