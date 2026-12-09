@@ -867,11 +867,17 @@ void  WHATHouseKeeping(void)
     bool _fresh = ((uint32_t)(millis() - gblNetwork.childLastHeard[_i]) <= (uint32_t)WHAT_CHILD_LOST_MS);
     if (!_fresh)
     {
+      #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+      if (!gblNetwork.childWasLost[_i]) { Serial.print(F("proof lost slot ")); Serial.print(_i); Serial.print(F(" age ")); Serial.println((uint32_t)(millis() - gblNetwork.childLastHeard[_i])); }   // DIAGNOSTIC (Dec 8, 2026): report the stale transition once, with the age the watch saw.
+      #endif
       gblNetwork.childWasLost[_i] = true;   // Observed lost: arm the return challenge.
       continue;
     }
     if (gblNetwork.childWasLost[_i] && !gblNetwork.childUnproven[_i])
     { // Heard again after a loss: challenge before counting it as back.
+      #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
+      WHAT_MonDec(F("proof arm slot "), _i);   // DIAGNOSTIC (Dec 8, 2026): which slot is being (re-)armed.
+      #endif
       gblNetwork.childWasLost[_i] = false;
       gblNetwork.childUnproven[_i] = true;
       gblNetwork.childProofNonce[_i] = 0;   // Force a fresh challenge below.
@@ -2302,6 +2308,7 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       gblNetwork.childProofNonce[_i] = 0;
       #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
       WHAT_MonHex(F("proof accepted "), _WHAT_Rx_Packet.sourceaddress);
+      WHAT_MonDec(F("proof accepted slot "), _i);   // DIAGNOSTIC (Dec 8, 2026): which slot the answer settled.
       #endif
       return;
     }
