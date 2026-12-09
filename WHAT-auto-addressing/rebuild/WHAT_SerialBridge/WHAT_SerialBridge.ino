@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120902   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -74,7 +74,8 @@
 
 #include "z_WHAT.h"  // Wireless zigbee communications.
 #include "z_WHAT_Command.h"      // zigbee communications definitions.
-#include "z_WHAT_FullLink.h"   // -FULL LINK routine- as part of the WHAT system.
+// FULLLINK LEFT OUT OF THE BRIDGE BUILD (Dec 9, 2026, Gary): the bridge will (maybe) never need to do a full link - it is a window on the network, not a pairing partner. The include is commented out, which also frees the ~2,260 bytes the linking narration (CHILD_MONITOR) needs in this folder. The FullLink files stay in the folder, dormant; restore by uncommenting. Page link editing is base link-table machinery and is unaffected.
+//#include "z_WHAT_FullLink.h"   // -FULL LINK routine- as part of the WHAT system.
 
 #ifdef NANO_REMOTE_BOARD
    #define WHAT_CHIP_SELECT 10   // Hardware chip select pin for hardware 220319
