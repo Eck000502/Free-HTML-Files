@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120908
+#define WHAT_SOFTWARE_VERSION 26120910
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -397,21 +397,26 @@ extern WHAT_Network gblNetwork;   // (Library conversion, Dec 9, 2026: declared 
 #define WHAT_HEARTBEAT_INTERVAL_MS 10000
 
 // PROPOSED (Nov 25, 2026): a child counts as LOST when no traffic from its
-// subtree has been heard for this long. DERIVED from the heartbeat interval by
-// the same rule as the network-alive timeout (Gary, Nov 24, 2026: 2 x
-// heartbeat) - every member transmits at least once per heartbeat interval, so
-// two silent intervals mean the child is gone or out of range, never merely
-// quiet. A lost child that is heard again is NOT simply back since the
+// subtree has been heard for this long. DERIVED from the heartbeat interval
+// (Gary, Nov 24, 2026: 2 x heartbeat; Gary, Dec 9, 2026: plus a 5 s margin -
+// 25 s at the 10 s heartbeat - so the unit must be TRULY lost before the
+// watch fires: one missed heartbeat is survivable, two still trip). Every
+// member transmits at least once per heartbeat interval, so two silent
+// intervals mean the child is gone or out of range, never merely quiet. A
+// lost child that is heard again is NOT simply back since the
 // return proof build (Nov 29, 2026): it must first prove it holds the slot's
 // latchkey (see childUnproven above). Its record and latchkey are never
 // touched either way.
-#define WHAT_CHILD_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+#define WHAT_CHILD_LOST_MS ((2 * WHAT_HEARTBEAT_INTERVAL_MS) + 5000)
 // SILVER (Dec 3, 2026): a parent counts as LOST when no traffic from it has
 // been heard for this long - the same derivation as WHAT_CHILD_LOST_MS
-// (2 x heartbeat), aimed upward. Past it the child raises Silver (flashing
-// white) and, when the parent's address is heard again, demands the return
-// proof before trusting it (child-challenges-parent, built with Silver).
-#define WHAT_PARENT_LOST_MS (2 * WHAT_HEARTBEAT_INTERVAL_MS)
+// (2 x heartbeat + 5 s margin, Gary, Dec 9, 2026: 25 s at the 10 s
+// heartbeat - the unit must be TRULY lost before the watch fires; one
+// missed heartbeat is survivable, two still trip), aimed upward. Past it
+// the child raises Silver (flashing white) and, when the parent's address
+// is heard again, demands the return proof before trusting it
+// (child-challenges-parent, built with Silver).
+#define WHAT_PARENT_LOST_MS ((2 * WHAT_HEARTBEAT_INTERVAL_MS) + 5000)
 
 // RETURN PROOF (Nov 29, 2026): an unanswered challenge is re-sent (with a
 // fresh nonce) after this long. The claimant's heartbeat guarantees traffic
