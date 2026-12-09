@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120814
+#define WHAT_SOFTWARE_VERSION 26120808
 
 // ***************************
 // TableOfContents:
@@ -53,7 +53,7 @@
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it. DIALED OFF (Dec 8, 2026, Gary): Silver needs the room - verification rides the bridge TAP log (the wire itself), and every unit squawks its whoami + abilities once at power-on.
 //#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too. DIALED OFF (Dec 8, 2026, Gary): with CHILD_MONITOR - the boot squawk carries the identity the boot census used to print.
-#define PROOF_MONITOR true   // DIAGNOSTIC (Dec 8, 2026): switched ON in the bridge build only (26120810) to watch the founder's side of the fresh-join proof flood - challenge / FAILED / accepted, printed as they happen. RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
+//#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
 //#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
 //#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
 //#define WHAT_TAP true       // MONITOR TAP (Dec 5, 2026, Gary): not a print switch - defining it CREATES a 3-deep ring buffer in the base (gblTapRing, see the WHAT_TapFrame group in this file) AND hooks the receive path (WHAT_TapDump in z_WHAT.ino) to copy EVERY received frame into it, unfiltered. The buffer's existence is a CONDITION of the switch: the hook can never exist without somewhere to dump. The base does no filtering and no policy - the APP drains the ring and applies the PAN filter itself. Dial in for: a bridge / configurator app that must SEE the whole network, not just its own mail. An app turns it on by defining WHAT_TAP before including z_WHAT.h (WHAT_SerialBridge.ino does); left off it costs nothing - no code, no RAM, no buffer.
@@ -618,17 +618,7 @@ WHAT_Registry gblRegistry;
 // the last value its source sent, and a re-sent unchanged value has no
 // vote. A value entry ADOPTS its new value on change; an entry flagged
 // TOGGLE flips its output on change instead (the hallway switch case).
-// COMMAND ENTRIES (Dec 7, 2026, Gary's design): an entry may instead name
-// one of the household commands (GOODMORNING_02, GOODNIGHT_02,
-// I_ARRIVEDHOME_02, I_LEAVINGHOME_02) in its command field, flagged
-// LINK_ENTRY_FLAG_VALUE. Those commands carry no value of their own, so
-// the entry's VALUE field says what the output does when the command
-// arrives (0 = off, 100 = on, or a level between), and the command may
-// come from ANY source - the stored source of a command entry is 0xFFFE
-// ("any"), never a device. For an ordinary input entry the value field
-// is ignored: the output reflects the input's value, as always.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
-#define LINK_ENTRY_FLAG_VALUE 0x02   // Command entry (Dec 7, 2026, Gary): when this entry's command arrives (from any source), set the output to the entry's stored VALUE instead of adopting a packet value.
 struct WHAT_LinkEntry
 {
   uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
@@ -636,17 +626,15 @@ struct WHAT_LinkEntry
   uint16_t command = 0;       // The message ID watched (e.g. CMD_PWM01_04, CMD_DIG01_04).
   uint8_t channel = 0;        // Which of the source's channels this output follows (1-based).
   uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
-  uint8_t value = 0;          // Stored action for a LINK_ENTRY_FLAG_VALUE command entry (0-100: 0 = off, 100 = on). Ignored by input-following entries.
   uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
 };
 // TOC Link entry EEPROM layout
-// EEPROM stores output/source/command/channel/flags/value (8 bytes per
-// entry, 16 entries = 128 bytes, behind a 2-byte magic at
-// EEPROM_LINK_LOCATION).
+// EEPROM stores output/source/command/channel/flags (7 bytes per entry,
+// 16 entries = 112 bytes, behind a 2-byte magic at EEPROM_LINK_LOCATION).
 // lastValue is RAM only (0xFF at boot = nothing heard yet, so the first
 // packet from a source counts as a change).
 #define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
-#define WHAT_LINK_ENTRY_MAGIC2 0x33   // '3' - entry table layout version 3 (Dec 7, 2026: the value byte added, Gary's design; version 2 tables load blank. The peer list was 1, implicitly).
+#define WHAT_LINK_ENTRY_MAGIC2 0x32   // '2' - entry table layout version 2 (the peer list was 1, implicitly).
 
 // TOC Link IO
 // Group: WHAT_LinkIO (instance gblLinkIO) - the link layer's input/output value tables.
