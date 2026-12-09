@@ -1,4 +1,4 @@
-#define WHAT_SERIAL_BRIDGE_VERSION 26120907   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_SERIAL_BRIDGE_VERSION 26120908   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -92,7 +92,7 @@
 // most visible difference, named there as a landmark, NOT as a
 // proven cause.
 
-#define USED_EEPROM_VALUE 0x81   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x81, Dec 9, 2026: matches the full app's token on the rebuild base - 7-byte child records, link block at 0x74..0xF5 (8-byte entries with the value byte, command/value Slice A), whoami at 0xF6 - so a unit keeps its network identity when its app is swapped for the bridge; the bump wipes identity, tables and names once, so all units come up preemie with factory names on first boot.) The base reads this define from the app file.
+#define USED_EEPROM_VALUE 0x80   // This value is stored in EEPROM_USED_FLAG_LOCATION to show this is not a fresh installation. (0x80, Dec 8, 2026: the bridge now sits on the REBUILD base (26120804) - 7-byte child records, link block at 0x74, whoami at 0xE6 - and the token matches the full app's, so a unit keeps its network identity when its app is swapped for the bridge.) The base reads this define from the app file.
 
 #define NANO_REMOTE_BOARD  1
 
