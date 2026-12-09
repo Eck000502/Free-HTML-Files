@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120808
+#define WHAT_SOFTWARE_VERSION 26120807
 
 // ***************************
 // TableOfContents:
@@ -581,17 +581,7 @@ WHAT_Registry gblRegistry;
 // the last value its source sent, and a re-sent unchanged value has no
 // vote. A value entry ADOPTS its new value on change; an entry flagged
 // TOGGLE flips its output on change instead (the hallway switch case).
-// COMMAND ENTRIES (Dec 7, 2026, Gary's design): an entry may instead name
-// one of the household commands (GOODMORNING_02, GOODNIGHT_02,
-// I_ARRIVEDHOME_02, I_LEAVINGHOME_02) in its command field, flagged
-// LINK_ENTRY_FLAG_VALUE. Those commands carry no value of their own, so
-// the entry's VALUE field says what the output does when the command
-// arrives (0 = off, 100 = on, or a level between), and the command may
-// come from ANY source - the stored source of a command entry is 0xFFFE
-// ("any"), never a device. For an ordinary input entry the value field
-// is ignored: the output reflects the input's value, as always.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
-#define LINK_ENTRY_FLAG_VALUE 0x02   // Command entry (Dec 7, 2026, Gary): when this entry's command arrives (from any source), set the output to the entry's stored VALUE instead of adopting a packet value.
 struct WHAT_LinkEntry
 {
   uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
@@ -599,17 +589,15 @@ struct WHAT_LinkEntry
   uint16_t command = 0;       // The message ID watched (e.g. CMD_PWM01_04, CMD_DIG01_04).
   uint8_t channel = 0;        // Which of the source's channels this output follows (1-based).
   uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
-  uint8_t value = 0;          // Stored action for a LINK_ENTRY_FLAG_VALUE command entry (0-100: 0 = off, 100 = on). Ignored by input-following entries.
   uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
 };
 // TOC Link entry EEPROM layout
-// EEPROM stores output/source/command/channel/flags/value (8 bytes per
-// entry, 16 entries = 128 bytes, behind a 2-byte magic at
-// EEPROM_LINK_LOCATION).
+// EEPROM stores output/source/command/channel/flags (7 bytes per entry,
+// 16 entries = 112 bytes, behind a 2-byte magic at EEPROM_LINK_LOCATION).
 // lastValue is RAM only (0xFF at boot = nothing heard yet, so the first
 // packet from a source counts as a change).
 #define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
-#define WHAT_LINK_ENTRY_MAGIC2 0x33   // '3' - entry table layout version 3 (Dec 7, 2026: the value byte added, Gary's design; version 2 tables load blank. The peer list was 1, implicitly).
+#define WHAT_LINK_ENTRY_MAGIC2 0x32   // '2' - entry table layout version 2 (the peer list was 1, implicitly).
 
 // TOC Link IO
 // Group: WHAT_LinkIO (instance gblLinkIO) - the link layer's input/output value tables.
