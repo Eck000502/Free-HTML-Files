@@ -3460,6 +3460,9 @@ void WHAT_StateCheck(void)
             #ifdef CHILD_MONITOR
             WHAT_MonDec(F("button "), gblMailbox.networkButton);
             #endif
+            #ifdef CHILD_MONITOR
+            WHAT_MonHex(F("allow tx echo "), gblJoining.heardTempID);   // DIAGNOSTIC (Dec 9, 2026, bridge folder): the temp ID this allow carries. The founder and the preemie both silently drop an allow whose echo is not their attempt, so this value is the allow's passport - narrate it.
+            #endif
          }
         
          // PROPOSED (Nov 25, 2026): the replacement path is checked first. A
@@ -3526,6 +3529,12 @@ void WHAT_StateCheck(void)
           gblRxFlags.f_ACCEPT_PARENT_06 = false;   // Clear the message reception flag.
           #ifdef CHILD_MONITOR
           Serial.println(F("Offering child"));
+          #endif
+          #ifdef CHILD_MONITOR
+          // DIAGNOSTIC (Dec 9, 2026, bridge folder): why did we enter the offer state? The RAW byte of the allow flag (read through a uint8_t pointer - a clean latch is exactly 1; any other value is a stray write), the button, and the temp this attempt binds to. Printed before the flag is cleared just below.
+          Serial.print(F("offer entry: allowByte=")); Serial.print(*(uint8_t*)&gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04);
+          Serial.print(F(" button=")); Serial.print(gblMailbox.networkButton);
+          Serial.print(F(" heardTemp=")); Serial.println(gblJoining.heardTempID, HEX);
           #endif
           // Inform the network that this device has a child spot open while a preemie is trying to join.
           gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; // clear the message flag when it is used.
