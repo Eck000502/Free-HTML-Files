@@ -601,9 +601,22 @@ document.getElementById("outBackBtn").addEventListener("click", function(){ show
 
 // ---- feed + status --------------------------------------------------------------
 var feed = new EventSource("/events");
+var censusOnStartDone = false;
 feed.onopen = function(){
   var el = document.getElementById("feedStatus");
   el.textContent = "connected"; el.className = "ok";
+  // CENSUS ON START (Dec 8, 2026, Gary): when the page starts, ask everyone
+  // who they are - the list populates itself instead of waiting for a
+  // Census press. First open of this page load only; a stream reconnect
+  // does not ask again. (Units that power up later announce themselves:
+  // the wireless squawk.)
+  if (!censusOnStartDone){
+    censusOnStartDone = true;
+    setTimeout(function(){
+      sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
+        .then(function(ok){ if (ok) showMsg("Census asked on startup \u2014 replies land in the list as they arrive."); });
+    }, 600);
+  }
 };
 feed.onerror = function(){
   var el = document.getElementById("feedStatus");
