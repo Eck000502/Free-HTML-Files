@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120901
+#define WHAT_SOFTWARE_VERSION 26120902
 
 // ***************************
 // TableOfContents:
@@ -51,7 +51,7 @@
 //#define RX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define TX_MONITOR true     // If this is uncommented, recieved messages will be displayed on the serial monitor.
 //#define RETRANSMIT true     // This will quickly allow/prevent retransmission of messages (based on criteria).
-//#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it. DIALED OFF (Dec 8, 2026, Gary): Silver needs the room - verification rides the bridge TAP log (the wire itself), and every unit squawks its whoami + abilities once at power-on.
+#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it. DIALED OFF (Dec 8, 2026, Gary): Silver needs the room - verification rides the bridge TAP log (the wire itself), and every unit squawks its whoami + abilities once at power-on. DIALED BACK ON, BRIDGE FOLDER ONLY (Dec 9, 2026): the diagnostic instrument for the leaf-join failure - it narrates the bridge's own allow/offer decisions, which its TAP log cannot see. It fits here because the bridge app no longer carries FullLink (Gary, Dec 9, 2026: the bridge will (maybe) never need to do a full link).
 //#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too. DIALED OFF (Dec 8, 2026, Gary): with CHILD_MONITOR - the boot squawk carries the identity the boot census used to print.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
 //#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
