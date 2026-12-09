@@ -506,23 +506,57 @@ void WHAT_begin(void)
 // *********************************************************************
 // *********************************************************************
 // TOC LOOP
+#ifdef PROOF_MONITOR
+// DIAGNOSTIC (Dec 8, 2026): canary trap - the first checkpoint to observe
+// slot 1's proof flags holding a non-boolean value names its phase.
+// S = state machine, H = housekeeping, R = receive path, T = loop tail.
+void WHAT_ProofTrap(const char *_tag)
+{
+  static bool _dirty = false;
+  // Read the flags as RAW BYTES: comparing a bool with > 1 is undefined
+  // behavior in C++ and the compiler folds it to false (that is why the
+  // first trap build compiled to nothing). The byte is the evidence.
+  bool _bad = (((uint8_t*)gblNetwork.childUnproven)[1] > 1) || (((uint8_t*)gblNetwork.childWasLost)[1] > 1);
+  if (_bad && !_dirty)
+  {
+    _dirty = true;
+    Serial.print(F("TRAP ")); Serial.print(_tag);
+    Serial.print(F(" lost=")); Serial.print(((uint8_t*)gblNetwork.childWasLost)[1]);
+    Serial.print(F(" unp=")); Serial.println(((uint8_t*)gblNetwork.childUnproven)[1]);
+  }
+  if (!_bad) _dirty = false;
+}
+#endif
+
 void Loop_WHAT(void)
 {
   Mrf24j_Loop();  //Physical Layer 
 
    WHAT_StateCheck(); // This is only invoked when the device has created or connected to a network.
+  #ifdef PROOF_MONITOR
+  WHAT_ProofTrap("S");
+  #endif
  
    WHATHouseKeeping();
+  #ifdef PROOF_MONITOR
+  WHAT_ProofTrap("H");
+  #endif
 
   // put your main code here, to run repeatedly:
   Mrf24j_Loop();  //Physical Layer 
   RX_WHAT();
+  #ifdef PROOF_MONITOR
+  WHAT_ProofTrap("R");
+  #endif
   Mrf24j_Loop();  //Physical Layer 
 
   WHAT_LinkDispatch();  // LINK TABLE IN THE BASE (Nov 30, 2026): match this pass's staged value packets against the entry table. (Before the split this ran from Loop_WHAT_LINK; the table is base infrastructure now, so its dispatch runs with the base loop. The app renders applied outputs after Loop_WHAT returns.)
   WHAT_LinkDumpCheck();  // Pace out REPLY packets for a pending GET.
   WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
+  #ifdef PROOF_MONITOR
+  WHAT_ProofTrap("T");
+  #endif
 
 
 }
