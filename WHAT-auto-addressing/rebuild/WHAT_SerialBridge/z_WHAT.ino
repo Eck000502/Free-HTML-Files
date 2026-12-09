@@ -33,6 +33,7 @@
 // TOC Link interrogation
 // TOC Identity handlers
 // TOC Boot squawk (whoami and abilities at power-on)
+// TOC Wireless squawk (member power-up identity broadcast)
 // TOC Link entry helpers
 // TOC Link dispatch
 // TOC SETUP
@@ -461,6 +462,22 @@ void WHAT_begin(void)
   RegisterWHATMessage (SET_WHOAMI_03, &Rx_SET_WHOAMI_03); // IDENTITY (Dec 1, 2026): a configurator renames this node - directed only, EEPROM-backed, confirmed by a REPLY_WHOAMI_03.
   WHAT_LoadWhoami();  // IDENTITY (Dec 1, 2026): load the live name - the EEPROM name when its magic is good, else the factory name from the Identity panel.
   WHAT_BootSquawk();  // BOOT SQUAWK (Dec 8, 2026, Gary): announce whoami + abilities once at power-on, dial or no dial.
+  // TOC Wireless squawk (member power-up identity broadcast)
+  // WIRELESS SQUAWK (Dec 8, 2026, Gary): a unit that wakes up AS A MEMBER
+  // (identity restored from EEPROM) announces itself on the air once -
+  // abilities + whoami broadcast, unasked - so a listener (the bridge
+  // page) knows who it is without running a census. A preemie squawks on
+  // serial only: it has no network to announce to. Power-up ONLY - not
+  // when a lost parent returns, not when a new member joins. The other
+  // time identity goes on the air is when it is asked (GET_IDENTITY_03),
+  // through this same paced reply machinery.
+  if ((gblNetwork.panID != 0xFFFF) && (mySourceAddress != 0xFFFF))
+  {
+    gblIdentity.replyTo = 0xFFFF;
+    gblIdentity.replySelector = 3;
+    gblIdentity.replyNextAt = millis() + 1000 + (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS;
+    gblIdentity.replyActive = true;
+  }
       #ifdef RX_MONITOR
       WHAT_MonDec(F("reusable slot "), gblRegistry.reusableSlot);
       #endif
@@ -1331,8 +1348,8 @@ void Tx_SET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry, uint8_t _outpu
 // paced by WHAT_LinkDumpCheck(): each unit waits (its address % 16) x
 // LINK_DUMP_JITTER_MS before starting, then sends one entry every
 // LINK_REPLY_SPACING_MS - the heartbeat's transmit-when-quiet idiom.
-#define LINK_REPLY_SPACING_MS 40
-#define LINK_DUMP_JITTER_MS 150
+// (The two defines live in z_WHAT.h since Dec 8, 2026: the wireless
+// squawk arms its paced reply from WHAT_begin, ahead of this section.)
 
 void Rx_GET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
