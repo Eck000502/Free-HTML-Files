@@ -1,0 +1,131 @@
+#ifndef __WHAT_FULLLINK_h
+#define __WHAT_FULLLINK_h
+#define WHAT_FULLLINK_VERSION 26113002
+
+// ***************************
+// TableOfContents:
+// TOC Link configuration
+// TOC Link state
+// TOC Global Variables
+// TOC Link receive flags
+// TOC Prototypes
+// ***************************
+
+/*
+#include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
+  // If this device will allow "full links... "
+#ifdef __WHAT_FULLLINK_h
+  WHAT_LINK_begin();  // Setup the specific IO in this file.
+#endif
+#ifdef __WHAT_FULLLINK_h
+  Loop_WHAT_LINK();
+#endif
+
+ Define these in the main program:
+  #define WHAT_CHIP_SELECT 7   // Hardware chip select pin
+   WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
+ Define these in the main program:
+#include "z_WHAT.h"  // Wireless zigbee communications.
+
+*/
+
+/*
+SPLIT (Nov 30, 2026, Gary's design): this file is now ONLY the pairing
+ritual. The per-output LINK TABLE itself - the entries, the EEPROM block,
+the dispatch, and the over-the-air SET/GET/REPLY that configure a table -
+moved into the base (z_WHAT.h / z_WHAT.ino), where every WHAT device has
+them by default. Gary's reasoning: the cheapest mesh-chain node (a
+garage-door class unit: one button, one relay) has no I/O to run a
+pairing dance, but a capable device (a Teensy app, a computer) must
+still be able to configure its table - and its output must still answer
+to buttons anywhere on the network. So the table is infrastructure;
+THIS file is the self-service way for two equipped devices to fill each
+other's tables with nothing but their network buttons. Include it in a
+sketch folder only when the device should be able to pair that way -
+in Arduino, a file's presence in the folder IS the include switch.
+
+The pairing story, for two small devices with no display (WHAT_Remote
+hardware: 3 inputs, 3 outputs): HOLD the network button on one, press
+the network button on the second, and instantly:
+  Input 1 of Device 1  controls OUTPUT 1 of device 2
+  Input 2 of Device 1  controls OUTPUT 2 of device 2
+  Input 3 of Device 1  controls OUTPUT 3 of device 2
+    AND
+  Input 1 of Device 2  controls OUTPUT 1 of device 1
+  Input 2 of Device 2  controls OUTPUT 2 of device 1
+  Input 3 of Device 2  controls OUTPUT 3 of device 1
+The ritual is a SHORTCUT that fills the general table in the base: one
+entry per output, all naming the same peer, channels straight across.
+Consumers can buy 2 boards with NO central controller and be usable at
+once; as devices are added, control can be re-arranged or expanded
+through the table itself.
+
+*/
+
+// TOC Link configuration
+// WHAT_LINK_APP_SENDS_VALUES (Nov 27, 2026): defined in THIS folder
+// because the WHAT_RemoteControl app already broadcasts its inputs as
+// CMD_PWM01_04 blocks on its own schedule - the link layer must not
+// ALSO originate value broadcasts from WHAT_HardwareCheck (the two
+// would send the same channels on different scales and fight). A host
+// app that does NOT broadcast its own inputs (WHAT_Remote) leaves this
+// undefined, and WHAT_HardwareCheck originates the broadcasts there.
+#define WHAT_LINK_APP_SENDS_VALUES
+
+#define _WHAT_NEW_LINK_HELD_TIME_DELAY  5000  // Time the network button must be held while in NetAlive before initiating a link
+#define _WHAT_NEW_Link_TIME_DELAY 60000 // Only stay in new child mode for 30 seconds if not accepted earlier.
+#define _WHAT_LINK_INPUT_UPDATE_RATE 50   // minimum milliseconds between message
+
+// TOC Link state
+enum WHAT_LINK_State{
+  WHAT_NO_LINK,
+  WHAT_PRE_LINKING_INITIATED,
+  WHAT_LINKING_INITIATED,
+  WHAT_PRE_LINKING_WAITING,
+  WHAT_PRE_LINK_REQUESTED,    // Another device might want to link with this device.
+  WHAT_LINK_REQUESTED,    // Another device might want to link with this device.
+  WHAT_REMOVE_LINK,        // the device this is already linked to is requesting a link again.  If the button is pressed, remove the link.
+  WHAT_LINK_COMPLETED
+};
+
+// Group: WHAT_FullLink (instance gblFullLink) - the pairing ritual's own
+// state (SPLIT, Nov 30, 2026: the entry table and its working state are
+// gblLink, in z_WHAT.h; only the ritual's state lives here now).
+struct WHAT_FullLink
+{
+  WHAT_LINK_State state = WHAT_NO_LINK;
+  uint32_t linkTimer = 0;   // The link machine's PRIVATE deadline timer (FIX, Nov 27, 2026). Every link state deadline lives here - NOT in gblScratch.timer1, which the network machine owns: a member's short button press (the join allow) used to arm the link layer's 5 s hold watch on that shared scratch and silently collapse the network machine's 60 s child-offer window to ~5 s, so a joining child's ACCEPT arrived after the parent had stopped listening for it (third-unit bench failure, Nov 27, 2026).
+};
+extern WHAT_FullLink gblFullLink;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT_FullLink.cpp.)
+
+// ***************************
+// TOC Global Variables
+// (The pairing ritual keeps no other globals: the table is gblLink and
+// the IO values are gblLinkIO, both in z_WHAT.h since the split.)
+
+// TOC Link receive flags
+// Group: WHAT_FullLinkRxFlags (instance gblFullLinkRxFlags) - the pairing
+// ritual's "a message arrived" flags. (The table's flags are
+// gblLinkRxFlags, in z_WHAT.h.)
+// Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
+struct WHAT_FullLinkRxFlags
+{
+  bool f_REQUEST_FULL_LINK_03 = false;
+  bool f_ACCEPT_FULL_LINK_03 = false;
+  bool f_REJECT_FULL_LINK_03 = false;
+  bool f_REMOVE_FULL_LINK_03 = false;
+};
+extern WHAT_FullLinkRxFlags gblFullLinkRxFlags;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT_FullLink.cpp.)
+
+// TOC Prototypes
+// (Library conversion, Dec 9, 2026: the pairing ritual's entry points -
+// WHAT_LINK_begin / Loop_WHAT_LINK are called by the app, and WHAT_LinkCheck
+// is also called from the base (WHAT.cpp) while a link sequence holds the
+// network state.)
+void WHAT_LINK_begin (void);
+void Loop_WHAT_LINK (void);
+void WHAT_LinkCheck(void);
+
+
+
+#endif
