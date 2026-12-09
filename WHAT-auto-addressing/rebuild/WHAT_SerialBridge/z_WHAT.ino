@@ -794,6 +794,18 @@ void WHAT_PayloadHandler(void)
 // *************************************************************************
 void  WHATHouseKeeping(void)
 {
+  #ifdef PROOF_MONITOR
+  { // DIAGNOSTIC (Dec 8, 2026): once a second, dump slot 1's watch state so the flags can be watched evolving, not just at events.
+    static uint32_t _lastW = 0;
+    if ((uint32_t)(millis() - _lastW) >= 1000)
+    {
+      _lastW = millis();
+      Serial.print(F("W lost=")); Serial.print(gblNetwork.childWasLost[1]);
+      Serial.print(F(" unp=")); Serial.print(gblNetwork.childUnproven[1]);
+      Serial.print(F(" age=")); Serial.println((uint32_t)(millis() - gblNetwork.childLastHeard[1]));
+    }
+  }
+  #endif
   if(mySourceAddress < 0xFFFF)
   {
    // This device has been assigned a souce address, so is part of a network.
