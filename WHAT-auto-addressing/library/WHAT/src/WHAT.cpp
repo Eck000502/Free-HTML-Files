@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121001
+#define WHAT_NETWORK_VERSION 26121002
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -32,6 +32,7 @@
 // TOC Link entry messages
 // TOC Link interrogation
 // TOC Identity handlers
+// TOC Set identity panel
 // TOC Boot squawk (whoami and abilities at power-on)
 // TOC Wireless squawk (member power-up identity broadcast)
 // TOC Link entry helpers
@@ -1653,7 +1654,7 @@ void Tx_REPLY_ABILITIES_03 (uint16_t _destination)
   }
   _index += 4;
   for (int8_t _i = 7; _i >= 0; _i--)
-    _WHAT_Tx_Packet.payload[_index++] = (WHAT_ABILITY_WORD >> (_i * 8)) & 0xFF;
+    _WHAT_Tx_Packet.payload[_index++] = (gblIdentity.panelAbilityWord >> (_i * 8)) & 0xFF;   // Runtime panel when the app handed one over (Dec 10, 2026), else the compile-time defaults.
   _WHAT_Tx_Packet.payload[_index++] = highByte(gblNetwork.parentAddress);
   _WHAT_Tx_Packet.payload[_index++] = lowByte(gblNetwork.parentAddress);
   for (uint8_t _i = 0; _i < 10; _i++)
@@ -1708,18 +1709,44 @@ void WHAT_BootSquawk(void)
   Serial.println(gblIdentity.whoami);
   Serial.print(F("abilities: v"));
   Serial.print(WHAT_SOFTWARE_VERSION);
-  Serial.print(F(" TMPTR ")); Serial.print(WHAT_COUNT_TMPTR);
-  Serial.print(F(" AI ")); Serial.print(WHAT_COUNT_AI);
-  Serial.print(F(" DI ")); Serial.print(WHAT_COUNT_DI);
-  Serial.print(F(" DO ")); Serial.print(WHAT_COUNT_DO);
-  Serial.print(F(" LED ")); Serial.print(WHAT_COUNT_LED);
-  Serial.print(F(" RGB ")); Serial.print(WHAT_COUNT_RGB);
-  Serial.print(F(" FET_LOW ")); Serial.print(WHAT_COUNT_FET_LOW);
-  Serial.print(F(" FET_HI ")); Serial.print(WHAT_COUNT_FET_HI);
-  Serial.print(F(" TRIAC ")); Serial.print(WHAT_COUNT_TRIAC);
-  Serial.print(F(" PWM ")); Serial.print(WHAT_COUNT_PWM);
-  Serial.print(F(" DISP ")); Serial.print(WHAT_COUNT_DISP);
+  // Counts from the runtime panel when set (Dec 10, 2026), else defaults.
+  Serial.print(F(" TMPTR ")); Serial.print(gblIdentity.panelCounts[ABILITY_TMPTR]);
+  Serial.print(F(" AI ")); Serial.print(gblIdentity.panelCounts[ABILITY_AI]);
+  Serial.print(F(" DI ")); Serial.print(gblIdentity.panelCounts[ABILITY_DI]);
+  Serial.print(F(" DO ")); Serial.print(gblIdentity.panelCounts[ABILITY_DO]);
+  Serial.print(F(" LED ")); Serial.print(gblIdentity.panelCounts[ABILITY_LED]);
+  Serial.print(F(" RGB ")); Serial.print(gblIdentity.panelCounts[ABILITY_RGB]);
+  Serial.print(F(" FET_LOW ")); Serial.print(gblIdentity.panelCounts[ABILITY_FET_LOW]);
+  Serial.print(F(" FET_HI ")); Serial.print(gblIdentity.panelCounts[ABILITY_FET_HI]);
+  Serial.print(F(" TRIAC ")); Serial.print(gblIdentity.panelCounts[ABILITY_TRIAC]);
+  Serial.print(F(" PWM ")); Serial.print(gblIdentity.panelCounts[ABILITY_PWM]);
+  Serial.print(F(" DISP ")); Serial.print(gblIdentity.panelCounts[ABILITY_DISP]);
   Serial.println();
+}
+
+// TOC Set identity panel
+// Runtime identity-panel handover (Dec 10, 2026, bench-found): the C6 app
+// defined WHAT_WHOAMI "WHAT C6 Remote" in its sketch, yet squawked the
+// library default "WHAT Generic IO" - a sketch's defines cannot reach this
+// separately compiled .cpp, the same trap that moved radio selection to
+// target architecture. So the app calls this in setup(), before
+// WHAT_begin(), and the panel lives in gblIdentity where the identity
+// handlers read it. Counts saturate at 15 in the composed word, exactly
+// as the compile-time WHAT_ABILITY_WORD composes them.
+void WHAT_SetIdentityPanel(const char *_whoami,
+                           uint8_t _tmptr, uint8_t _ai, uint8_t _di, uint8_t _do,
+                           uint8_t _led, uint8_t _rgb, uint8_t _fetLow, uint8_t _fetHi,
+                           uint8_t _triac, uint8_t _pwm, uint8_t _disp)
+{
+  gblIdentity.factoryWhoami = _whoami;   // Pointer, not a copy - the app passes a literal.
+  const uint8_t _counts[11] = {_tmptr, _ai, _di, _do, _led, _rgb,
+                               _fetLow, _fetHi, _triac, _pwm, _disp};   // Dictionary order = array order.
+  gblIdentity.panelAbilityWord = 0;
+  for (uint8_t _p = 0; _p < 11; _p++)
+  {
+    gblIdentity.panelCounts[_p] = _counts[_p];
+    gblIdentity.panelAbilityWord |= WHAT_ABILITY_NIBBLE(_p, _counts[_p]);
+  }
 }
 
 void WHAT_LoadWhoami(void)
@@ -1737,7 +1764,8 @@ void WHAT_LoadWhoami(void)
   }
   else
   {
-    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+    if (gblIdentity.factoryWhoami != NULL) { strncpy(gblIdentity.whoami, gblIdentity.factoryWhoami, 24); gblIdentity.whoami[24] = 0; }   // Runtime panel name (Dec 10, 2026).
+    else strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
   }
    #ifdef BOOT_VERBOSE
    Serial.print(F("WHOAMI: ")); Serial.println(gblIdentity.whoami);
@@ -1768,7 +1796,8 @@ void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     EEPROM.write(EEPROM_WHOAMI_LOCATION, 0xFF);
     EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, 0xFF);
     WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
-    strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
+    if (gblIdentity.factoryWhoami != NULL) { strncpy(gblIdentity.whoami, gblIdentity.factoryWhoami, 24); gblIdentity.whoami[24] = 0; }   // Runtime panel name (Dec 10, 2026).
+    else strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
   }
   else
   {
