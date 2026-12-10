@@ -1157,7 +1157,7 @@ void Loop_RangeLight(void)
   {
     if (!_showing || _rangeR != _lR || _rangeG != _lG || _rangeB != _lB)
     {
-      analogWrite(b_RED_RGB_PIN, 255 - _rangeR);
+      analogWrite(b_RED_RGB_PIN, 255 - ((_rangeR * WHITE_RED_PERCENT) / 100));  // red die runs hot - white balance (Gary, Dec 10, 2026)
       analogWrite(b_GREEN_RGB_PIN, 255 - _rangeG);
       analogWrite(b_BLUE_RGB_PIN, 255 - _rangeB);
       _lR = _rangeR; _lG = _rangeG; _lB = _rangeB; _showing = true;
