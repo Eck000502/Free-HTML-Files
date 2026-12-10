@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121003
+#define WHAT_NETWORK_VERSION 26121004
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3982,11 +3982,17 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   uint16_t _offeredAddress = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
   bool _tempMatches = (((_WHAT_Rx_Packet.payload[_index + 5] * 0x100) + (_WHAT_Rx_Packet.payload[_index + 6])) == gblJoining.tempID);
   // PROPOSED (Nov 25, 2026): the trailing flags byte (present when the block
-  // length is 8 or more) marks a REPLACEMENT offer. A preemie that declared
-  // replacement intent takes a replacement offer ahead of any ordinary offer,
-  // however the addresses compare - it powered on with its button held for
-  // exactly this - and once one is taken, ordinary offers no longer displace it.
+  // length is 8 or more) marks a REPLACEMENT offer.
+  // REPLACEMENT IS PRIVATE (Gary, Dec 3, 2026; library caught up Dec 10,
+  // 2026 after the bench showed the gap): a preemie that declared
+  // replacement intent collects ONLY flagged replacement offers. The old
+  // code merely preferred them, so an ordinary offer from another member
+  // (the C6's 0013, while the slot-owner's flagged offer was still in its
+  // claim-check window) stole the replacement preemie into a fresh slot
+  // and the lost record stayed lost. Ordinary offers are ignored outright
+  // below; no flagged offer means no join this attempt.
   bool _isReplaceOffer = ((_WHAT_Rx_Packet.payload[_index] >= 8) && (_WHAT_Rx_Packet.payload[_index + 7] != 0));
+  if (gblJoining.replaceIntent && !_isReplaceOffer) return;
   if (gblJoining.replaceIntent && _isReplaceOffer && _tempMatches && !gblJoining.replaceOfferReceived)
     { // Take the replacement offer.
       if( gblJoining.panID == _WHAT_Rx_Packet.pan_id)  //Only accepting PANID from the PANID that sent the allowance indication.
