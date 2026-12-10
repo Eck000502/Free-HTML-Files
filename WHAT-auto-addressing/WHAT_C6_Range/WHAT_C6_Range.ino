@@ -647,34 +647,20 @@ void Loop_RangeBeacon(void)
   if (gblMailbox.networkButton || (gblMailbox.networkState != WHAT_NET_ALIVE)) return;  // ritual in progress - stay quiet
   _st_next = millis() + 250;
 
-  // LINK-CONTROLLED (Gary, Dec 10, 2026): color goes DIRECTED to each
-  // distinct linked peer, so linked units indicate each other - one can
-  // sit in a completely closed compartment and its lamp still tells the
-  // truth. No links = broadcast, the bench fallback.
-  uint16_t _peers[4]; uint8_t _n = 0;
-  for (uint8_t _e = 0; _e < WHAT_MAX_LINK_ENTRIES && _n < 4; _e++)
-  {
-    uint16_t _src = gblLink.entries[_e].source;
-    if (_src == 0xFFFF || _src == mySourceAddress) continue;
-    bool _seen = false;
-    for (uint8_t _k = 0; _k < _n; _k++) if (_peers[_k] == _src) _seen = true;
-    if (!_seen) _peers[_n++] = _src;
-  }
-  if (_n == 0) _peers[_n++] = 0xFFFF;  // broadcast when unlinked is fine (Gary, Dec 10, 2026) - the RECEIVER gates on its link table.
-  for (uint8_t _k = 0; _k < _n; _k++)
-  {
-    WHAT_Packet _pkt;
-    _pkt.pan_id = gblNetwork.panID;
-    _pkt.destination = _peers[_k];
-    _pkt.sourceaddress = mySourceAddress;
-    uint8_t _i = 0;
-    _pkt.payload[_i++] = 6;
-    _pkt.payload[_i++] = 5;
-    _pkt.payload[_i++] = CMD_COLOR00_05;
-    _pkt.payload[_i++] = 0xFF;
-    _pkt.payload[_i++] = highByte(_colors[_st_color]);
-    _pkt.payload[_i++] = lowByte(_colors[_st_color]);
-    WHAT_TransmitPacket(_pkt);
-  }
+  // INFORMATION, NOT COMMAND (Gary, Dec 10, 2026): a color is
+  // broadcast information, never destination-specific. Receivers use
+  // it only if linked to the sender (gate in Rx_CMD_COLOR00_05).
+  WHAT_Packet _pkt;
+  _pkt.pan_id = gblNetwork.panID;
+  _pkt.destination = 0xFFFF;
+  _pkt.sourceaddress = mySourceAddress;
+  uint8_t _i = 0;
+  _pkt.payload[_i++] = 6;
+  _pkt.payload[_i++] = 5;
+  _pkt.payload[_i++] = CMD_COLOR00_05;
+  _pkt.payload[_i++] = 0xFF;
+  _pkt.payload[_i++] = highByte(_colors[_st_color]);
+  _pkt.payload[_i++] = lowByte(_colors[_st_color]);
+  WHAT_TransmitPacket(_pkt);
   _st_color = (_st_color + 1) & 0x03;
 }
