@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26120910
+#define WHAT_SOFTWARE_VERSION 26121001
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -124,7 +124,9 @@ typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : 
 #define WHAT_ABILITY_WORD  ( WHAT_ABILITY_NIBBLE(ABILITY_TMPTR, WHAT_COUNT_TMPTR) | WHAT_ABILITY_NIBBLE(ABILITY_AI, WHAT_COUNT_AI) | WHAT_ABILITY_NIBBLE(ABILITY_DI, WHAT_COUNT_DI) | WHAT_ABILITY_NIBBLE(ABILITY_DO, WHAT_COUNT_DO) | WHAT_ABILITY_NIBBLE(ABILITY_LED, WHAT_COUNT_LED) | WHAT_ABILITY_NIBBLE(ABILITY_RGB, WHAT_COUNT_RGB) | WHAT_ABILITY_NIBBLE(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW) | WHAT_ABILITY_NIBBLE(ABILITY_FET_HI, WHAT_COUNT_FET_HI) | WHAT_ABILITY_NIBBLE(ABILITY_TRIAC, WHAT_COUNT_TRIAC) | WHAT_ABILITY_NIBBLE(ABILITY_PWM, WHAT_COUNT_PWM) | WHAT_ABILITY_NIBBLE(ABILITY_DISP, WHAT_COUNT_DISP) )
 
 
-#include <mrf24j_G.h> // *****************  trying to remove this from the final project.
+#ifdef ARDUINO_ARCH_AVR
+#include <mrf24j_G.h> // *****************  trying to remove this from the final project. (Dec 10, 2026: AVR only - the ESP32-C6 build has no MRF24J40 and no mrf object; the radio seam in WHAT_Radio.h is what the base talks to.)
+#endif
 #include "WHAT_Command.h"
 
 
