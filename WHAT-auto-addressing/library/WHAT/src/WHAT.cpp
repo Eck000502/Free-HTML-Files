@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121008
+#define WHAT_NETWORK_VERSION 26121009
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3464,7 +3464,17 @@ void WHAT_StateCheck(void)
                 // the next cycle (v1 was keyed; the Nov 27, 2026 bench
                 // showed instant re-engagement). Any preemie searching
                 // during the window waits it out.
-                if ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04)
+                // REPLACEMENT BYPASSES COOLDOWN (Gary, Dec 10, 2026): a
+                // replacement preemie asking for THIS parent's lost child
+                // is not lamp noise to rest from - the pairing lamp is
+                // already promising the operator a press will work, so
+                // the engagement must be live when they press. The bench
+                // failure: engagement timed out, cooldown ignored the
+                // searches, press did nothing, second press minutes
+                // later worked. Ordinary preemies still wait out the
+                // window exactly as Nov 27 ruled.
+                if ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
+                    && !(gblMailbox.childLost && gblJoining.heardReplaceIntent))
                 {
                   #ifdef CHILD_MONITOR
                   Serial.println(F("join cooldown - ignoring"));
@@ -3489,8 +3499,20 @@ void WHAT_StateCheck(void)
        // with THIS device's button while it asks - the replacement path in
        // WHAT_NEW_CHILD_REQ. A record therefore can never be freed by a
        // button press during a power outage, which is the point.
+            // PRESS-TO-ENGAGE REPLACEMENT (Gary, Dec 10, 2026): while the
+            // pairing lamp shows (lost child + replacement intent heard),
+            // a press on THIS parent engages the replacement at once -
+            // it must not fall through to FullLink linking, which is
+            // what the bench press did (peers blinked green, nothing
+            // else happened). The held button is then sampled in
+            // WHAT_NEW_CHILD_REQ as the arming press.
+            if ((gblMailbox.networkButton == HIGH) && gblMailbox.childLost && gblJoining.heardReplaceIntent)
+            {
+                gblJoining.joinCooldownUntil = 0;
+                gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
+            }
        #ifdef __WHAT_FULLLINK_h
-            if (gblMailbox.networkButton == HIGH)   // Holding the network button will attempt to "link" this device with another device
+            else if (gblMailbox.networkButton == HIGH)   // Holding the network button will attempt to "link" this device with another device
             {
                 gblMailbox.networkState = WHAT_LINKING; // A holding routine for a linking sequence. Dont do anything else while linking.
                   // This is aslo the ONLY way to get into Linking: Must have a source address<0xFFFF, and must be in "Alive" and the Network button pressed.
