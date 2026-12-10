@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121010
+#define WHAT_NETWORK_VERSION 26121011
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -652,6 +652,11 @@ void Loop_WHAT(void)
   WHAT_LinkDumpCheck();  // Pace out REPLY packets for a pending GET.
   WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
+  // SUCCESS INDICATION (Gary, Dec 10, 2026): enforce the green hold at
+  // the tail of the base loop, after every state pattern has had its
+  // say this pass. The _Control_Net_Light latch alone did not show on
+  // the bench - direct networkStateColor writes elsewhere bypass it.
+  if (millis() < gblJoining.successLampUntil) gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
 
 
 }
