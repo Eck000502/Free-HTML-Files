@@ -1105,7 +1105,8 @@ void Loop_RangeBeacon(void)
   _pkt.destination = 0xFFFF;
   _pkt.sourceaddress = mySourceAddress;
   uint8_t _i = 0;
-  _pkt.payload[_i++] = 5;               // payload length incl. this byte
+  _pkt.payload[_i++] = 6;               // payload length incl. this byte
+  _pkt.payload[_i++] = 5;               // block length incl. this byte
   _pkt.payload[_i++] = CMD_COLOR00_05;  // command
   _pkt.payload[_i++] = 0xFF;            // light mask: all
   _pkt.payload[_i++] = highByte(_colors[_st_color]);
