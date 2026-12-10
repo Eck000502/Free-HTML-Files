@@ -652,7 +652,7 @@ void Loop_RangeBeacon(void)
     for (uint8_t _k = 0; _k < _n; _k++) if (_peers[_k] == _src) _seen = true;
     if (!_seen) _peers[_n++] = _src;
   }
-  if (_n == 0) _peers[_n++] = 0xFFFF;
+  if (_n == 0) return;  // LINK-CONTROLLED (Gary, Dec 10, 2026): no links, no colors - unlink must stop the indication. (Broadcast fallback removed: it made unlinked units keep cycling.)
   for (uint8_t _k = 0; _k < _n; _k++)
   {
     WHAT_Packet _pkt;
