@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121005
+#define WHAT_NETWORK_VERSION 26121006
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4062,7 +4062,14 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       // child's own slot - the one slot whose occupation is the point. The
       // accepted address must be the very address offered as a replacement,
       // and the slot must still hold that lost record.
-      bool _isReplaceCommit = (gblJoining.replaceOffer && (_WHAT_Rx_Packet.sourceaddress == gblJoining.sourceAddress)
+      // Dec 10, 2026 bench catch: this gate once also required the accept
+      // address to equal gblJoining.sourceAddress - shared scratch that
+      // other traffic overwrites between offer and accept (diagnostic
+      // print read offered=3 against accept=2, slot=2). The slot record
+      // itself is the authority: armed offer + accept naming the lost
+      // child's own address in its own slot. Same shared-scratch class
+      // as the FullLink peer-address bug fixed earlier today.
+      bool _isReplaceCommit = (gblJoining.replaceOffer
         && (gblJoining.replaceSlot >= 1) && (gblJoining.replaceSlot < ChildMaxIndex)
         && (gblNetwork.children[gblJoining.replaceSlot].ChildAddress == _WHAT_Rx_Packet.sourceaddress));
       if (_isReplaceCommit)
@@ -4090,6 +4097,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         gblNetwork.childLastHeard[_myChild_available_Index] = millis();  // PROPOSED (Nov 25, 2026): the new (or replacement) child starts its liveness clock at the commit - it has a full lost interval to be heard from.
         if (_isReplaceCommit)
         { // PROPOSED (Nov 25, 2026): the lost record has been superseded - the address lives again under a fresh latchkey, and the replacement arming is spent.
+          Serial.print(F("replacement committed at ")); Serial.println(_WHAT_Rx_Packet.sourceaddress, HEX);  // DIAGNOSTIC (Dec 10, 2026): remove with the slot-taken gate print once proven.
           #ifdef CHILD_MONITOR
             WHAT_MonDec(F("replaced at slot "), _myChild_available_Index);
           #endif
