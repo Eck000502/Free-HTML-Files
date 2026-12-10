@@ -1,4 +1,4 @@
-#define WHAT_MRF24J_INO_VERSION 26112902   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_MRF24J_INO_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -23,9 +23,9 @@
 //#define PHYSICAL_MRF24J
 //#include "z_WHAT_mrf24j.ino"	// Physical layer routines.
 #include "WHAT.h"            // (Library conversion, Dec 9, 2026: the base header - WHAT_Packet, the gblQueues declaration, and WHAT_Radio.h's seam prototypes + gblRadio declaration.)
-#include "z_WHAT_mrf24j.h"   // This driver's private header (frame offsets + register map), now beside it in src/radio/.
 
-#ifdef WHAT_RADIO_MRF24J   // (Library conversion, Dec 9, 2026: this driver compiles only when its radio is selected - see WHAT_Radio.h. WHAT_RADIO_MRF24J is the only radio define that exists today, and WHAT_Radio.h defaults to it.)
+#ifdef WHAT_RADIO_MRF24J   // This driver compiles only when its radio is selected - see WHAT_Radio.h. (Dec 10, 2026: the guard moved above the private-header include, so an ESP32-C6 build never pulls in mrf24j_G.h through this file. AVR builds are unchanged.)
+#include "z_WHAT_mrf24j.h"   // This driver's private header (frame offsets + register map), now beside it in src/radio/.
 
 // (Library conversion, Dec 9, 2026: chip select. The app defines
 // WHAT_CHIP_SELECT for its own mrf object, but a sketch's defines cannot
