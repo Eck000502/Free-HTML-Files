@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26113002
+#define WHAT_FULLLINK_VERSION 26121001
 
 // ***************************
 // TableOfContents:
@@ -74,6 +74,7 @@ through the table itself.
 
 #define _WHAT_NEW_LINK_HELD_TIME_DELAY  5000  // Time the network button must be held while in NetAlive before initiating a link
 #define _WHAT_NEW_Link_TIME_DELAY 60000 // Only stay in new child mode for 30 seconds if not accepted earlier.
+#define WHAT_LINK_RESULT_MS 5000 // Result-color hold (Gary, Dec 10, 2026): green for a join, red for a removal/reject - 5 seconds, not the shared 60 s join wait.
 #define _WHAT_LINK_INPUT_UPDATE_RATE 50   // minimum milliseconds between message
 
 // TOC Link state
@@ -94,6 +95,8 @@ enum WHAT_LINK_State{
 struct WHAT_FullLink
 {
   WHAT_LINK_State state = WHAT_NO_LINK;
+  uint16_t peerAddress = 0xFFFF; // Captured at REQUEST/ACCEPT/REMOVE receipt (Dec 10, 2026): the ritual's peer. NOT gblJoining.sourceAddress - shared scratch every packet overwrites, which let an unlink clear/send to the wrong address when other traffic landed between request and press.
+  bool cancelArmed = false; // Initiator cancel (Gary, Dec 10, 2026): set once the button is seen released in WHAT_LINKING_INITIATED, so the initiating hold itself cannot cancel; a fresh press then stops the sequence.
   uint32_t linkTimer = 0;   // The link machine's PRIVATE deadline timer (FIX, Nov 27, 2026). Every link state deadline lives here - NOT in gblScratch.timer1, which the network machine owns: a member's short button press (the join allow) used to arm the link layer's 5 s hold watch on that shared scratch and silently collapse the network machine's 60 s child-offer window to ~5 s, so a joining child's ACCEPT arrived after the parent had stopped listening for it (third-unit bench failure, Nov 27, 2026).
 };
 extern WHAT_FullLink gblFullLink;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT_FullLink.cpp.)
