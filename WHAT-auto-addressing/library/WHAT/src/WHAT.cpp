@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121002
+#define WHAT_NETWORK_VERSION 26121003
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -2089,12 +2089,22 @@ void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint1
   //static double gbl_t_flash = millis();
   static uint8_t _st_last_LC1 = WHAT_LIGHT_OFF;
   static uint8_t _st_last_LC2 = WHAT_LIGHT_OFF;
-  
-  if((_st_last_LC1 != LC1) | (_st_last_LC2 != LC2))
+  static uint16_t _st_last_Time1 = 0;
+  static uint16_t _st_last_Time2 = 0;
+
+  // Pattern change = colors OR times (Dec 10, 2026, Gary's bench catch):
+  // NetAlive (green/off, 100/5000) and link-hold (green/off, 200/200)
+  // share colors, so a colors-only check carried the alive blink's long
+  // off-phase into the hold - the lamp sat dark for seconds after the
+  // button went down instead of flashing from the moment of the hold,
+  // the way it does on the Nano. A new pattern starts NOW.
+  if((_st_last_LC1 != LC1) | (_st_last_LC2 != LC2) | (_st_last_Time1 != _Time1) | (_st_last_Time2 != _Time2))
   {
-    gbl_t_flash = millis();    // If either color command changes, reset the timer.
+    gbl_t_flash = millis();    // If the pattern command changes, reset the timer.
     _st_last_LC1 = LC1;
     _st_last_LC2 = LC2;
+    _st_last_Time1 = _Time1;
+    _st_last_Time2 = _Time2;
   }
 
   if( gbl_t_flash <= millis() )
