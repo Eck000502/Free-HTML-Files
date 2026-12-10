@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -63,23 +63,14 @@
 
 #define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs - steps 0% to 100% in 10% steps every 5 seconds. Comment out to read the real input pins.
 
-// The two things the library needs from the sketch, ahead of the include:
-// the radio name (documentation of intent - the board picked in the IDE
-// is what actually selects the driver, see WHAT_Radio.h) and the
-// identity panel describing THIS app's hardware.
+// The radio name is documentation of intent - the board picked in the
+// IDE is what actually selects the driver (see WHAT_Radio.h). The
+// identity panel describing THIS app's hardware is handed to the base
+// at runtime in setup() via WHAT_SetIdentityPanel(): sketch defines
+// cannot reach the library's separately compiled .cpp (bench-found
+// Dec 10, 2026 - the panel defines that used to sit here never arrived,
+// and the node squawked the library default name).
 #define WHAT_RADIO_ESP32C6   // Radio selection: this build drives the C6's native 802.15.4.
-#define WHAT_WHOAMI        "WHAT C6 Remote"   // Factory name, max 24 characters. (Named apart from the Nano units' "WHAT Generic IO" so a census shows which node is the C6; rename over the air any time.)
-#define WHAT_COUNT_TMPTR    1
-#define WHAT_COUNT_AI      3
-#define WHAT_COUNT_DI      3
-#define WHAT_COUNT_DO      3
-#define WHAT_COUNT_LED     0
-#define WHAT_COUNT_RGB     1
-#define WHAT_COUNT_FET_LOW 3
-#define WHAT_COUNT_FET_HI  0
-#define WHAT_COUNT_TRIAC   0
-#define WHAT_COUNT_PWM     0
-#define WHAT_COUNT_DISP    0
 #include <WHAT.h>
 #include <WHAT_Command.h>
 #include <WHAT_FullLink.h>
@@ -146,6 +137,7 @@ bool gbl_b_belowVshutdown = false;
 // TOC Setup
 void setup() {
   Serial.begin(115200);   // USB CDC - needs "USB CDC On Boot: Enabled" in the board options.
+  Serial.setTxTimeoutMs(0);   // NEVER block on prints (Dec 10, 2026, bench-found): native-USB CDC writes stall the loop when no monitor is reading the port - the node went census-deaf untethered while its transmits kept working. Timeout 0 = drop the print, keep the loop.
   pinMode(o_FET1_PIN, OUTPUT);
   pinMode(o_FET2_PIN, OUTPUT);
   pinMode(o_FET3_PIN, OUTPUT);
@@ -157,6 +149,11 @@ void setup() {
   Setup_Button_Light();
   Loop_Network_Button_Light();
 
+  // Identity panel (runtime handover, Dec 10, 2026): factory name plus
+  // ability counts in dictionary order - TMPTR, AI, DI, DO, LED, RGB,
+  // FET_LOW, FET_HI, TRIAC, PWM, DISP. Named apart from the Nano units'
+  // "WHAT Generic IO" so a census shows which node is the C6.
+  WHAT_SetIdentityPanel("WHAT C6 Remote", 1, 3, 3, 3, 0, 1, 3, 0, 0, 0, 0);
   WHAT_begin();
   Serial.println("WHAT_Began");
 
