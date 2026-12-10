@@ -81,6 +81,16 @@ void Loop_WHAT_LINK (void)
   // WHAT_LINKING case also calls WHAT_LinkCheck() while a link sequence
   // holds the network - the transitions are timer/button guarded, so the
   // extra evaluation is harmless.)
+  // SUCCESS INDICATION (Gary, Dec 10, 2026): while the join success
+  // hold is latched, the link machine does not paint the lamp - solid
+  // green stands. (This loop runs after Loop_WHAT in the app, so its
+  // direct color writes would otherwise win the pass.)
+  if (millis() < gblJoining.successLampUntil)
+  {
+    gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
+    WHAT_HardwareCheck();
+    return;
+  }
   WHAT_LinkCheck();  // Assess the link state
   // SPLIT (Nov 30, 2026): WHAT_LinkDispatch() and WHAT_LinkDumpCheck()
   // moved to the base - they run at the tail of Loop_WHAT() in
