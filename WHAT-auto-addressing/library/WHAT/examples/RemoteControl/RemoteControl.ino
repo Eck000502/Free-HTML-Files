@@ -1,4 +1,4 @@
-#define WHAT_REMOTECONTROL_VERSION 26113004   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -108,22 +108,11 @@
 // right here, ahead of the include: the radio choice, and the identity
 // panel.)
 #define WHAT_RADIO_MRF24J   // Radio selection: this build drives the MRF24J40. (WHAT_RADIO_MRF24J is the only driver that exists today.)
-// IDENTITY PANEL (moved here from z_WHAT.h, Dec 9, 2026, Gary's direction:
-// the name and the WHAT_COUNT_* counts describe THIS app's hardware, so
-// they live with the app. The library keeps the WHAT_ABILITY_WORD assembly
-// that consumes them, with these same values as its standalone defaults.)
-#define WHAT_WHOAMI        "WHAT Generic IO"   // Factory name, max 24 characters.
-#define WHAT_COUNT_TMPTR    1
-#define WHAT_COUNT_AI      3
-#define WHAT_COUNT_DI      3
-#define WHAT_COUNT_DO      3
-#define WHAT_COUNT_LED     0
-#define WHAT_COUNT_RGB     1
-#define WHAT_COUNT_FET_LOW 3
-#define WHAT_COUNT_FET_HI  0
-#define WHAT_COUNT_TRIAC   0
-#define WHAT_COUNT_PWM     0
-#define WHAT_COUNT_DISP    0
+// IDENTITY PANEL (Dec 9, 2026, Gary's direction: the name and counts
+// describe THIS app's hardware, so they live with the app. Dec 10, 2026
+// correction: the panel is handed over at runtime in setup() via
+// WHAT_SetIdentityPanel() - sketch defines cannot reach the library's
+// separately compiled .cpp, so defines here never arrived.)
 #include <WHAT.h>  // Wireless zigbee communications.
 #include <WHAT_Command.h>      // zigbee communications definitions.
 #include <WHAT_FullLink.h>   // -FULL LINK routine- as part of the WHAT system. (ENABLED Nov 27, 2026 in this folder - see the merge note at the top.)
@@ -231,6 +220,10 @@ void setup() {
    Loop_Network_Button_Light(); //(this routine) monitors the pushbutton.
 //  WHAT_begin(/*bool *_network_button */ gblMailbox.networkButton , /*bool *_network_light */gblMailbox.networkState, /*uint_8 *NetLightColor*/gblMailbox.networkStateColor);
  
+  // Identity panel (runtime handover, Dec 10, 2026): factory name plus
+  // ability counts in dictionary order - TMPTR, AI, DI, DO, LED, RGB,
+  // FET_LOW, FET_HI, TRIAC, PWM, DISP.
+  WHAT_SetIdentityPanel("WHAT Generic IO", 1, 3, 3, 3, 0, 1, 3, 0, 0, 0, 0);
   WHAT_begin();
   Serial.println("WHAT_Began");
   //Setup_ZigBee_Rx();
