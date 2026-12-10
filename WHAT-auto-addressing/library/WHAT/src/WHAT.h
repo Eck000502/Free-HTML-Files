@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121001
+#define WHAT_SOFTWARE_VERSION 26121002
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -71,11 +71,13 @@
 // do - identity is self-declared, and a configurator trusts it exactly like the name.
 // Counts above 15 saturate at 15 ("15 or more") when the word is composed.
 // (Library conversion, Dec 9, 2026, Gary's direction: the identity panel - the
-// WHOAMI name and the WHAT_COUNT_* counts - moved to the app: the RemoteControl
-// example defines its panel in its .ino, before including this header, because the
-// counts describe that app's hardware. The #ifndef defaults below keep the values
-// this folder shipped with, so the library still compiles standalone; in the
-// example's own translation unit its panel wins, and the values agree.)
+// WHOAMI name and the WHAT_COUNT_* counts - moved to the app, because the counts
+// describe that app's hardware. CORRECTION Dec 10, 2026, bench-found: a sketch's
+// defines cannot reach the library's separately compiled .cpp, so a panel defined
+// only in the .ino never reached WHAT_LoadWhoami - the C6 squawked the library
+// default name instead of its own. The panel is therefore handed over at RUNTIME:
+// the app calls WHAT_SetIdentityPanel(...) in setup(), before WHAT_begin(). The
+// #ifndef defaults below remain the fallback for an app that never calls it.)
 #ifndef WHAT_WHOAMI
 #define WHAT_WHOAMI        "WHAT Generic IO"   // Factory name, max 24 characters. A configurator can rename this node in the field (SET_WHOAMI_03); the EEPROM name then wins at boot and this stays the factory default it falls back to.
 #endif
@@ -730,8 +732,28 @@ struct WHAT_Identity
   uint8_t  replySelector = 0;     // Parts still owed: bit 1 abilities, bit 2 whoami.
   uint32_t replyNextAt = 0;
   char     whoami[25];            // The live name (24 chars + 0): the EEPROM name when one is set, else the factory name from the Identity panel. Loaded at boot by WHAT_LoadWhoami.
+  // Runtime identity panel (Dec 10, 2026): filled by WHAT_SetIdentityPanel()
+  // from the app's setup(), before WHAT_begin(). Until then the
+  // compile-time defaults above stand.
+  const char *factoryWhoami = NULL;   // The app's factory name - a pointer, not a copy (Nano RAM): pass a string literal or other storage that outlives the program. NULL = no panel handed over; the compile-time default name applies.
+  uint8_t  panelCounts[11] = {WHAT_COUNT_TMPTR, WHAT_COUNT_AI, WHAT_COUNT_DI, WHAT_COUNT_DO,
+                              WHAT_COUNT_LED, WHAT_COUNT_RGB, WHAT_COUNT_FET_LOW, WHAT_COUNT_FET_HI,
+                              WHAT_COUNT_TRIAC, WHAT_COUNT_PWM, WHAT_COUNT_DISP};   // Counts in dictionary order (TMPTR..DISP) for the boot squawk; default-initialized so the squawk needs no fallback branch.
+  uint64_t panelAbilityWord = WHAT_ABILITY_WORD;   // The counts composed into the abilities word, for REPLY_ABILITIES; default-initialized likewise.
 };
 extern WHAT_Identity gblIdentity;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
+
+// TOC Set identity panel
+// The app hands its identity panel to the base at runtime (Dec 10, 2026 -
+// sketch defines cannot reach the library .cpp; see the panel note above).
+// Call in setup(), BEFORE WHAT_begin(): the name (max 24 chars, truncated
+// past that) and the ability counts in dictionary order - TMPTR, AI, DI,
+// DO, LED, RGB, FET_LOW, FET_HI, TRIAC, PWM, DISP. Declare what the board
+// has, not what the code could do.
+void WHAT_SetIdentityPanel(const char *_whoami,
+                           uint8_t _tmptr, uint8_t _ai, uint8_t _di, uint8_t _do,
+                           uint8_t _led, uint8_t _rgb, uint8_t _fetLow, uint8_t _fetHi,
+                           uint8_t _triac, uint8_t _pwm, uint8_t _disp);
 
 
 // TOC Packet address map
