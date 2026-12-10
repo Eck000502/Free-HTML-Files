@@ -607,7 +607,10 @@ void Loop_RangeLight(void)
 {
   static uint8_t _lastR = 0, _lastG = 0, _lastB = 0;
   static bool _showing = false;
-  if (millis() < _rangeUntil)
+  // RANGE LINK (Gary, Dec 10, 2026): the color override stands down
+  // whenever the network button is held or the network is not in
+  // NetAlive, so link/unlink ritual lamps show through.
+  if ((millis() < _rangeUntil) && !gblMailbox.networkButton && (gblMailbox.networkState == WHAT_NET_ALIVE))
   {
     if (!_showing || _rangeR != _lastR || _rangeG != _lastG || _rangeB != _lastB)
     {
@@ -633,6 +636,7 @@ void Loop_RangeBeacon(void)
   static uint8_t _st_color = 0;
   static const uint16_t _colors[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
   if (millis() < _st_next) return;
+  if (gblMailbox.networkButton || (gblMailbox.networkState != WHAT_NET_ALIVE)) return;  // ritual in progress - stay quiet
   _st_next = millis() + 250;
 
   // LINK-CONTROLLED (Gary, Dec 10, 2026): color goes DIRECTED to each
