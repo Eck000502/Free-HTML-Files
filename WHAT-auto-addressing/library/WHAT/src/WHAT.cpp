@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26113003
+#define WHAT_NETWORK_VERSION 26121001
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -236,8 +236,22 @@
 
 // (Library conversion, Dec 9, 2026: the radio object is defined by the app -
 // see the "Define these in the main program" note in WHAT.h - and is declared
-// here so WHAT_begin() can call mrf.init(). The mrf24j_G library stays, as-is.)
+// here so WHAT_begin() can call mrf.init(). The mrf24j_G library stays, as-is.
+// Dec 10, 2026: MRF builds only - the ESP32-C6 driver has no mrf object, its
+// radio comes up inside Mrf24j_begin() behind the seam.)
+#ifdef WHAT_RADIO_MRF24J
 extern Mrf24j mrf;
+#endif
+
+// (Dec 10, 2026, ESP32-C6 port: the ESP32 EEPROM library emulates EEPROM in
+// flash - writes land in a RAM buffer and only persist on commit(), and the
+// buffer must be sized with begin() before first use. AVR EEPROM needs
+// neither, so both calls compile away there and the Nano build is unchanged.)
+#ifdef ARDUINO_ARCH_ESP32
+static void WHAT_EEPROM_Commit(void) { EEPROM.commit(); }
+#else
+static void WHAT_EEPROM_Commit(void) {}
+#endif
 
 // (Library conversion, Dec 9, 2026: the base globals. Under sketch
 // concatenation they were defined in z_WHAT.h; a library compiles as separate
@@ -338,7 +352,7 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_BirthRelayCheck(void);
 void Tx_PROPOSE_CHILD_NUMBER_05 (void);
 void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void Rx_REQUEST_ACK_03 (void);
+void Rx_REQUEST_ACK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);   // Signature matched to the registry callback type Dec 10, 2026 (was void(void) - ESP32 gcc rejects the mismatch AVR gcc only warned about). The handler ignores both parameters, as it always has.
 void Tx_REPLY_ACKNOWLEDGE_03 (void);
 void Setup_WHAT_Show_Connection(void);
 
@@ -530,6 +544,9 @@ void WHAT_begin(void)
   //digitalWrite(b_RED_RGB_PIN,HIGH);  // Lights are active LOW
   //digitalWrite(b_GREEN_RGB_PIN,HIGH);
   //digitalWrite(b_BLUE_RGB_PIN,HIGH);
+  #ifdef ARDUINO_ARCH_ESP32
+  EEPROM.begin(512);   // ESP32 EEPROM emulation must be sized before first use (WHAT's map ends near 0x11C; 512 covers it). AVR needs no begin.
+  #endif
   WHAT_EEPROM();  // restore any WHAT parameters from EEPROM (Source address/PANID, etc...)
 
   gblMailbox.networkState = WHAT_STARTUP;
@@ -545,7 +562,9 @@ void WHAT_begin(void)
     }
   Serial.println();
   #endif
-  mrf.init();
+  #ifdef WHAT_RADIO_MRF24J
+  mrf.init();   // MRF builds only (Dec 10, 2026): the C6 radio needs no library object - Mrf24j_begin() below brings it up behind the seam.
+  #endif
   Mrf24j_begin (gblNetwork.panID, mySourceAddress);
   // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // TOC  Register WHAT messages for reception
@@ -1225,6 +1244,7 @@ void _EEPORM_store_children (void)
    #ifdef CHILD_VERBOSE
    WHAT_MonHex(F("EEPROM end "), _EEPROM_Child_Location);
    #endif
+  WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
 }
 
 
@@ -1244,6 +1264,7 @@ void _EEPROM_store_links(void)
   EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].channel);
   EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].flags);
   }
+  WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
 }
 
 // *************************************************************************
@@ -1730,6 +1751,7 @@ void WHAT_StoreWhoami(void)
   EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, WHAT_WHOAMI_MAGIC2);
   for (uint8_t _i = 0; _i < 25; _i++)
     EEPROM.write(EEPROM_WHOAMI_LOCATION + 2 + _i, gblIdentity.whoami[_i]);
+  WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
 }
 
 void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
@@ -1745,6 +1767,7 @@ void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   { // An empty name erases the EEPROM override - back to the factory name.
     EEPROM.write(EEPROM_WHOAMI_LOCATION, 0xFF);
     EEPROM.write(EEPROM_WHOAMI_LOCATION + 1, 0xFF);
+    WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
     strcpy_P(gblIdentity.whoami, WHAT_WHOAMI_DEFAULT);
   }
   else
@@ -2048,12 +2071,12 @@ void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint1
   if( gbl_t_flash <= millis() )
   {
     if(gblMailbox.networkStateColor != LC1 ){
-    gblMailbox.networkStateColor = LC1;
+    gblMailbox.networkStateColor = (WHAT_LedColor)LC1;   // Cast added Dec 10, 2026: ESP32 gcc makes this conversion an error where AVR gcc only warned. Same value, same behavior.
     gbl_t_flash = millis() + _Time1;
     }
     else
     {
-      gblMailbox.networkStateColor = LC2;
+      gblMailbox.networkStateColor = (WHAT_LedColor)LC2;
       gbl_t_flash = millis() + _Time2;
     }
   }
@@ -4484,8 +4507,9 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 
 // *****************
 // TOC Individual Transmit messages
-void Rx_REQUEST_ACK_03 (void)
+void Rx_REQUEST_ACK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
+    (void)_WHAT_Rx_Packet; (void)_index;   // Parameters unused - see the prototype note.
     gblRxFlags.f_REQUEST_ACK_03 = true;    // Clear the message flag so only new messages will be used.
       #ifdef CHILD_MONITOR
         Serial.println(F("rx ack request"));
