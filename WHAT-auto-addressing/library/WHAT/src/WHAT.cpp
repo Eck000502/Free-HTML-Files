@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121009
+#define WHAT_NETWORK_VERSION 26121010
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -2083,8 +2083,17 @@ bool gblRxFlags.f_REPLY_ACKNOWLEDGE_03 = false;       // While a new network is 
 */
 
 // TOC Control the network light
-void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint16_t _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ uint16_t _Time2 )
+void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint16_t _Time1,/*Light Color 2 */ uint8_t LC2,/*Light Color 2 time*/ uint16_t _Time2 )
 {
+  // SUCCESS INDICATION (Gary, Dec 10, 2026): while the success hold is
+  // latched, the lamp is solid green no matter what pattern the state
+  // machine asks for - the operator must see they did it right. When it
+  // expires, the requested pattern resumes (NetAlive, in practice).
+  if (millis() < gblJoining.successLampUntil)
+  {
+    gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
+    return;
+  }
   // Consolidates all of the flash timers into one subroutine.
   //static double gbl_t_flash = millis();
   static uint8_t _st_last_LC1 = WHAT_LIGHT_OFF;
@@ -3349,6 +3358,7 @@ void WHAT_StateCheck(void)
             gblNetwork.parentUnproven = false;
             gblNetwork.parentProofNonce = 0;
             WHAT_StoreEEPROM();
+            gblJoining.successLampUntil = millis() + 1000;  // SUCCESS INDICATION (Gary, Dec 10, 2026): solid green 1 s on the joining child.
             gblJoining.replaceIntent = false;        // PROPOSED (Nov 25, 2026): the intent ends at the join - this device is a member now (an ordinary member, or the replacement for a lost child; either way the offer it took has been honored).
             gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): likewise, the taken-offer marker has done its work.
             // PROPOSED trial (Nov 25, 2026): Gary asked for the assigned address
@@ -4150,6 +4160,7 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       // PANID | child address) - only a parent that actually received and
       // stored the latchkey can produce it, and the latchkey itself never
       // crosses the air a second time.
+        gblJoining.successLampUntil = millis() + 1000;  // SUCCESS INDICATION (Gary, Dec 10, 2026): solid green 1 s on the accepting parent.
         Tx_JOIN_COMPLETE_03(gblNetwork.children[_myChild_available_Index].ChildAddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
 
           WHAT_StoreEEPROM();
