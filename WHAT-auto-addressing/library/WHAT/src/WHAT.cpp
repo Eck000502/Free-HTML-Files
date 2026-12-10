@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121007
+#define WHAT_NETWORK_VERSION 26121008
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3367,6 +3367,14 @@ void WHAT_StateCheck(void)
       if(gblMailbox.networkState == WHAT_NEW_CHILD_CONFIRMED )//      case WHAT_NEW_CHILD_CONFIRMED:
       {
            default_case = false;  // Used to verify that one of the cases executed.
+         // SUCCESS INDICATION (Gary, Dec 10, 2026): the lamps must tell the
+         // operator they did it right. Solid green for the hold (1 s),
+         // reasserted every pass - the replacement bench run left both
+         // units flashing red/white after a successful commit because
+         // nothing overwrote the pairing pattern in this state. Applies
+         // to both sides: the joining child and the accepting parent
+         // share this state. Then STARTUP, and NetAlive takes over.
+         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 50 );
          if (gblScratch.timer1 <= millis()) //Wait a short time after permitted to join to get more proposed addresses.
           {
            //gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
@@ -3772,7 +3780,7 @@ void WHAT_StateCheck(void)
            #ifdef CHILD_MONITOR
            Serial.print(F("\nbirth announcement"));
            #endif
-           gblScratch.timer1 = millis() + 2000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirmed-state hold time never got set.
+           gblScratch.timer1 = millis() + 1000;  // SUCCESS INDICATION (Gary, Dec 10, 2026): 1 s solid green on the parent too, matching the child's hold. (FIX history Nov 24, 2026: was '<=' comparison, result discarded.)
           gblMailbox.networkState = WHAT_NEW_CHILD_CONFIRMED; // return to normal light operation.
         }
      
