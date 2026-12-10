@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -61,6 +61,7 @@ WHAT_Radio gblRadio;   // The receive buffer, defined here - WHAT_Radio.h declar
 // Driver state. The _tx flags are written by the ISR-context callbacks
 // and read/cleared by Mrf24j_Loop() - volatile, single-byte, no locks.
 static volatile bool _txBusy = false;      // A frame is in the radio.
+static uint32_t _txStartedAt = 0;          // millis() the current frame entered the radio (watchdog below).
 static volatile bool _txDone = false;      // transmit_done fired since last loop pass.
 static volatile bool _txFailed = false;    // transmit_failed fired since last loop pass.
 static uint8_t _txFailCount = 0;           // Consecutive failures of the head packet.
@@ -121,6 +122,23 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
     }
   }
 
+  // Transmit watchdog (Dec 10, 2026 bench catch): _txBusy is cleared only
+  // by the done/failed callbacks. If one is ever missed, transmit wedges
+  // forever while receive and the lamp keep working - the C6 sat green
+  // NetAlive and radio-silent after an idle stretch. A frame's airtime is
+  // a few ms; busy past 100 ms is a wedge, not a transmission. Clear the
+  // flag, count it as a failure of the head packet (dropped after 50,
+  // same as CCA failures), and re-arm the receiver.
+  if (_txBusy && ((uint32_t)(millis() - _txStartedAt) > 100))
+  {
+    _txBusy = false;
+    if (++_txFailCount >= 50)
+    {
+      _txFailCount = 0;
+      gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
+    }
+    esp_ieee802154_receive();
+  }
   if (_txBusy) return;   // One frame in the radio at a time, like the MRF trigger bit.
   if (gblQueues.txPendIndex == gblQueues.txSentIndex) return;   // Nothing waiting.
 
@@ -145,7 +163,10 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
   // The two FCS bytes after the payload are the hardware's to fill.
 
   if (esp_ieee802154_transmit(_txFrame, true) == ESP_OK)   // true = CCA before transmit (the MRF does CSMA-CA in hardware too).
+  {
     _txBusy = true;
+    _txStartedAt = millis();
+  }
   // On ESP_FAIL (radio momentarily in a state that refuses) the packet
   // simply stays queued and retries next pass.
 }
