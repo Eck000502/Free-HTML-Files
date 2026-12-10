@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121004
+#define WHAT_NETWORK_VERSION 26121005
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4119,9 +4119,14 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       }
       else
       {
-        #ifdef CHILD_MONITOR
-        Serial.println(F("slot taken - not added"));
-        #endif
+        // DIAGNOSTIC (Dec 10, 2026, build 26121005): name the false
+        // replacement commit-gate condition on the parent's serial port.
+        // Remove once the replacement takeover is bench-proven.
+        Serial.print(F("slot taken gate: offer=")); Serial.print(gblJoining.replaceOffer);
+        Serial.print(F(" offered=")); Serial.print(gblJoining.sourceAddress, HEX);
+        Serial.print(F(" accept=")); Serial.print(_WHAT_Rx_Packet.sourceaddress, HEX);
+        Serial.print(F(" slot=")); Serial.print(gblJoining.replaceSlot);
+        Serial.print(F(" idx=")); Serial.println(_myChild_available_Index);
 
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
