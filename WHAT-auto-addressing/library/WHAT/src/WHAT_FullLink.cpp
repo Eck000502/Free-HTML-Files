@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -254,7 +254,14 @@ void WHAT_LinkCheck(void)
         if(WHAT_LinkFirstBlankEntry() != 0xFF)
         {
           gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03 = false; // Mark the reception flag as used so it is not duplicated.
-          gblFullLink.linkTimer = millis() + _WHAT_NEW_LINK_HELD_TIME_DELAY; // Network button must be held for a while before acting on the link.
+          // Peer answer window = the initiator's request window (Dec 10,
+          // 2026 bench catch): this timer was the 5 s button-HOLD delay,
+          // so a peer stopped listening 5 s after the request while the
+          // initiator waited 60 s - Gary watched unit1 blink green, walked
+          // his press over, and the window had already closed (lamp out,
+          // press ignored, entries untouched). Both sides now share
+          // _WHAT_NEW_Link_TIME_DELAY.
+          gblFullLink.linkTimer = millis() + _WHAT_NEW_Link_TIME_DELAY;
           gblFullLink.state = WHAT_PRE_LINK_REQUESTED;
           #ifdef LINK_MONITOR
            WHAT_MonDec(F("networkState "), gblMailbox.networkState);
@@ -485,8 +492,8 @@ void WHAT_LinkCheck(void)
       {
       #ifdef LINK_MONITOR
        Serial.println(F("Link to me -timeout-"));
-        gblFullLink.state =  WHAT_NO_LINK; // Reset to the "normal" state when the timer expires.
       #endif
+        gblFullLink.state =  WHAT_NO_LINK; // Reset to the "normal" state when the timer expires. (Dec 10, 2026: this reset sat inside the LINK_MONITOR ifdef, so with the monitor off the state never timed out.)
       }
 
      break;
