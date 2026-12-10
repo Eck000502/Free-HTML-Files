@@ -226,6 +226,7 @@ void setup() {
   // FET_LOW, FET_HI, TRIAC, PWM, DISP.
   WHAT_SetIdentityPanel("WHAT Range Beacon", 1, 3, 3, 3, 0, 1, 3, 0, 0, 0, 0);
   WHAT_begin();
+  RegisterWHATMessage(CMD_COLOR00_05, &Rx_CMD_COLOR00_05);  // RANGE LINK
   Serial.println("WHAT_Began");
   //Setup_ZigBee_Rx();
 
@@ -289,6 +290,7 @@ void loop() {
   // mode the Rx_CMD_DIG01_04_FET handler writes the FET pins directly and the
   // ISR stands down. (The loop-driven setFetOutputs() call used to live here.)
 
+  Loop_RangeLight();
   Loop_RangeBeacon();  // RANGE TEST (Gary, Dec 10, 2026): broadcast a CMD_COLOR every 250 ms, cycling colors.
   Loop_SendData();
 #ifdef LINK_BENCH_TEST
@@ -1100,17 +1102,66 @@ void Loop_RangeBeacon(void)
   static const uint16_t _colors[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};  // red, green, blue, white (RGB565)
   if (millis() < _st_next) return;
   _st_next = millis() + 250;
-  WHAT_Packet _pkt;
-  _pkt.pan_id = gblNetwork.panID;
-  _pkt.destination = 0xFFFF;
-  _pkt.sourceaddress = mySourceAddress;
-  uint8_t _i = 0;
-  _pkt.payload[_i++] = 6;               // payload length incl. this byte
-  _pkt.payload[_i++] = 5;               // block length incl. this byte
-  _pkt.payload[_i++] = CMD_COLOR00_05;  // command
-  _pkt.payload[_i++] = 0xFF;            // light mask: all
-  _pkt.payload[_i++] = highByte(_colors[_st_color]);
-  _pkt.payload[_i++] = lowByte(_colors[_st_color]);
-  WHAT_TransmitPacket(_pkt);
+
+  // LINK-CONTROLLED (Gary, Dec 10, 2026): color goes DIRECTED to each
+  // distinct linked peer, so linked units indicate each other - one can
+  // sit in a completely closed compartment and its lamp still tells the
+  // truth. No links = broadcast, the bench fallback.
+  uint16_t _peers[4]; uint8_t _n = 0;
+  for (uint8_t _e = 0; _e < WHAT_MAX_LINK_ENTRIES && _n < 4; _e++)
+  {
+    uint16_t _src = gblLink.entries[_e].source;
+    if (_src == 0xFFFF || _src == mySourceAddress) continue;
+    bool _seen = false;
+    for (uint8_t _k = 0; _k < _n; _k++) if (_peers[_k] == _src) _seen = true;
+    if (!_seen) _peers[_n++] = _src;
+  }
+  if (_n == 0) _peers[_n++] = 0xFFFF;
+  for (uint8_t _k = 0; _k < _n; _k++)
+  {
+    WHAT_Packet _pkt;
+    _pkt.pan_id = gblNetwork.panID;
+    _pkt.destination = _peers[_k];
+    _pkt.sourceaddress = mySourceAddress;
+    uint8_t _i = 0;
+    _pkt.payload[_i++] = 6;
+    _pkt.payload[_i++] = 5;
+    _pkt.payload[_i++] = CMD_COLOR00_05;
+    _pkt.payload[_i++] = 0xFF;
+    _pkt.payload[_i++] = highByte(_colors[_st_color]);
+    _pkt.payload[_i++] = lowByte(_colors[_st_color]);
+    WHAT_TransmitPacket(_pkt);
+  }
   _st_color = (_st_color + 1) & 0x03;
+}
+
+// TOC Range light
+// RANGE LINK (Gary, Dec 10, 2026): paint heard CMD_COLOR on the RGB
+// network lamp (active LOW, analogWrite), overriding network color
+// while colors keep arriving; 1 s after the last, network light resumes.
+static uint8_t _rangeR = 0, _rangeG = 0, _rangeB = 0;
+static unsigned long _rangeUntil = 0;
+void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
+{
+  uint16_t _c = ((uint16_t)_pkt.payload[_index + 3] << 8) | _pkt.payload[_index + 4];
+  _rangeR = ((_c >> 11) & 0x1F) << 3;
+  _rangeG = ((_c >> 5) & 0x3F) << 2;
+  _rangeB = (_c & 0x1F) << 3;
+  _rangeUntil = millis() + 1000;
+}
+void Loop_RangeLight(void)
+{
+  static bool _showing = false;
+  static uint8_t _lR = 0, _lG = 0, _lB = 0;
+  if (millis() < _rangeUntil)
+  {
+    if (!_showing || _rangeR != _lR || _rangeG != _lG || _rangeB != _lB)
+    {
+      analogWrite(b_RED_RGB_PIN, 255 - _rangeR);
+      analogWrite(b_GREEN_RGB_PIN, 255 - _rangeG);
+      analogWrite(b_BLUE_RGB_PIN, 255 - _rangeB);
+      _lR = _rangeR; _lG = _rangeG; _lB = _rangeB; _showing = true;
+    }
+  }
+  else if (_showing) { _showing = false; gblMailbox.networkStateColor = WHAT_LIGHT_OFF; }
 }
