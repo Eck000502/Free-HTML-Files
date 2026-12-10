@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26113002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -96,6 +96,7 @@ void Loop_WHAT_LINK (void)
 void  Rx_REQUEST_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
+  gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
   gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
   Serial.println(F("Rx Rqst Link"));
@@ -118,6 +119,7 @@ void Tx_REQUEST_FULL_LINK(void)
 void  Rx_ACCEPT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
+  gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
   gblFullLinkRxFlags.f_ACCEPT_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
   Serial.println(F("Rx Accept Link"));
@@ -127,6 +129,7 @@ void  Rx_ACCEPT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void Rx_REJECT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {  // This would be recieved if some other device started creating a link, but then timed out.
    gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
+  gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
    gblLink.commandedOutputs = _WHAT_Rx_Packet.payload[_index + 4];
    gblFullLinkRxFlags.f_REJECT_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
@@ -154,6 +157,7 @@ void Rx_REMOVE_FULL_LINK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // (Nov 27, 2026: the state machine clears ALL of the sender's table
   // entries - a peer can hold several now, not one slot.)
   gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
+  gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
 
   gblFullLinkRxFlags.f_REMOVE_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
@@ -275,10 +279,10 @@ void WHAT_LinkCheck(void)
         // where THIS device's press is the act.) Nov 27, 2026: clearing
         // now blanks ALL of the sender's entries (WHAT_LinkClearPeer
         // persists when it changed anything).
-        if(WHAT_LinkClearPeer(gblJoining.sourceAddress))
+        if(WHAT_LinkClearPeer(gblFullLink.peerAddress))
         {
           #ifdef LINK_MONITOR
-            WHAT_MonHex(F("link removed by "), gblJoining.sourceAddress);
+            WHAT_MonHex(F("link removed by "), gblFullLink.peerAddress);
           #endif
         }
       }
@@ -303,6 +307,7 @@ void WHAT_LinkCheck(void)
               gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03 = false;  // Make sure previously set flag is cleared.
               gblFullLinkRxFlags.f_ACCEPT_FULL_LINK_03 = false;  // Make sure previously set flag is cleared.
               gblFullLinkRxFlags.f_REJECT_FULL_LINK_03 = false;  // Make sure previously set flag is cleared.
+              gblFullLink.cancelArmed = false; // The initiating hold must release before a press can cancel.
               Tx_REQUEST_FULL_LINK();  // Request linking across the network.
               #ifdef LINK_MONITOR
                   Serial.println(F("Tx Rqst Link"));
@@ -326,6 +331,20 @@ void WHAT_LinkCheck(void)
         // Blink GREEN while waiting.
       _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_BLUE,/*Light Color 2 time*/ 100 );
 
+      // Initiator cancel (Gary, Dec 10, 2026): pressing the initiating
+      // button again stops the sequence. Armed only after the initiating
+      // hold is released, so the hold itself cannot cancel. The REJECT
+      // broadcast releases every peer waiting on this request.
+      if (gblMailbox.networkButton == LOW) gblFullLink.cancelArmed = true;
+      else if (gblFullLink.cancelArmed)
+      {
+        gblFullLink.cancelArmed = false;
+        Tx_REJECT_FULL_LINK_03();
+        gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
+        gblFullLink.state = WHAT_NO_LINK;
+        break;
+      }
+
       if(gblFullLinkRxFlags.f_REMOVE_FULL_LINK_03)
       { // The peer answered a RE-ASK by removing the link: its press in
         // WHAT_REMOVE_LINK sends REMOVE instead of ACCEPT. Complete the
@@ -334,12 +353,12 @@ void WHAT_LinkCheck(void)
         // only after the 60 s accept timeout had run out, with a
         // spurious REJECT broadcast on the way.
         gblFullLinkRxFlags.f_REMOVE_FULL_LINK_03 = false;
-        WHAT_LinkClearPeer(gblJoining.sourceAddress);  // (Persists inside, if anything was cleared.)
+        WHAT_LinkClearPeer(gblFullLink.peerAddress);  // (Persists inside, if anything was cleared.)
         #ifdef LINK_MONITOR
           Serial.println(F("link removed while waiting"));
         #endif
         gblMailbox.networkStateColor = WHAT_LIGHT_RED;
-        gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it RED for several seconds.
+        gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
         gblFullLink.state = WHAT_LINK_COMPLETED;
       }
 
@@ -350,7 +369,7 @@ void WHAT_LinkCheck(void)
           Serial.println(F("Tx_REJECT_FULL_LINK_03"));
         #endif
           Tx_REJECT_FULL_LINK_03();   // Let other devices know the link was rejected.
-           gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it red for several seconds.
+           gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
            gblMailbox.networkStateColor = WHAT_LIGHT_RED;
            gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  indicate that the link was not accepted.
         }
@@ -360,13 +379,13 @@ void WHAT_LinkCheck(void)
         // (Nov 27, 2026: the slot logic became entry logic - if any entry
         // already names the acceptor, this re-ask REMOVES the link, as
         // before; otherwise the fill writes one entry per output.)
-        if(WHAT_LinkPeerLinked(gblJoining.sourceAddress))
+        if(WHAT_LinkPeerLinked(gblFullLink.peerAddress))
         { // If the same address tries to link again, it should be removed from the link:
-          WHAT_LinkClearPeer(gblJoining.sourceAddress);  // (Persists inside.)
+          WHAT_LinkClearPeer(gblFullLink.peerAddress);  // (Persists inside.)
           WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
           _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
           _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-          _WHAT_Tx_Packet.destination = gblJoining.sourceAddress;   // Send this to the previously linked device.
+          _WHAT_Tx_Packet.destination = gblFullLink.peerAddress;   // Send this to the previously linked device.
           _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
           uint8_t _index = 0;
           _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
@@ -378,16 +397,16 @@ void WHAT_LinkCheck(void)
             Serial.println(F("Link to me -Removed-"));
           #endif
           gblMailbox.networkStateColor = WHAT_LIGHT_RED;
-          gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it RED for several seconds.
+          gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
           gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
         }
-        else if(WHAT_LinkFillFromPeer(gblJoining.sourceAddress))
+        else if(WHAT_LinkFillFromPeer(gblFullLink.peerAddress))
         { // Entries written (and persisted inside the fill).
           #ifdef LINK_MONITOR
             Serial.println(F("Link to me -Accepted-"));
           #endif
           gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-          gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
+          gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
           gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
         }
         else
@@ -396,7 +415,7 @@ void WHAT_LinkCheck(void)
             #ifdef LINK_MONITOR
               Serial.println(F("no entries suddenly"));
             #endif
-            gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
+            gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
             gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
 
         }
@@ -411,9 +430,9 @@ void WHAT_LinkCheck(void)
         // ALso, if this device is already linked to this device, pressing the button will remove the link.
 
         // (Nov 27, 2026: "already linked to this requester" = any entry names it.)
-        if(WHAT_LinkPeerLinked(gblJoining.sourceAddress))
+        if(WHAT_LinkPeerLinked(gblFullLink.peerAddress))
         {
-          gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME;
+          gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS;
           gblFullLink.state = WHAT_REMOVE_LINK; //Prepare to remove link
         }
         else
@@ -432,12 +451,12 @@ void WHAT_LinkCheck(void)
       if( (gblMailbox.networkButton == HIGH) & (mySourceAddress <0xFFFF) )
       {
         // WHAT_PRE_LINK_REQUESTED already verified that this device is not already linked to this source address.
-        WHAT_LinkFillFromPeer(gblJoining.sourceAddress); // Write one entry per output naming the requester (persists inside the fill).
+        WHAT_LinkFillFromPeer(gblFullLink.peerAddress); // Write one entry per output naming the requester (persists inside the fill).
         // Tx link Confirmation
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
         _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-        _WHAT_Tx_Packet.destination = gblJoining.sourceAddress;   // Send this to the requesting device.
+        _WHAT_Tx_Packet.destination = gblFullLink.peerAddress;   // Send this to the requesting device.
         _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
         uint8_t _index = 0;
         _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
@@ -446,10 +465,10 @@ void WHAT_LinkCheck(void)
         _WHAT_Tx_Packet.payload[_index++] = lowByte(ACCEPT_FULL_LINK_03);
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
       #ifdef LINK_MONITOR
-           WHAT_MonHex(F("link accepted to "), gblJoining.sourceAddress);
+           WHAT_MonHex(F("link accepted to "), gblFullLink.peerAddress);
       #endif
         gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-        gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
+        gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
         gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
 
       }
@@ -473,20 +492,25 @@ void WHAT_LinkCheck(void)
      break;
 
     case WHAT_REMOVE_LINK:
+      // Already linked to the initiator (Gary, Dec 10, 2026): flash GREEN
+      // while its request is outstanding, so every unit linked to the
+      // initiator identifies itself during the request. Pressing this
+      // button unlinks (below); timeout or the initiator's cancel ends it.
+      _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 200,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 200 );
       if( (gblMailbox.networkButton == HIGH) & (mySourceAddress <0xFFFF) )
       {
-        WHAT_LinkClearPeer(gblJoining.sourceAddress); // Blank every entry naming this peer (persists inside).
+        WHAT_LinkClearPeer(gblFullLink.peerAddress); // Blank every entry naming this peer (persists inside).
         gblMailbox.networkStateColor = WHAT_LIGHT_RED;
-        gblFullLink.linkTimer = millis() + _RQST_WAIT_TIME; // Keep it green for several seconds.
+        gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
         gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
         #ifdef LINK_MONITOR
-        WHAT_MonHex(F("unlink "), gblJoining.sourceAddress);
+        WHAT_MonHex(F("unlink "), gblFullLink.peerAddress);
         #endif
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
         // In all cases, if a link is being removed, also inform the other device that it should be removed from the link table.
         _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-        _WHAT_Tx_Packet.destination = gblJoining.sourceAddress;   // Send this to the previously linked device.
+        _WHAT_Tx_Packet.destination = gblFullLink.peerAddress;   // Send this to the previously linked device.
         _WHAT_Tx_Packet.sourceaddress = mySourceAddress;  // Use the source address of this device.
         uint8_t _index = 0;
         _WHAT_Tx_Packet.payload[_index++] = 4; //Total payload length (including this byte)
@@ -494,6 +518,12 @@ void WHAT_LinkCheck(void)
         _WHAT_Tx_Packet.payload[_index++] = highByte(REMOVE_FULL_LINK_03);
         _WHAT_Tx_Packet.payload[_index++] = lowByte(REMOVE_FULL_LINK_03);
           WHAT_TransmitPacket(_WHAT_Tx_Packet);
+      }
+      if (gblFullLinkRxFlags.f_REJECT_FULL_LINK_03)
+      { // The initiator cancelled (or timed out): stop identifying, keep the link.
+        gblFullLinkRxFlags.f_REJECT_FULL_LINK_03 = false;
+        gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
+        gblFullLink.state = WHAT_NO_LINK;
       }
       if(gblFullLink.linkTimer <= millis())
       {
