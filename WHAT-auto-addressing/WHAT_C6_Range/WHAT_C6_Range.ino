@@ -596,6 +596,14 @@ static uint8_t _rangeR = 0, _rangeG = 0, _rangeB = 0;
 static unsigned long _rangeUntil = 0;
 void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
 {
+  // LINK GATE (Gary, Dec 10, 2026): colors may broadcast freely; this
+  // unit only paints colors from a source in its own link table. Five
+  // units linked, one removed - the other four keep indicating, the
+  // removed one goes quiet on both sides.
+  bool _linked = false;
+  for (uint8_t _e = 0; _e < WHAT_MAX_LINK_ENTRIES; _e++)
+    if (gblLink.entries[_e].source == _pkt.sourceaddress) _linked = true;
+  if (!_linked) return;
   // payload: [total][block len][CMD_COLOR00_05][mask][color hi][color lo]; _index at block len
   uint16_t _c = ((uint16_t)_pkt.payload[_index + 3] << 8) | _pkt.payload[_index + 4];
   _rangeR = ((_c >> 11) & 0x1F) << 3;
@@ -652,7 +660,7 @@ void Loop_RangeBeacon(void)
     for (uint8_t _k = 0; _k < _n; _k++) if (_peers[_k] == _src) _seen = true;
     if (!_seen) _peers[_n++] = _src;
   }
-  if (_n == 0) return;  // LINK-CONTROLLED (Gary, Dec 10, 2026): no links, no colors - unlink must stop the indication. (Broadcast fallback removed: it made unlinked units keep cycling.)
+  if (_n == 0) _peers[_n++] = 0xFFFF;  // broadcast when unlinked is fine (Gary, Dec 10, 2026) - the RECEIVER gates on its link table.
   for (uint8_t _k = 0; _k < _n; _k++)
   {
     WHAT_Packet _pkt;
