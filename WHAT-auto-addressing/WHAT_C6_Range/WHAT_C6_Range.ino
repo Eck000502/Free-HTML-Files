@@ -595,8 +595,8 @@ static uint8_t _rangeR = 0, _rangeG = 0, _rangeB = 0;
 static unsigned long _rangeUntil = 0;
 void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
 {
-  // payload: [len][CMD_COLOR00_05][mask][color hi][color lo]
-  uint16_t _c = ((uint16_t)_pkt.payload[_index + 2] << 8) | _pkt.payload[_index + 3];
+  // payload: [total][block len][CMD_COLOR00_05][mask][color hi][color lo]; _index at block len
+  uint16_t _c = ((uint16_t)_pkt.payload[_index + 3] << 8) | _pkt.payload[_index + 4];
   _rangeR = ((_c >> 11) & 0x1F) << 3;
   _rangeG = ((_c >> 5) & 0x3F) << 2;
   _rangeB = (_c & 0x1F) << 3;
