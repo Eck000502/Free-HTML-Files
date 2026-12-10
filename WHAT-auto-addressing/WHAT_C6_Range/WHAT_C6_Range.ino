@@ -182,7 +182,8 @@ void setup() {
 // TOC Loop
 void loop() {
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
-  Loop_RangeLight();  // RANGE TEST: a heard CMD_COLOR paints the pixel over the network light.
+  Loop_RangeLight();
+  Loop_RangeBeacon();  // RANGE TEST: a heard CMD_COLOR paints the pixel over the network light.
   Loop_WHAT(); // WHAT base - monitors and communicates
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
@@ -620,4 +621,48 @@ void Loop_RangeLight(void)
     _showing = false;  // network light repaints on its next change; force by toggling color var
     gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
   }
+}
+
+// TOC Range beacon
+// RANGE LINK (Gary, Dec 10, 2026): send CMD_COLOR every 250 ms,
+// directed to each distinct linked peer (broadcast if unlinked), so
+// linked units indicate each other both ways.
+void Loop_RangeBeacon(void)
+{
+  static unsigned long _st_next = 0;
+  static uint8_t _st_color = 0;
+  static const uint16_t _colors[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
+  if (millis() < _st_next) return;
+  _st_next = millis() + 250;
+
+  // LINK-CONTROLLED (Gary, Dec 10, 2026): color goes DIRECTED to each
+  // distinct linked peer, so linked units indicate each other - one can
+  // sit in a completely closed compartment and its lamp still tells the
+  // truth. No links = broadcast, the bench fallback.
+  uint16_t _peers[4]; uint8_t _n = 0;
+  for (uint8_t _e = 0; _e < WHAT_MAX_LINK_ENTRIES && _n < 4; _e++)
+  {
+    uint16_t _src = gblLink.entries[_e].source;
+    if (_src == 0xFFFF || _src == mySourceAddress) continue;
+    bool _seen = false;
+    for (uint8_t _k = 0; _k < _n; _k++) if (_peers[_k] == _src) _seen = true;
+    if (!_seen) _peers[_n++] = _src;
+  }
+  if (_n == 0) _peers[_n++] = 0xFFFF;
+  for (uint8_t _k = 0; _k < _n; _k++)
+  {
+    WHAT_Packet _pkt;
+    _pkt.pan_id = gblNetwork.panID;
+    _pkt.destination = _peers[_k];
+    _pkt.sourceaddress = mySourceAddress;
+    uint8_t _i = 0;
+    _pkt.payload[_i++] = 6;
+    _pkt.payload[_i++] = 5;
+    _pkt.payload[_i++] = CMD_COLOR00_05;
+    _pkt.payload[_i++] = 0xFF;
+    _pkt.payload[_i++] = highByte(_colors[_st_color]);
+    _pkt.payload[_i++] = lowByte(_colors[_st_color]);
+    WHAT_TransmitPacket(_pkt);
+  }
+  _st_color = (_st_color + 1) & 0x03;
 }
