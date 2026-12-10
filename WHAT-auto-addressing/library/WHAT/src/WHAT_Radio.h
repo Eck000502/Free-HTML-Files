@@ -1,6 +1,6 @@
 #ifndef __WHAT_RADIO_h
 #define __WHAT_RADIO_h
-#define WHAT_RADIO_VERSION 26120901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -13,9 +13,10 @@
 // between the WHAT base and a radio driver, written down for the first time.
 // The base (WHAT.h / WHAT.cpp) talks to the radio ONLY through the functions
 // prototyped below; a driver provides them, and nothing above this line
-// changes when the radio does. Today the one driver is the MRF24J40
-// (src/radio/WHAT_Radio_MRF24J.cpp); an ESP32-C6 native 802.15.4 driver is
-// the planned second. The seam was re-verified against the base on Dec 9,
+// changes when the radio does. Two drivers stand behind it: the MRF24J40
+// (src/radio/WHAT_Radio_MRF24J.cpp) and, since Dec 10, 2026, the ESP32-C6's
+// native 802.15.4 radio (src/radio/WHAT_Radio_ESP32C6.cpp). The seam was
+// re-verified against the base on Dec 9,
 // 2026 (WHAT_Radio_Seam_Reverification_And_Library_Layout_2026-12-09.md):
 // WHAT_Buffer_RX is the base's receive hand-off, and the two getters
 // (Mrf24j_get_pan / WHAT_get_SourceAddress) have no callers today - a new
@@ -24,14 +25,28 @@
 // is defined.
 
 // TOC Radio selection
-// The sketch picks its radio with one define before including WHAT.h -
-// the same pattern as WHAT_TAP:
-//   #define WHAT_RADIO_MRF24J        // or, later, WHAT_RADIO_ESP32C6
-// The selected driver file in src/radio/ compiles; the others compile to
-// nothing. Only one driver exists today, so it is also the default: a
-// sketch that names no radio gets the MRF24J40.
+// The radio is chosen by the board picked in the Arduino IDE - which is
+// choosing at build time, the shape set on Dec 2, 2026. Selection has to
+// work this way: a sketch's #defines cannot reach a separately compiled
+// library .cpp, so a sketch-side radio define could never select the
+// driver file (the Dec 9, 2026 layout assumed it could; the C6 driver
+// landing on Dec 10, 2026 is what forced the correction). The sketch
+// still names its radio with one define before including WHAT.h -
+//   #define WHAT_RADIO_MRF24J        // or WHAT_RADIO_ESP32C6
+// - as documentation of intent, and the architecture decides what
+// actually compiles: AVR builds get the MRF24J40 driver, ESP32-C6
+// builds get the native-radio driver, and the other driver file
+// compiles to nothing. Any other architecture gets neither, and the
+// link fails naming the seam functions - a new platform adds its driver
+// here, deliberately.
+#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
+#ifndef WHAT_RADIO_ESP32C6
+#define WHAT_RADIO_ESP32C6
+#endif
+#elif defined(ARDUINO_ARCH_AVR)
 #ifndef WHAT_RADIO_MRF24J
 #define WHAT_RADIO_MRF24J
+#endif
 #endif
 
 // TOC Radio receive buffer
