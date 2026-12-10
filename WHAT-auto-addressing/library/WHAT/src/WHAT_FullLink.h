@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26121001
+#define WHAT_FULLLINK_VERSION 26121002
 
 // ***************************
 // TableOfContents:
