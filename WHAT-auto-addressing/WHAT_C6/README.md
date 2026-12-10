@@ -49,6 +49,14 @@ No wiring needed for first light:
 4. Power-cycle it: identity must restore from emulated EEPROM and
    rejoin as a member, squawking once on the air.
 
+Bench-proven Dec 10, 2026: a Super Mini joined the Nano/MRF network
+(address 0003, parent 0000), restored identity across a power cycle,
+and answered census. Two bench-found fixes ride in 26121002:
+`Serial.setTxTimeoutMs(0)` (native-USB prints otherwise stall the loop
+when no monitor is reading — the node went census-deaf untethered) and
+the runtime identity-panel handover (`WHAT_SetIdentityPanel`, because
+sketch defines cannot reach the library .cpp).
+
 Open items: a preemie-reset gesture for C6 nodes (BOOT-at-power is
 download mode), ceramic-antenna range vs the MRF modules, and the
 WROOM-1 KiCad board as the real 7-in/7-out hardware.
