@@ -1,0 +1,585 @@
+#define WHAT_C6_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
+
+// ***************************
+// TableOfContents:
+// TOC Pin assignments
+// TOC Setup
+// TOC Loop
+// TOC RemoteControl setup
+// TOC Link bench test
+// TOC FET output handlers
+// TOC Apply linked outputs
+// TOC Temperature
+// TOC IO setup
+// TOC Network button and light
+// TOC Supply voltage
+// TOC Read inputs
+// TOC PWM outputs
+// TOC Monitor button light
+// TOC Simulated inputs
+// TOC Send data
+// ***************************
+
+// WHAT_C6 (Dec 10, 2026, Gary's direction): the RemoteControl app - the
+// WHAT library's example, FullLink and all - running on an ESP32-C6
+// Super Mini through the library's native-radio driver
+// (src/radio/WHAT_Radio_ESP32C6.cpp). Same base, same link table, same
+// on-air frames as the Nano/MRF24J40 nodes; the radio is the C6's own
+// 802.15.4. This is the first C6 integration step: prove a C6 node can
+// found/join a WHAT network and trade messages with MRF nodes.
+//
+// BUILD SETTINGS (Arduino IDE, esp32 package 3.3.x):
+//   Board: "ESP32C6 Dev Module" (or "MakerGO ESP32 C6 SuperMini" if your
+//          board list has it - either describes this hardware)
+//   USB CDC On Boot: Enabled   <-- without this, Serial goes to the
+//          UART0 pins and the USB Serial Monitor stays empty
+//   Serial Monitor: 115200 baud
+// The WHAT library must be in the Arduino libraries folder (copy
+// WHAT-auto-addressing/library/WHAT from the repo) - this sketch is not
+// self-contained the way the old z_WHAT folders were.
+//
+// HARDWARE (ACEIRMC ESP32-C6 Super Mini, common layout - go by the
+// silkscreen on your board if it differs): no wiring needed for first
+// light. The network button is the board's BOOT button (GPIO9) and the
+// network light is the onboard WS2812 RGB LED (GPIO8). Inputs are
+// SIMULATED as shipped (same as the Nano example), so the node
+// broadcasts stepping values with nothing attached. FET outputs are
+// bare GPIO18/19/20 - LEDs + resistors, or the AHCT245 + bin FETs of
+// the KiCad board design, when you want to see them work.
+//   NOTE: holding BOOT while powering up puts the C6 in download mode
+//   instead of running the sketch - the Nano's hold-at-power preemie
+//   reset gesture does not carry over. Press BOOT only after boot.
+//   (A preemie reset for C6 nodes is an open item, not yet designed.)
+
+#define USED_EEPROM_VALUE 0x80   // Same EEPROM token/layout as the Nano apps - identity storage is the base's, unchanged.
+
+#define TRANSMIT_DELAY 500
+#define SEND_ON_CHANGE_PERCENT 5   // Send-on-change (Nov 30, 2026, Gary): Loop_SendData transmits when any channel's percent has moved at least this much since the last send...
+#define TRANSMIT_REFRESH 10000     // ...or when this many ms have passed since the last send (slow refresh: missed packets self-heal, and a unit that just joined still learns the current values).
+
+//#define LINK_BENCH_TEST  // TEST: broadcast ONE GET_LINK_ENTRY_03 (all entries) about 15 s after reaching NET_ALIVE. Leave commented out for normal use.
+
+#define APP_MONITOR   // ON in the shipped build (Nov 30, 2026, Gary): the app narrative ships on with the WHAT monitors, so a bench log explains itself.
+
+#define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs - steps 0% to 100% in 10% steps every 5 seconds. Comment out to read the real input pins.
+
+// The two things the library needs from the sketch, ahead of the include:
+// the radio name (documentation of intent - the board picked in the IDE
+// is what actually selects the driver, see WHAT_Radio.h) and the
+// identity panel describing THIS app's hardware.
+#define WHAT_RADIO_ESP32C6   // Radio selection: this build drives the C6's native 802.15.4.
+#define WHAT_WHOAMI        "WHAT C6 Remote"   // Factory name, max 24 characters. (Named apart from the Nano units' "WHAT Generic IO" so a census shows which node is the C6; rename over the air any time.)
+#define WHAT_COUNT_TMPTR    1
+#define WHAT_COUNT_AI      3
+#define WHAT_COUNT_DI      3
+#define WHAT_COUNT_DO      3
+#define WHAT_COUNT_LED     0
+#define WHAT_COUNT_RGB     1
+#define WHAT_COUNT_FET_LOW 3
+#define WHAT_COUNT_FET_HI  0
+#define WHAT_COUNT_TRIAC   0
+#define WHAT_COUNT_PWM     0
+#define WHAT_COUNT_DISP    0
+#include <WHAT.h>
+#include <WHAT_Command.h>
+#include <WHAT_FullLink.h>
+
+// (C6 PORT: no Mrf24j object and no chip-select define - there is no
+// external radio chip. The base's mrf.init() call compiles away on this
+// build; Mrf24j_begin() brings the native radio up behind the seam.)
+WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
+
+const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Remote"};
+const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_LOW, 0xFET_HI "};
+
+// TOC Pin assignments
+// ************* Input/Output pin assignments (ESP32-C6 Super Mini) ******
+// Header pins, common layout: left TX(16) RX(17) 0 1 2 3 4 5 6 7,
+// right 5V GND 3V3 20 19 18 15 14 9 8. ADC1 lives on GPIO0-6.
+// Strapping pins to treat gently: GPIO4, 5, 8, 9, 15.
+#define o_FET1_PIN 18  // Active High Low side drive FET (bare GPIO on the bench; gate drive via AHCT245 on the KiCad board)
+#define o_FET2_PIN 19
+#define o_FET3_PIN 20
+#define ANALOG1_PIN 0  // Analog input (ADC1)
+#define ANALOG2_PIN 1
+#define ANALOG3_PIN 2
+#define DIGITAL1_PIN 0 // the analog inputs can also be used as digital.
+#define DIGITAL2_PIN 1
+#define DIGITAL3_PIN 2
+#define DIGITALxtra1 6
+#define DIGITALxtra2 7
+#define DIGITALxtra3 14
+#define DIGITALxtra4 15   // (Also the board's user status LED.)
+#define TMPTR1_PIN 3  // LM61 (ADC1)
+#define b_BUTTON_PIN 9    // Network button = the board's BOOT button, active LOW. Move to a free GPIO (e.g. 14) for an external button.
+#define RGB_LED_PIN 8     // Onboard WS2812 RGB LED - the network light, no wiring.
+#define LAMP_LEVEL 96     // WS2812 brightness 0-255. Full 255 is blinding on a bench; Gary's call to raise it.
+#define WHITE_RED_PERCENT 12   // White balance (Ben's calibration, Nov 26, 2026): red scaled so white reads white, not red.
+#define YELLOW_RED_PERCENT 50   // Yellow balance (Gary's bench calibration, Nov 29, 2026) for the Amber alert.
+
+uint16_t analog_mV1 = 0xFFFF;   // Millivolts at the input pin
+uint16_t analog_mV2 = 0xFFFF;
+uint16_t analog_mV3 = 0xFFFF;
+bool b_o_FET1 = LOW;   // Externally controlled.
+bool b_o_FET2 = LOW;
+bool b_o_FET3 = LOW;
+uint8_t PWM_OUT_1 = 0;    // Externally controlled, percent 0-100.
+uint8_t PWM_OUT_2 = 0;
+uint8_t PWM_OUT_3 = 0;
+
+#define PWM_OUTPUTS 1
+#define DIGITAL_OUTPUTS 0
+bool analog_control = DIGITAL_OUTPUTS; //  Default the output operation to DIGITAL outputs.
+
+#define C_TO_F ((9.0/5.0)+32.0)
+int16_t tmprtr_DegC_x10_local_1 = 9999;   // Tenths of a degree
+int16_t tmprtr_DegF_x10_local_1 = 9999;
+
+uint16_t gbl_SupplyMillivolts = 3300;  // The C6 runs from a regulated 3.3V rail (see getSupplyMillivolts).
+bool gbl_b_belowVthreshold = true;
+bool gbl_b_belowVshutdown = false;
+#define VOLTAGETHRESHOLD 12.7 // (Carried from the Nano app; the RV battery sense divider is a KiCad-board feature, not wired here.)
+
+// *********************************************************************
+// *********************************************************************
+// *********************************************************************
+// TOC Setup
+void setup() {
+  Serial.begin(115200);   // USB CDC - needs "USB CDC On Boot: Enabled" in the board options.
+  pinMode(o_FET1_PIN, OUTPUT);
+  pinMode(o_FET2_PIN, OUTPUT);
+  pinMode(o_FET3_PIN, OUTPUT);
+  digitalWrite(o_FET1_PIN, LOW);
+  digitalWrite(o_FET2_PIN, LOW);
+  digitalWrite(o_FET3_PIN, LOW);
+
+  Setup_LEDs(); // LEDs are used in network setup.
+  Setup_Button_Light();
+  Loop_Network_Button_Light();
+
+  WHAT_begin();
+  Serial.println("WHAT_Began");
+
+  Setup_Tmptr();
+  Setup_COMM();
+  Setup_remoteControl();
+
+#ifdef __WHAT_FULLLINK_h
+  gblLinkIO.inputPin[0] = ANALOG1_PIN;
+  gblLinkIO.inputPin[1] = ANALOG2_PIN;
+  gblLinkIO.inputPin[2] = ANALOG3_PIN;
+  gblLinkIO.outputPin[0] = o_FET1_PIN;
+  gblLinkIO.outputPin[1] = o_FET2_PIN;
+  gblLinkIO.outputPin[2] = o_FET3_PIN;
+  WHAT_LINK_begin();
+#endif
+
+  Setup_PWMOutputs();  // C6 PORT: LEDC hardware PWM at 400 Hz replaces the Nano's Timer2 interrupt PWM.
+}
+
+// *********************************************************************
+// *********************************************************************
+// *********************************************************************
+// TOC Loop
+void loop() {
+  Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
+  Loop_WHAT(); // WHAT base - monitors and communicates
+#ifdef __WHAT_FULLLINK_h
+  Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
+  Loop_LinkApplyOutputs(); // Render the dispatch's decision: entry-driven outputs, or legacy direct control.
+#endif
+#ifdef SIMULATED_INPUTS
+  Loop_SimulatedInputs();
+#else
+  Loop_ReadInputs();
+#endif
+  Loop_PWMOutputs();   // C6 PORT: render PWM_OUT_x / digital states onto the LEDC channels.
+  Loop_SendData();
+#ifdef LINK_BENCH_TEST
+  Loop_LinkBenchTest();
+#endif
+}
+// *********************************************************************
+// ***************  Setup Routines *************************************
+// *********************************************************************
+
+// TOC RemoteControl setup
+void  Setup_remoteControl(void)
+{
+  // CMD_PWM01_04 and CMD_DIG01_04 are registered by the link table in
+  // the base (WHAT_LinkTableBegin); this app's handlers below run as
+  // the dispatch's legacy/direct path. Same as the Nano example.
+  gbl_SupplyMillivolts = getSupplyMillivolts();
+}
+
+#ifdef LINK_BENCH_TEST
+// TOC Link bench test
+void Loop_LinkBenchTest(void)
+{
+  static bool _st_fired = false;
+  static uint32_t _st_aliveSince = 0;
+  if (_st_fired) return;
+  if (gblMailbox.networkState != WHAT_NET_ALIVE) { _st_aliveSince = 0; return; }
+  if (_st_aliveSince == 0) { _st_aliveSince = millis(); return; }
+  if (millis() - _st_aliveSince >= 15000)
+  {
+    _st_fired = true;
+    Serial.println(F("BENCH TEST: broadcasting GET link entries (all)"));
+    Tx_GET_LINK_ENTRY_03(0xFFFF, 0xFF);
+  }
+}
+#endif
+
+// TOC FET output handlers
+void Rx_CMD_DIG01_04_FET (void)
+{
+  // Direct path, called by Loop_LinkApplyOutputs when a digital packet
+  // was DIRECTED at this device; reads the staged mask/states. Same
+  // handler as the Nano example, except the pins are rendered by
+  // Loop_PWMOutputs (LEDC owns the pins on this build), so this only
+  // records state.
+  analog_control = DIGITAL_OUTPUTS;
+  uint8_t _mask   = gblLink.commandedDigMask;
+  uint8_t _states = gblLink.commandedOutputs;
+  if(_mask & (0b00000001))
+  {
+    PWM_OUT_1 = (_states & 0b00000001) ? 100 : 0;
+    b_o_FET1  = (_states & 0b00000001) ? HIGH : LOW;
+  }
+  if(_mask & (0b00000010))
+  {
+    PWM_OUT_2 = (_states & 0b00000010) ? 100 : 0;
+    b_o_FET2  = (_states & 0b00000010) ? HIGH : LOW;
+  }
+  if(_mask & (0b00000100))
+  {
+    PWM_OUT_3 = (_states & 0b00000100) ? 100 : 0;
+    b_o_FET3  = (_states & 0b00000100) ? HIGH : LOW;
+  }
+}
+
+void Rx_CMD_PWM01_04_FET (void)
+{
+  analog_control = PWM_OUTPUTS;
+  PWM_OUT_1 = gblLink.commandedPWM[0];
+  PWM_OUT_2 = gblLink.commandedPWM[1];
+  PWM_OUT_3 = gblLink.commandedPWM[2];
+  Serial.print(F("Rx PWM_OUT: ")); Serial.print(PWM_OUT_1); Serial.print(F(", ")); Serial.print(PWM_OUT_2); Serial.print(F(", ")); Serial.println(PWM_OUT_3);
+}
+
+// TOC Apply linked outputs
+void Loop_LinkApplyOutputs(void)
+{
+  // Gary's rule (Nov 27, 2026), same as the Nano example: a broadcast
+  // the table names drives outputs from the table; a packet directed
+  // at this device takes the original direct-control path; a broadcast
+  // naming no entry never reaches this function.
+  if (gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED)
+  {
+    gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED = false;
+    analog_control = PWM_OUTPUTS;
+    PWM_OUT_1 = gblLinkIO.outputValue[0];
+    PWM_OUT_2 = gblLinkIO.outputValue[1];
+    PWM_OUT_3 = gblLinkIO.outputValue[2];
+  }
+  else if (gblLinkRxFlags.f_LINK_LEGACY_PWM)
+  {
+    gblLinkRxFlags.f_LINK_LEGACY_PWM = false;
+    Rx_CMD_PWM01_04_FET();
+  }
+  else if (gblLinkRxFlags.f_LINK_LEGACY_DIG)
+  {
+    gblLinkRxFlags.f_LINK_LEGACY_DIG = false;
+    Rx_CMD_DIG01_04_FET();
+  }
+}
+
+// TOC Temperature
+void Setup_Tmptr(void)
+{
+  pinMode(TMPTR1_PIN,INPUT);
+}
+
+void Loop_Tmptr(void)
+{
+  // LM61: Vo = (+10 mV/°C x T °C) + 600 mV. C6 PORT: analogReadMilliVolts
+  // gives calibrated pin millivolts directly - no supply-ratio math.
+  #define TMPTR_DELAY 10000
+  static unsigned long tmptr_delay = millis();
+  if(millis() >= tmptr_delay)
+  {
+    tmptr_delay = millis() + TMPTR_DELAY;
+    uint16_t _volts_mV = (uint16_t)analogReadMilliVolts(TMPTR1_PIN);
+    #ifdef APP_MONITOR
+    Serial.print("Tmptr mV:"); Serial.println(_volts_mV);
+    #endif
+    tmprtr_DegC_x10_local_1 = (int16_t)_volts_mV - 600;
+    int16_t _degC9 = tmprtr_DegC_x10_local_1 * 9;
+    tmprtr_DegF_x10_local_1 = (int16_t)((_degC9 + (_degC9 >= 0 ? 2 : -2)) / 5) + 320;
+    #ifdef APP_MONITOR
+    Serial.print("DegF:"); Serial.print(tmprtr_DegF_x10_local_1 / 10); Serial.print(F(".")); Serial.println(abs(tmprtr_DegF_x10_local_1 % 10));
+    #endif
+  }
+}
+
+// *************
+// TOC IO setup
+void Setup_Analog_In(void)
+{
+  pinMode(ANALOG1_PIN,INPUT);
+  pinMode(ANALOG2_PIN,INPUT);
+  pinMode(ANALOG3_PIN,INPUT);
+}
+
+// ***************
+void Setup_FET_Out(void)
+{
+  pinMode(o_FET1_PIN,OUTPUT);
+  digitalWrite(o_FET1_PIN,LOW);  // FETs are active HIGH
+  pinMode(o_FET2_PIN,OUTPUT);
+  digitalWrite(o_FET2_PIN,LOW);
+  pinMode(o_FET3_PIN,OUTPUT);
+  digitalWrite(o_FET3_PIN,LOW);
+}
+
+// ***************
+void Setup_LEDs(void)
+{
+  rgbLedWrite(RGB_LED_PIN, 0, 0, 0);   // Network light off. (Onboard WS2812 - the core's rgbLedWrite drives it, no library needed.)
+}
+// ***************
+void  Setup_Button_Light(void)
+{
+  pinMode(b_BUTTON_PIN,INPUT_PULLUP);
+}
+// ***************
+void Setup_COMM(void)
+{
+  // (CMD_DIG01_04 / CMD_PWM01_04 are registered by the link table in the base.)
+}
+// *********************************************************************
+// ***************  Loop Routines **************************************
+// *********************************************************************
+// TOC Network button and light
+void Loop_Network_Button_Light(void)
+{
+  static uint8_t _LastNetworkStateColor = WHAT_LIGHT_OFF;
+  gblMailbox.networkButton = !digitalRead(b_BUTTON_PIN);   // Button is active LOW.
+
+  if(_LastNetworkStateColor != gblMailbox.networkStateColor )
+  {
+    _LastNetworkStateColor = gblMailbox.networkStateColor;
+    // C6 PORT: the lamp is the onboard WS2812, driven by rgbLedWrite.
+    // Same colors and same red-balance percents as the Nano's discrete
+    // RGB; LAMP_LEVEL is the overall brightness.
+    switch(gblMailbox.networkStateColor)
+    {
+      case WHAT_LIGHT_OFF:
+        rgbLedWrite(RGB_LED_PIN, 0, 0, 0);
+        break;
+      case WHAT_LIGHT_RED:
+        rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, 0, 0);
+        break;
+      case WHAT_LIGHT_GREEN:
+        rgbLedWrite(RGB_LED_PIN, 0, LAMP_LEVEL, 0);
+        break;
+      case WHAT_LIGHT_BLUE:
+        rgbLedWrite(RGB_LED_PIN, 0, 0, LAMP_LEVEL);
+        break;
+      case WHAT_LIGHT_WHITE:
+        rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, LAMP_LEVEL);
+        break;
+      case WHAT_LIGHT_YELLOW:
+        rgbLedWrite(RGB_LED_PIN, (YELLOW_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, 0);
+        break;
+      default:
+        Serial.print("Invalid Light State : 0x");Serial.println(gblMailbox.networkStateColor,HEX);
+        gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
+        break;
+    }
+  }
+}
+
+// TOC Supply voltage
+uint16_t getSupplyMillivolts(void) {
+    // C6 PORT: the Nano measures its 5V rail against the AVR bandgap.
+    // The C6 runs from a regulated 3.3V LDO and its ADC reads calibrated
+    // millivolts, so the "supply" the percent math divides by is 3300.
+    return 3300;
+}
+
+// ***************
+// TOC Read inputs
+void Loop_ReadInputs(void)
+{
+  // C6 PORT: analogReadMilliVolts gives pin millivolts directly. On the
+  // KiCad board the input divider scales a 12V feed into this range;
+  // on the bare Super Mini these are raw pin volts (max 3.3V - NOT 5V
+  // tolerant).
+  #define ANALOG_DELAY 1000
+  static unsigned long analog1_delay = millis();
+  static unsigned long analog2_delay = millis() + 100;
+  static unsigned long analog3_delay = millis() + 200;
+
+  if(analog1_delay <= millis())
+  {
+    analog1_delay = millis() + ANALOG_DELAY;
+    analog_mV1 = (uint16_t)analogReadMilliVolts(ANALOG1_PIN);
+  }
+  if(analog2_delay <= millis())
+  {
+    analog2_delay = millis() + ANALOG_DELAY;
+    analog_mV2 = (uint16_t)analogReadMilliVolts(ANALOG2_PIN);
+  }
+  if(analog3_delay <= millis())
+  {
+    analog3_delay = millis() + ANALOG_DELAY;
+    analog_mV3 = (uint16_t)analogReadMilliVolts(ANALOG3_PIN);
+  }
+}
+
+// *********************************************************************
+// TOC PWM outputs
+// C6 PORT: the Nano drives its FETs from a 400 Hz Timer2 interrupt
+// (Nov 26, 2026 - loop-timed edges had rogue widths). The C6 has LEDC
+// hardware PWM, which owns the edges the same way with no interrupt:
+// attach each FET pin at 400 Hz, 8-bit, and write duties when they
+// change. PWM mode renders PWM_OUT_x percents; DIGITAL mode renders
+// b_o_FETx as steady 0/100 - the FET cannot tell the difference, and
+// one renderer owning the pins avoids digitalWrite fighting LEDC.
+// *********************************************************************
+void Setup_PWMOutputs(void)
+{
+  ledcAttach(o_FET1_PIN, 400, 8);   // 400 Hz, 8-bit duty (0-255)
+  ledcAttach(o_FET2_PIN, 400, 8);
+  ledcAttach(o_FET3_PIN, 400, 8);
+  ledcWrite(o_FET1_PIN, 0);
+  ledcWrite(o_FET2_PIN, 0);
+  ledcWrite(o_FET3_PIN, 0);
+}
+
+void Loop_PWMOutputs(void)
+{
+  static uint8_t _last1 = 0xFF, _last2 = 0xFF, _last3 = 0xFF;   // Last rendered percents (0xFF = never rendered).
+  uint8_t _p1, _p2, _p3;
+  if (analog_control == PWM_OUTPUTS)
+  {
+    _p1 = PWM_OUT_1; _p2 = PWM_OUT_2; _p3 = PWM_OUT_3;
+  }
+  else
+  {
+    _p1 = b_o_FET1 ? 100 : 0;
+    _p2 = b_o_FET2 ? 100 : 0;
+    _p3 = b_o_FET3 ? 100 : 0;
+  }
+  if (_p1 != _last1) { _last1 = _p1; ledcWrite(o_FET1_PIN, ((uint16_t)_p1 * 255 + 50) / 100); }
+  if (_p2 != _last2) { _last2 = _p2; ledcWrite(o_FET2_PIN, ((uint16_t)_p2 * 255 + 50) / 100); }
+  if (_p3 != _last3) { _last3 = _p3; ledcWrite(o_FET3_PIN, ((uint16_t)_p3 * 255 + 50) / 100); }
+}
+
+// TOC Monitor button light
+void Loop_MonitorButtonLight(void)
+{
+  // Not called from loop() as shipped - same as the Nano example.
+  static bool _lastButtonState = false;
+  #define _BUTTON_DELAY 5000
+  static unsigned long _button_delay = millis();
+  #define _THIS_BUTTON_MASK 0b00000001
+  bool _thisButton = gblMailbox.networkButton;
+  if(_lastButtonState != _thisButton)
+  {
+    _button_delay = millis();
+    Serial.println("NewButton");
+  }
+  if(_button_delay <= millis())
+  {
+    _button_delay = millis()+_BUTTON_DELAY;
+    uint8_t _index =0;
+    WHAT_Tx_Packet.payload[_index++] = 4;
+    WHAT_Tx_Packet.payload[_index++] = CMD_DIG01_04;
+    WHAT_Tx_Packet.payload[_index++] = _THIS_BUTTON_MASK;
+    WHAT_Tx_Packet.payload[_index++] = _thisButton;
+    WHAT_Tx_Packet.pan_id = gblNetwork.panID;
+    WHAT_Tx_Packet.destination = 0xFFFF;
+    WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+    WHAT_TransmitPacket(WHAT_Tx_Packet);
+  }
+  _lastButtonState = _thisButton;
+}
+
+// TOC Simulated inputs
+void Loop_SimulatedInputs(void)
+{
+  // Same as the Nano example: steps 0% to 100% in 10% steps, one step
+  // every 5 seconds, all three channels together, writing the same
+  // analog_mV variables the real reader writes.
+  static uint8_t _st_simPercent = 0;
+  static unsigned long _st_simTimer = millis();
+  uint16_t _sim_mV = (uint16_t)(((uint32_t)getSupplyMillivolts() * _st_simPercent + 50) / 100);
+  analog_mV1 = _sim_mV;
+  analog_mV2 = _sim_mV;
+  analog_mV3 = _sim_mV;
+  if(_st_simTimer <= millis())
+  {
+    _st_simTimer = millis() + 5000;
+    _st_simPercent += 10;
+    if(_st_simPercent > 100) _st_simPercent = 0;
+  }
+}
+
+// TOC Send data
+void Loop_SendData(void)
+{
+  // Identical to the Nano example: joined-only gate, send-on-change
+  // with slow refresh, three CMD_PWM01_04 blocks in one broadcast.
+  static unsigned long _transmit_delay = millis();
+  static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;
+  static unsigned long _st_lastSendAt = 0;
+
+  if(_transmit_delay <= millis())
+  {
+    _transmit_delay = millis() + TRANSMIT_DELAY;
+    if(mySourceAddress >= 0xFFFF)
+    {
+      return;  // Not joined yet - stay silent.
+    }
+    WHAT_Packet _WHAT_Tx_Packet;
+    _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
+    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
+    _WHAT_Tx_Packet.destination = 0xFFFF;
+    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+
+    uint8_t _index = 1;
+    uint16_t _supply_mV = getSupplyMillivolts();
+    uint8_t _pwm1 = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
+    uint8_t _pwm2 = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
+    uint8_t _pwm3 = (uint8_t)constrain(((uint32_t)analog_mV3 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
+    bool _moved = (abs((int)_pwm1 - (int)_st_sent1) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm2 - (int)_st_sent2) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm3 - (int)_st_sent3) >= SEND_ON_CHANGE_PERCENT);
+    if (!_moved && ((millis() - _st_lastSendAt) < TRANSMIT_REFRESH)) return;
+    _st_sent1 = _pwm1; _st_sent2 = _pwm2; _st_sent3 = _pwm3; _st_lastSendAt = millis();
+
+    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in1 message block
+    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
+    _WHAT_Tx_Packet.payload[_index++] = 1;
+    _WHAT_Tx_Packet.payload[_index++] = _pwm1;
+    uint8_t _sent1 = _pwm1;
+
+    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in2 message block
+    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
+    _WHAT_Tx_Packet.payload[_index++] = 2;
+    _WHAT_Tx_Packet.payload[_index++] = _pwm2;
+    uint8_t _sent2 = _pwm2;
+
+    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in3 message block
+    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
+    _WHAT_Tx_Packet.payload[_index++] = 3;
+    _WHAT_Tx_Packet.payload[_index++] = _pwm3;
+    uint8_t _sent3 = _pwm3;
+
+    _WHAT_Tx_Packet.payload[0] = _index; // The total payload length is captured in the first byte of the payload.
+
+    WHAT_TransmitPacket(_WHAT_Tx_Packet);
+    if (_moved)
+    { Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); }
+  }
+}
