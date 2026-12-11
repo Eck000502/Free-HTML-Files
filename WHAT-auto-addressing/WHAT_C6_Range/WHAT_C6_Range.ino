@@ -1,7 +1,9 @@
-#define WHAT_C6_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121101   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
+// TOC Abilities builder
+// TOC App link routines
 // TOC Range light
 // TOC Pin assignments
 // TOC Setup
@@ -82,7 +84,43 @@
 WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 
 const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Range"};
-const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_LOW, 0xFET_HI "};
+// TOC Abilities builder
+// APP ABILITIES BUILDER (Gary, Dec 11, 2026): declare only what this app
+// registers/handles. Named-command can-respond mask is zero: this app has
+// no named-command registry routines yet, so the configurator hard-gates
+// Add Command for this device.
+#define APP_RGB1_ENDPOINT (NUM_OUTPUTS + 0)   // Primary FET outputs 0-2, LED count 0, then RGB 1.
+void Setup_Abilities(void)
+{
+  WHAT_AbilitiesBuilder _abilities;
+  _abilities.name("WHAT C6 Range")
+    .ability(ABILITY_TMPTR, 1).ability(ABILITY_AI, 3).ability(ABILITY_DI, 3)
+    .ability(ABILITY_DO, 3).ability(ABILITY_LED, 0).ability(ABILITY_RGB, 1)
+    .ability(ABILITY_FET_LOW, 3).ability(ABILITY_FET_HI, 0).ability(ABILITY_TRIAC, 0)
+    .ability(ABILITY_PWM, 0).ability(ABILITY_DISP, 0)
+    .respondsToNamed(0)
+    .apply();
+}
+
+// TOC App link routines
+// LIBRARY RITUAL / APP DETAILS (Gary, Dec 11, 2026): library confirms the
+// link; this app decides the explicit entries it writes for that peer.
+bool App_OnLinkEstablished(uint16_t _peer)
+{
+  bool _ok = true;
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
+    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM01_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+  _ok = WHAT_LinkAdd(APP_RGB1_ENDPOINT, _peer, CMD_COLOR00_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+  return _ok;
+}
+bool App_OnLinkRemoved(uint16_t _peer)
+{
+  bool _removed = false;
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
+    _removed = WHAT_LinkRemove(_o, _peer, CMD_PWM01_04, _o + 1) || _removed;
+  _removed = WHAT_LinkRemove(APP_RGB1_ENDPOINT, _peer, CMD_COLOR00_05, 1) || _removed;
+  return _removed;
+}
 
 // TOC Pin assignments
 // ************* Input/Output pin assignments (ESP32-C6 Super Mini) ******
@@ -154,7 +192,8 @@ void setup() {
   // ability counts in dictionary order - TMPTR, AI, DI, DO, LED, RGB,
   // FET_LOW, FET_HI, TRIAC, PWM, DISP. Named apart from the Nano units'
   // "WHAT Generic IO" so a census shows which node is the C6.
-  WHAT_SetIdentityPanel("WHAT C6 Range", 1, 3, 3, 3, 0, 1, 3, 0, 0, 0, 0);
+  Setup_Abilities();
+  WHAT_SetLinkAppRoutines(&App_OnLinkEstablished, &App_OnLinkRemoved);
   WHAT_begin();
   Serial.println("WHAT_Began");
   RegisterWHATMessage(CMD_COLOR00_05, &Rx_CMD_COLOR00_05);  // RANGE TEST (Gary, Dec 10, 2026)
@@ -600,10 +639,11 @@ void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
   // unit only paints colors from a source in its own link table. Five
   // units linked, one removed - the other four keep indicating, the
   // removed one goes quiet on both sides.
-  bool _linked = false;
-  for (uint8_t _e = 0; _e < WHAT_MAX_LINK_ENTRIES; _e++)
-    if (gblLink.entries[_e].source == _pkt.sourceaddress) _linked = true;
-  if (!_linked) return;
+  // EXPLICIT RGB ENDPOINT (Gary, Dec 11, 2026): paint only when RGB 1
+  // has an explicit entry for this source/command/channel, and the color
+  // mask names light 1. Any-peer FullLink presence is not enough.
+  if (!WHAT_LinkHas(APP_RGB1_ENDPOINT, _pkt.sourceaddress, CMD_COLOR00_05, 1)) return;
+  if (!(_pkt.payload[_index + 2] & 0x01)) return;
   // payload: [total][block len][CMD_COLOR00_05][mask][color hi][color lo]; _index at block len
   uint16_t _c = ((uint16_t)_pkt.payload[_index + 3] << 8) | _pkt.payload[_index + 4];
   _rangeR = ((_c >> 11) & 0x1F) << 3;
@@ -649,7 +689,7 @@ void Loop_RangeBeacon(void)
 
   // INFORMATION, NOT COMMAND (Gary, Dec 10, 2026): a color is
   // broadcast information, never destination-specific. Receivers use
-  // it only if linked to the sender (gate in Rx_CMD_COLOR00_05).
+  // it only if RGB 1 explicitly links that sender/color (gate in Rx_CMD_COLOR00_05).
   WHAT_Packet _pkt;
   _pkt.pan_id = gblNetwork.panID;
   _pkt.destination = 0xFFFF;
