@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121011
+#define WHAT_NETWORK_VERSION 26121101
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -312,6 +312,57 @@ void Tx_REPLY_ABILITIES_03 (uint16_t _destination);
 void Tx_REPLY_WHOAMI_03 (uint16_t _destination);
 void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector);
 void WHAT_BootSquawk(void);
+
+// TOC Link entry helpers
+bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+{
+  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
+  {
+    WHAT_LinkEntry *_e = &gblLink.entries[_i];
+    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel)) return true;
+  }
+  return false;
+}
+
+bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  if ((_output >= WHAT_MAX_OUTPUT_ENDPOINTS) || (_source == 0xFFFF)) return false;
+  uint8_t _slot = 0xFF;
+  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
+  {
+    WHAT_LinkEntry *_e = &gblLink.entries[_i];
+    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel)) { _slot = _i; break; }
+    if ((_slot == 0xFF) && (_e->source == 0xFFFF)) _slot = _i;
+  }
+  if (_slot == 0xFF) return false;
+  WHAT_LinkEntry *_e = &gblLink.entries[_slot];
+  _e->output = _output; _e->source = _source; _e->command = _command;
+  _e->channel = _channel; _e->flags = _flags; _e->lastValue = 0xFF;
+  _EEPROM_store_links();
+  return true;
+}
+
+bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+{
+  bool _removed = false;
+  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
+  {
+    WHAT_LinkEntry *_e = &gblLink.entries[_i];
+    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel))
+    {
+      _e->output = 0xFF; _e->source = 0xFFFF; _e->command = 0; _e->channel = 0; _e->flags = 0; _e->lastValue = 0xFF;
+      _removed = true;
+    }
+  }
+  if (_removed) _EEPROM_store_links();
+  return _removed;
+}
+
+void WHAT_SetNamedCommandSupport(uint16_t _respondMask)
+{
+  gblIdentity.namedCommandRespondMask = _respondMask;
+}
+
 void WHAT_LoadWhoami(void);
 void WHAT_StoreWhoami(void);
 void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
@@ -1398,7 +1449,7 @@ void Rx_SET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   }
   else
   {
-    if (_output >= NUM_OUTPUTS) return;  // This device has no such output - refuse rather than corrupt the table.
+    if (_output >= WHAT_MAX_OUTPUT_ENDPOINTS) return;  // Explicit endpoints include app LED/RGB endpoints past the primary bank (Dec 11, 2026).
     _e->output = _output; _e->source = _source; _e->command = _command; _e->channel = _channel; _e->flags = _flags; _e->lastValue = 0xFF;  // lastValue reset: the next packet from the (new) source counts as a change.
   }
   _EEPROM_store_links();  // Persist the table (the function keeps its Nov 24 name; it stores the entry table now).
@@ -1662,7 +1713,9 @@ void Tx_REPLY_ABILITIES_03 (uint16_t _destination)
     _WHAT_Tx_Packet.payload[_index++] = (gblIdentity.panelAbilityWord >> (_i * 8)) & 0xFF;   // Runtime panel when the app handed one over (Dec 10, 2026), else the compile-time defaults.
   _WHAT_Tx_Packet.payload[_index++] = highByte(gblNetwork.parentAddress);
   _WHAT_Tx_Packet.payload[_index++] = lowByte(gblNetwork.parentAddress);
-  for (uint8_t _i = 0; _i < 10; _i++)
+  _WHAT_Tx_Packet.payload[_index++] = lowByte(gblIdentity.namedCommandRespondMask);   // Can-respond mask (Dec 11, 2026), low byte first.
+  _WHAT_Tx_Packet.payload[_index++] = highByte(gblIdentity.namedCommandRespondMask);
+  for (uint8_t _i = 0; _i < 8; _i++)
     _WHAT_Tx_Packet.payload[_index++] = 0;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
    #ifdef IDENTITY_MONITOR
@@ -1908,7 +1961,7 @@ void WHAT_LinkDispatch(void)
       {
         WHAT_LinkEntry *_e = &gblLink.entries[_i];
         if ((_e->source == 0xFFFF) || (_e->source != gblLink.commandedSource) || (_e->command != CMD_PWM01_04)) continue;
-        if ((_e->channel < 1) || (_e->channel > NUM_OUTPUTS)) continue;
+        if ((_e->output >= NUM_OUTPUTS) || (_e->channel < 1) || (_e->channel > NUM_OUTPUTS)) continue;  // Primary dispatch only; app endpoints are handled by app routines.
         uint8_t _v = gblLink.commandedPWM[_e->channel - 1];
         if (_v != _e->lastValue)
         {
@@ -1946,7 +1999,7 @@ void WHAT_LinkDispatch(void)
       {
         WHAT_LinkEntry *_e = &gblLink.entries[_i];
         if ((_e->source == 0xFFFF) || (_e->source != gblLink.commandedSource) || (_e->command != CMD_DIG01_04)) continue;
-        if ((_e->channel < 1) || (_e->channel > 8)) continue;
+        if ((_e->output >= NUM_OUTPUTS) || (_e->channel < 1) || (_e->channel > 8)) continue;  // Primary dispatch only; app endpoints are handled by app routines.
         if (!(gblLink.commandedDigMask & (1 << (_e->channel - 1)))) continue;  // This message does not command this channel - no change, no vote.
         uint8_t _v = (gblLink.commandedOutputs & (1 << (_e->channel - 1))) ? 100 : 0;
         if (_v != _e->lastValue)
