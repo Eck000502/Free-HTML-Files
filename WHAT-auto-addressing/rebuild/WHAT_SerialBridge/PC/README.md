@@ -1,4 +1,4 @@
-# WHAT Serial Bridge — PC side
+# WHAT Configurator — PC side
 
 ## Summary
 
@@ -12,11 +12,11 @@ The computer interface for a WHAT network, in three dumb pieces:
 2. **`bridge_server.py`** (this folder): a single-file Python host that
    owns the unit's COM port on the basement PC, serves the page to the
    whole home network, streams the unit's lines to every open page, and
-   passes sends back down the cable. Its only dependency is pyserial;
+   passes sends back down the cable. Its dependencies are pyserial and segno (for QR codes);
    everything else is the Python standard library (HTTP via
    `http.server`, live feed via Server-Sent Events — no websocket
    library).
-3. **`WHAT_Bridge.html`** (this folder): the page. This is where the
+3. **`WHAT_Configurator.html`** (this folder): the page. This is where the
    features live now — the census, the identity decode, rename, and
    link-table reading/writing that used to be the Nano tester app's
    serial commands (C / N / RESIGN / S / H, removed from the firmware
@@ -34,7 +34,7 @@ nothing in the base, and the network runs fine with the PC off.
 ## Run it
 
 ```
-pip install pyserial
+pip install pyserial segno
 python bridge_server.py --port COM5
 ```
 
@@ -44,36 +44,44 @@ python bridge_server.py --port COM5
 - `--http-port` — default 8420. `--host` — default `0.0.0.0`, i.e. the
   page is reachable from other devices on the home network at
   `http://<basement-pc-address>:8420/`. The server prints both the
-  localhost and LAN URLs at startup.
+  localhost and LAN URLs at startup, plus a QR code for the LAN URL
+  that a phone camera can scan. The page also has a Show QR code
+  button for handing the address to another device.
 - If pyserial is missing, the server prints the pip instruction and
-  exits. If the serial port can't be opened (unit unplugged), the page
+  exits. If segno is missing, the page still serves but QR generation
+  is unavailable. If the serial port can't be opened (unit unplugged), the page
   still serves, marked "not connected" — plug the unit in and restart.
 
 ## Run it without Python (executable)
 
 On Windows the bridge can be packaged as a single program,
-`WHAT_Bridge.exe`, with the page bundled inside it — after that, no
+`WHAT_Configurator.exe`, with the page bundled inside it — after that, no
 Python is needed to run it. (An .exe has to be built on Windows, so
 the build happens once, on the Windows PC itself.)
 
 1. Pull this folder to the Windows PC.
 2. Double-click **`build_exe.bat`** (in this folder). It checks for
-   Python, installs the two build tools (PyInstaller and pyserial)
+   Python, installs the build tools (PyInstaller, pyserial and segno)
    if they're missing, and builds the program. Python is needed only
    for this one-time build.
-3. Run **`dist\WHAT_Bridge.exe`**. Copy it anywhere you like first —
+3. Run **`dist\WHAT_Configurator.exe`**. Copy it anywhere you like first —
    it's a single self-contained file.
 
 - The .exe takes exactly the same options as the Python version:
-  `WHAT_Bridge.exe --port COM5`, `--http-port 8420`, and so on. With
+  `WHAT_Configurator.exe --port COM5`, `--http-port 8420`, and so on. With
   no `--port` it uses the first serial port it finds.
-- It runs in a console window that prints the localhost and LAN URLs,
-  same as the Python version. To stop it, close the window (or
+- It runs in a console window that prints the localhost and LAN URLs
+  and a QR code for the LAN URL, same as the Python version. To stop it, close the window (or
   Ctrl+C).
 - The first time it runs, Windows Firewall may ask whether to allow
   it on your home network — say yes (private network). That one
   allowance is what lets your phone and other devices open the page;
   without it the page only works on the PC itself.
+- There is no password. To prevent accidental changes, the page starts
+  with **Changes: OFF** on every load. Viewing, census, link reading,
+  log copying and QR display work while OFF; renaming, link editing,
+  clearing data and raw sends require pressing the change-enable
+  button first.
 - Packaging was proven on Linux (a one-file build of the same script
   served the bundled page correctly); the Windows .exe is built by
   the same PyInstaller command in `build_exe.bat`, with the Windows
