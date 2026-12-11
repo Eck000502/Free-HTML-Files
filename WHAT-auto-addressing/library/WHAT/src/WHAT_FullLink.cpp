@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121101   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -8,6 +8,24 @@
 // declares them extern and each is defined exactly once, here.)
 WHAT_FullLink gblFullLink;
 WHAT_FullLinkRxFlags gblFullLinkRxFlags;
+bool WHAT_LinkFillFromPeer(uint16_t _peer);   // Legacy fallback, defined below.
+static WHAT_LinkAppRoutine _appLinkEstablished = NULL;
+static WHAT_LinkAppRoutine _appLinkRemoved = NULL;
+void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRoutine _removed)
+{
+  _appLinkEstablished = _established;
+  _appLinkRemoved = _removed;
+}
+static bool _AppLinkEstablished(uint16_t _peer)
+{
+  if (_appLinkEstablished) return _appLinkEstablished(_peer);
+  return WHAT_LinkFillFromPeer(_peer);   // Legacy fallback for apps not yet migrated to an app link routine.
+}
+static bool _AppLinkRemoved(uint16_t _peer)
+{
+  if (_appLinkRemoved) return _appLinkRemoved(_peer);
+  return WHAT_LinkClearPeer(_peer);      // Legacy fallback: clear every entry naming the peer.
+}
 
 // (Library conversion, Dec 9, 2026: prototypes for this file's own functions
 // that WHAT_FullLink.h does not already declare - the sketch builder used
@@ -296,7 +314,7 @@ void WHAT_LinkCheck(void)
         // where THIS device's press is the act.) Nov 27, 2026: clearing
         // now blanks ALL of the sender's entries (WHAT_LinkClearPeer
         // persists when it changed anything).
-        if(WHAT_LinkClearPeer(gblFullLink.peerAddress))
+        if(_AppLinkRemoved(gblFullLink.peerAddress))
         {
           #ifdef LINK_MONITOR
             WHAT_MonHex(F("link removed by "), gblFullLink.peerAddress);
@@ -370,7 +388,7 @@ void WHAT_LinkCheck(void)
         // only after the 60 s accept timeout had run out, with a
         // spurious REJECT broadcast on the way.
         gblFullLinkRxFlags.f_REMOVE_FULL_LINK_03 = false;
-        WHAT_LinkClearPeer(gblFullLink.peerAddress);  // (Persists inside, if anything was cleared.)
+        _AppLinkRemoved(gblFullLink.peerAddress);  // (Persists inside, if anything was cleared.)
         #ifdef LINK_MONITOR
           Serial.println(F("link removed while waiting"));
         #endif
@@ -398,7 +416,7 @@ void WHAT_LinkCheck(void)
         // before; otherwise the fill writes one entry per output.)
         if(WHAT_LinkPeerLinked(gblFullLink.peerAddress))
         { // If the same address tries to link again, it should be removed from the link:
-          WHAT_LinkClearPeer(gblFullLink.peerAddress);  // (Persists inside.)
+          _AppLinkRemoved(gblFullLink.peerAddress);  // (Persists inside.)
           WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
           _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
           _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
@@ -417,7 +435,7 @@ void WHAT_LinkCheck(void)
           gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
           gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
         }
-        else if(WHAT_LinkFillFromPeer(gblFullLink.peerAddress))
+        else if(_AppLinkEstablished(gblFullLink.peerAddress))
         { // Entries written (and persisted inside the fill).
           #ifdef LINK_MONITOR
             Serial.println(F("Link to me -Accepted-"));
@@ -468,7 +486,7 @@ void WHAT_LinkCheck(void)
       if( (gblMailbox.networkButton == HIGH) & (mySourceAddress <0xFFFF) )
       {
         // WHAT_PRE_LINK_REQUESTED already verified that this device is not already linked to this source address.
-        WHAT_LinkFillFromPeer(gblFullLink.peerAddress); // Write one entry per output naming the requester (persists inside the fill).
+        _AppLinkEstablished(gblFullLink.peerAddress); // Write one entry per output naming the requester (persists inside the fill).
         // Tx link Confirmation
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -516,7 +534,7 @@ void WHAT_LinkCheck(void)
       _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 200,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 200 );
       if( (gblMailbox.networkButton == HIGH) & (mySourceAddress <0xFFFF) )
       {
-        WHAT_LinkClearPeer(gblFullLink.peerAddress); // Blank every entry naming this peer (persists inside).
+        _AppLinkRemoved(gblFullLink.peerAddress); // Blank every entry naming this peer (persists inside).
         gblMailbox.networkStateColor = WHAT_LIGHT_RED;
         gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
         gblFullLink.state = WHAT_LINK_COMPLETED; // no response.  act like it never happened.
