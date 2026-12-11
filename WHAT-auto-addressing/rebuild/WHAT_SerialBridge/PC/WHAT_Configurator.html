@@ -266,7 +266,7 @@ function sendMsg(dstHex, payloadBytes){
 var nodes = new Map();       // addr (number) -> record
 function nodeRec(addr){
   if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
-    name: null, abilities: null, abilityCounts: null, version: null, parent: null,
+    name: null, abilities: null, abilityCounts: null, version: null, parent: null, namedRespondMask: 0,
     linkRows: new Map(), linksDone: false, linksAskedAt: 0, linksVerified: false,
     linkReadState: "idle", linkReadAttempts: 0, linkReadCurrent: new Map(),
     linkReadSignatures: [], linkReadTimer: null,
@@ -374,6 +374,7 @@ function handleTap(src, dst, pan, rssi, payload){
       rec.abilityCounts = decodeAbilityCounts(data.slice(4, 12));
       rec.abilities = decodeAbilities(rec.abilityCounts);
       rec.parent = (data[12] << 8) | data[13];
+      rec.namedRespondMask = data[14] | (data[15] << 8); // Can-respond mask (Gary, Dec 11, 2026): bit N = app declares named command N.
     } else if (mid === MID.REPLY_WHOAMI){
       var name = "";
       for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
@@ -707,24 +708,27 @@ function renderOutput(){
     }).join("");
   }
 
-  // Add Command: named commands are always available. Per Gary's annotated
-  // list they bind to Digital, LED, and FET outputs; RGB/TRIAC rows remain
-  // visible with REMOVE for any existing entry, but choices are disabled.
+  // Add Command: named commands are known to the configurator, but binding
+  // is HARD-GATED by the device app's declared can-respond mask (Gary,
+  // Dec 11, 2026). Existing entries remain removable. Per Gary's annotated
+  // list they bind to Digital, LED, and FET outputs.
   var commandAllowed = ["Digital", "LED", "FET"].indexOf(mine.kind) >= 0;
   document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
     var existing = entryFor(entries, function(e){ return (e.flags & FLAG_VALUE) && e.command === c.mid; });
     var offPressed = existing && existing.value === 0;
     var onPressed = existing && existing.value !== null && existing.value !== undefined && existing.value >= 100;
+    var declared = !!(rec.namedRespondMask & (1 << c.mid));
     return '<div class="linkrow"><span><b>' + esc(c.label) + '</b>' +
-      '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (existing && existing.value === null ? " • bound; stored value not read back" : "") + '</div></span>' +
+      '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (declared ? " • app declares support" : " • app does not declare support") + (existing && existing.value === null ? " • bound; stored value not read back" : "") + '</div></span>' +
       '<span class="actions">' +
-      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (canEdit && commandAllowed ? "" : " disabled") + '>Turn Off</button>' +
-      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (canEdit && commandAllowed ? "" : " disabled") + '>Turn On</button>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (canEdit && commandAllowed && declared ? "" : " disabled") + '>Turn Off</button>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (canEdit && commandAllowed && declared ? "" : " disabled") + '>Turn On</button>' +
       '<button class="small remove" data-remove-command="' + c.mid + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>' +
       '</span></div>';
   }).join("");
-  document.getElementById("addCommandNote").textContent = commandAllowed ? "" :
-    "Named commands do not bind directly to a " + mine.kind + " output under the current rules.";
+  document.getElementById("addCommandNote").textContent = !commandAllowed ?
+    "Named commands do not bind directly to a " + mine.kind + " output under the current rules." :
+    (rec.namedRespondMask ? "" : "This device app declares no named-command support, so binding is hard-gated off. Existing entries can still be removed.");
 
   // Add Link: available information, declared by abilities and/or heard,
   // filtered to families this output can represent.
