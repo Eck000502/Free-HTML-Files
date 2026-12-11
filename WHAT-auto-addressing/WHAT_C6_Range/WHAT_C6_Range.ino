@@ -1,7 +1,32 @@
-#define WHAT_C6_VERSION 26121101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121102   // Revision: YYMMDD## - bump ## on any change to this file.
+
+// TOC Identity panel
+// IDENTITY PANEL (Dec 1, 2026, Gary's design): this app's WHOAMI name and
+// ability counts - the whole identity a configurator can ask for, in one
+// visible place. Each app carries its OWN panel: set the name and counts to
+// what THIS board actually is. Declare what the board has and the app
+// registers/handles, not what the code could do. Counts above 15 saturate
+// at 15 when the abilities word is composed. Setup_Abilities() below hands
+// this panel to the library at runtime, because sketch defines cannot reach
+// the library .cpp.
+#define WHAT_WHOAMI        "WHAT C6 Range"   // Factory name, max 24 characters.
+#define WHAT_COUNT_TMPTR    1
+#define WHAT_COUNT_AI      3
+#define WHAT_COUNT_DI      3
+#define WHAT_COUNT_DO      3
+#define WHAT_COUNT_LED     0
+#define WHAT_COUNT_RGB     1
+#define WHAT_COUNT_FET_LOW 3
+#define WHAT_COUNT_FET_HI  0
+#define WHAT_COUNT_TRIAC   0
+#define WHAT_COUNT_PWM     0
+#define WHAT_COUNT_DISP    0
+#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Bit N = app has a registry routine for named command N; 0 = declare none.
+
 
 // ***************************
 // TableOfContents:
+// TOC Identity panel
 // TOC Abilities builder
 // TOC App link routines
 // TOC Range light
@@ -93,12 +118,12 @@ const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Range"};
 void Setup_Abilities(void)
 {
   WHAT_AbilitiesBuilder _abilities;
-  _abilities.name("WHAT C6 Range")
-    .ability(ABILITY_TMPTR, 1).ability(ABILITY_AI, 3).ability(ABILITY_DI, 3)
-    .ability(ABILITY_DO, 3).ability(ABILITY_LED, 0).ability(ABILITY_RGB, 1)
-    .ability(ABILITY_FET_LOW, 3).ability(ABILITY_FET_HI, 0).ability(ABILITY_TRIAC, 0)
-    .ability(ABILITY_PWM, 0).ability(ABILITY_DISP, 0)
-    .respondsToNamed(0)
+  _abilities.name(WHAT_WHOAMI)
+    .ability(ABILITY_TMPTR, WHAT_COUNT_TMPTR).ability(ABILITY_AI, WHAT_COUNT_AI).ability(ABILITY_DI, WHAT_COUNT_DI)
+    .ability(ABILITY_DO, WHAT_COUNT_DO).ability(ABILITY_LED, WHAT_COUNT_LED).ability(ABILITY_RGB, WHAT_COUNT_RGB)
+    .ability(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW).ability(ABILITY_FET_HI, WHAT_COUNT_FET_HI).ability(ABILITY_TRIAC, WHAT_COUNT_TRIAC)
+    .ability(ABILITY_PWM, WHAT_COUNT_PWM).ability(ABILITY_DISP, WHAT_COUNT_DISP)
+    .respondsToNamed(WHAT_NAMED_COMMAND_RESPOND_MASK)
     .apply();
 }
 
