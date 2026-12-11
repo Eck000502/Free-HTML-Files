@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26121002
+#define WHAT_FULLLINK_VERSION 26121101
 
 // ***************************
 // TableOfContents:
@@ -9,6 +9,7 @@
 // TOC Global Variables
 // TOC Link receive flags
 // TOC Prototypes
+// TOC App link routines
 // ***************************
 
 /*
@@ -128,6 +129,17 @@ extern WHAT_FullLinkRxFlags gblFullLinkRxFlags;   // (Library conversion, Dec 9,
 void WHAT_LINK_begin (void);
 void Loop_WHAT_LINK (void);
 void WHAT_LinkCheck(void);
+
+// TOC App link routines
+// LIBRARY RITUAL / APP DETAILS (Gary, Dec 11, 2026): the library owns the
+// linking mechanism - joined gate, button hold, lamps, request/accept/
+// reject/remove, cancel and timeout. Once a link is confirmed, the APP
+// routine decides which explicit entries to write for that peer (outputs,
+// commands, channels, invert/value flags) through WHAT_LinkAdd. On unlink,
+// the app routine removes the pattern it created. Return true when the
+// app wrote/removed its pattern; false lets the library show failure.
+typedef bool (*WHAT_LinkAppRoutine)(uint16_t _peer);
+void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRoutine _removed);
 
 
 
