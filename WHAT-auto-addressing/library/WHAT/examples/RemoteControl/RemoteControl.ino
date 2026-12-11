@@ -1,7 +1,9 @@
-#define WHAT_REMOTECONTROL_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_REMOTECONTROL_VERSION 26121101   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
+// TOC Abilities builder
+// TOC App link routines
 // TOC Pin assignments
 // TOC Setup
 // TOC Loop
@@ -128,7 +130,42 @@ Mrf24j mrf(WHAT_CHIP_SELECT);
 WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 
 const char WHAT_Am_I[] PROGMEM  = {"WHAT Generic IO"};
-const char WHAT_abilities[] PROGMEM  = {"3xAI, 3xDI, 3xDO, 1xRGB, 0xLED, 3xFET_LOW, 0xFET_HI "};
+// TOC Abilities builder
+// APP ABILITIES BUILDER (Gary, Dec 11, 2026): declare only what this app
+// registers/handles. Named-command can-respond mask is zero: this app has
+// no named-command registry routines yet, so the configurator hard-gates
+// Add Command for this device.
+#define APP_RGB1_ENDPOINT (NUM_OUTPUTS + 0)   // Primary FET outputs 0-2, LED count 0, then RGB 1.
+void Setup_Abilities(void)
+{
+  WHAT_AbilitiesBuilder _abilities;
+  _abilities.name("WHAT Generic IO")
+    .ability(ABILITY_TMPTR, 1).ability(ABILITY_AI, 3).ability(ABILITY_DI, 3)
+    .ability(ABILITY_DO, 3).ability(ABILITY_LED, 0).ability(ABILITY_RGB, 1)
+    .ability(ABILITY_FET_LOW, 3).ability(ABILITY_FET_HI, 0).ability(ABILITY_TRIAC, 0)
+    .ability(ABILITY_PWM, 0).ability(ABILITY_DISP, 0)
+    .respondsToNamed(0)
+    .apply();
+}
+
+// TOC App link routines
+// LIBRARY RITUAL / APP DETAILS (Gary, Dec 11, 2026): library confirms the
+// link; this app decides the explicit entries it writes for that peer.
+bool App_OnLinkEstablished(uint16_t _peer)
+{
+  bool _ok = true;
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
+    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM01_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+  // This example declares the RGB network lamp but registers no color-sink routine, so FullLink does not invent an RGB binding.
+  return _ok;
+}
+bool App_OnLinkRemoved(uint16_t _peer)
+{
+  bool _removed = false;
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
+    _removed = WHAT_LinkRemove(_o, _peer, CMD_PWM01_04, _o + 1) || _removed;
+  return _removed;
+}
 
 // TOC Pin assignments
 // ************* Input/Output pin assignments *******************************
@@ -223,7 +260,8 @@ void setup() {
   // Identity panel (runtime handover, Dec 10, 2026): factory name plus
   // ability counts in dictionary order - TMPTR, AI, DI, DO, LED, RGB,
   // FET_LOW, FET_HI, TRIAC, PWM, DISP.
-  WHAT_SetIdentityPanel("WHAT Generic IO", 1, 3, 3, 3, 0, 1, 3, 0, 0, 0, 0);
+  Setup_Abilities();
+  WHAT_SetLinkAppRoutines(&App_OnLinkEstablished, &App_OnLinkRemoved);
   WHAT_begin();
   Serial.println("WHAT_Began");
   //Setup_ZigBee_Rx();
