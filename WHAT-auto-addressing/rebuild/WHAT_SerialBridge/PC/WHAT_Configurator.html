@@ -267,7 +267,9 @@ var nodes = new Map();       // addr (number) -> record
 function nodeRec(addr){
   if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
     name: null, abilities: null, abilityCounts: null, version: null, parent: null,
-    linkRows: new Map(), linksDone: false, linksAskedAt: 0,
+    linkRows: new Map(), linksDone: false, linksAskedAt: 0, linksVerified: false,
+    linkReadState: "idle", linkReadAttempts: 0, linkReadCurrent: new Map(),
+    linkReadSignatures: [], linkReadTimer: null,
     pwmIn: {}, digIn: {}, tempF: null, streams: new Map() });
   return nodes.get(addr);
 }
@@ -377,11 +379,7 @@ function handleTap(src, dst, pan, rssi, payload){
       for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
       rec.name = name;
     } else if (mid === MID.REPLY_LINK_ENTRY && data.length >= 8){
-      var entry = data[0];
-      if (entry === 0xFF){ rec.linksDone = true; }
-      else rec.linkRows.set(entry, { entry: entry, output: data[1],
-        source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
-        channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
+      handleLinkReply(rec, data);
     } else if (mid >= 0x71 && mid <= 0x73 && data.length >= 4){
       var volts = new DataView(new Uint8Array(data.slice(0, 4)).buffer).getFloat32(0, false);
       recordStream(rec, mid, mid - 0x70, "Last value " + volts.toFixed(2) + " V");
@@ -551,11 +549,64 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
 });
 
 // ---- link table plumbing -------------------------------------------------------
+// Link-table readback verification (Gary's bench, Dec 11, 2026): under
+// heavy color traffic, an entry reply can be missed while the end marker
+// still arrives. One dump therefore cannot prove an output is unlinked.
+// The page now asks repeatedly and only commits a table after two complete
+// dumps agree; until then it keeps showing the last verified table and
+// disables binding edits so a free-slot guess cannot overwrite an entry
+// the page failed to hear.
+function linkDumpSignature(rows){
+  return Array.from(rows.values()).sort(function(a, b){ return a.entry - b.entry; })
+    .map(function(e){ return [e.entry, e.output, e.source, e.command, e.channel, e.flags, e.value].join(":"); }).join("|");
+}
+function scheduleLinkRead(rec, delay){
+  if (rec.linkReadTimer !== null) clearTimeout(rec.linkReadTimer);
+  rec.linkReadTimer = setTimeout(function(){
+    rec.linkReadTimer = null;
+    if (rec.linkReadState !== "reading") return;
+    if (rec.linkReadAttempts >= 5){
+      rec.linkReadState = "incomplete"; rec.linksDone = false; render(); return;
+    }
+    sendLinkReadAttempt(rec);
+  }, delay);
+}
+function sendLinkReadAttempt(rec){
+  rec.linkReadAttempts++;
+  rec.linkReadCurrent = new Map();
+  sendMsg(a4(rec.addr), buildPayload(MID.GET_LINK_ENTRY, [0xFF]));
+  scheduleLinkRead(rec, 1200);
+}
+function handleLinkReply(rec, data){
+  if (rec.linkReadState !== "reading") return;
+  var entry = data[0];
+  if (entry !== 0xFF){
+    rec.linkReadCurrent.set(entry, { entry: entry, output: data[1],
+      source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
+      channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
+    return;
+  }
+  var signature = linkDumpSignature(rec.linkReadCurrent);
+  rec.linkReadSignatures.push(signature);
+  var n = rec.linkReadSignatures.length;
+  if (n >= 2 && rec.linkReadSignatures[n - 1] === rec.linkReadSignatures[n - 2]){
+    rec.linkRows = new Map(rec.linkReadCurrent);
+    rec.linksVerified = true; rec.linksDone = true; rec.linkReadState = "complete";
+    if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
+    render();
+  } else if (rec.linkReadAttempts >= 5){
+    rec.linkReadState = "incomplete"; rec.linksDone = false; render();
+  } else {
+    scheduleLinkRead(rec, 250);
+  }
+}
 function askLinks(addr){
   var rec = nodeRec(addr);
-  rec.linkRows.clear(); rec.linksDone = false; rec.linksAskedAt = Date.now();
-  sendMsg(a4(addr), buildPayload(MID.GET_LINK_ENTRY, [0xFF]))
-    .then(function(ok){ if (ok) showMsg("Asked " + a4(addr) + " for its link table."); });
+  if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
+  rec.linksDone = false; rec.linksAskedAt = Date.now();
+  rec.linkReadState = "reading"; rec.linkReadAttempts = 0; rec.linkReadSignatures = [];
+  showMsg("Asked " + a4(addr) + " for its link table; verifying the readback.");
+  sendLinkReadAttempt(rec);
   render();
 }
 function freeEntry(rec){
@@ -630,14 +681,15 @@ function renderOutput(){
   var entries = Array.from(rec.linkRows.values()).filter(function(e){ return e.output === view.output; })
     .sort(function(x, y){ return x.entry - y.entry; });
   var st = document.getElementById("ovLinksStatus");
-  if (rec.linksAskedAt && !rec.linksDone && Date.now() - rec.linksAskedAt < 5000) st.textContent = "— listening for replies…";
-  else if (rec.linksAskedAt && !rec.linksDone) st.textContent = "— no end-of-list marker heard; what arrived is shown";
-  else if (rec.linksDone) st.textContent = "— complete";
+  var canEdit = changesEnabled && rec.linkReadState === "complete";
+  if (rec.linkReadState === "reading") st.textContent = "— verifying readback…";
+  else if (rec.linkReadState === "incomplete") st.textContent = "— readback incomplete; showing last verified table";
+  else if (rec.linkReadState === "complete") st.textContent = "— complete (verified twice)";
   else st.textContent = "";
 
   var el = document.getElementById("ovLinks");
   if (!entries.length){
-    el.innerHTML = '<div class="hint">' + (rec.linksAskedAt ? "Nothing is linked to this output yet." : "Asking the device for its link table…") + "</div>";
+    el.innerHTML = '<div class="hint">' + (rec.linksVerified ? "Nothing is linked to this output yet." : "Listening for this output's bindings…") + "</div>";
   } else {
     el.innerHTML = entries.map(function(e){
       var label;
@@ -651,7 +703,7 @@ function renderOutput(){
           ' <span class="hint">Address ' + a4(e.source) + " • " + esc(COMMAND_NAMES[e.command] || a4(e.command)) + "</span>";
       }
       return '<div class="linkrow"><span>' + label + '</span><span class="actions">' +
-        '<button class="small remove" data-clear="' + e.entry + '"' + (changesEnabled ? "" : " disabled") + '>REMOVE</button></span></div>';
+        '<button class="small remove" data-clear="' + e.entry + '"' + (canEdit ? "" : " disabled") + '>REMOVE</button></span></div>';
     }).join("");
   }
 
@@ -666,9 +718,9 @@ function renderOutput(){
     return '<div class="linkrow"><span><b>' + esc(c.label) + '</b>' +
       '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (existing && existing.value === null ? " • bound; stored value not read back" : "") + '</div></span>' +
       '<span class="actions">' +
-      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (changesEnabled && commandAllowed ? "" : " disabled") + '>Turn Off</button>' +
-      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (changesEnabled && commandAllowed ? "" : " disabled") + '>Turn On</button>' +
-      '<button class="small remove" data-remove-command="' + c.mid + '"' + (changesEnabled && existing ? "" : " disabled") + '>REMOVE</button>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (canEdit && commandAllowed ? "" : " disabled") + '>Turn Off</button>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (canEdit && commandAllowed ? "" : " disabled") + '>Turn On</button>' +
+      '<button class="small remove" data-remove-command="' + c.mid + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>' +
       '</span></div>';
   }).join("");
   document.getElementById("addCommandNote").textContent = commandAllowed ? "" :
@@ -689,12 +741,12 @@ function renderOutput(){
     var detail = r.detail + (r.heardAt ? " · " + agoText(r.heardAt) : "");
     var buttons;
     if (r.family === "color"){
-      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow Color</button>';
+      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (canEdit ? "" : " disabled") + '>Follow Color</button>';
     } else {
-      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow</button>' +
-        '<button class="small secondary" data-addlink="' + i + '" data-mode="inverted" aria-pressed="' + (invertPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow Inverted</button>';
+      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (canEdit ? "" : " disabled") + '>Follow</button>' +
+        '<button class="small secondary" data-addlink="' + i + '" data-mode="inverted" aria-pressed="' + (invertPressed ? "true" : "false") + '"' + (canEdit ? "" : " disabled") + '>Follow Inverted</button>';
     }
-    buttons += '<button class="small remove" data-remove-link="' + i + '"' + (changesEnabled && existing ? "" : " disabled") + '>REMOVE</button>';
+    buttons += '<button class="small remove" data-remove-link="' + i + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>';
     return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + " — " + esc(r.label) + '</b>' +
       '<span class="badge' + (r.evidence === "Heard" ? " heard" : "") + '">' + r.evidence + '</span>' +
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
