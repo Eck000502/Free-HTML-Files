@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""WHAT Serial Bridge - PC host.
+"""WHAT Configurator - PC host.
 
-Serves the WHAT bridge page (WHAT_Bridge.html) on the home network and
+Serves the WHAT Configurator page (WHAT_Configurator.html) on the home network and
 relays between the page and one WHAT bridge unit plugged into this PC.
 
     bridge unit --(USB serial, TAP/SEND line protocol v1)--> this host
@@ -13,15 +13,17 @@ WHAT smarts (census, decode, link editing) live in the page - this host
 is a pipe, exactly like the unit at the other end of the cable.
 
 Usage:
-    pip install pyserial
+    pip install pyserial segno
     python bridge_server.py --port COM5
     python bridge_server.py                 (first serial port found)
     python bridge_server.py --port COM5 --http-port 8420
 
-Only dependency: pyserial. Everything else is the standard library.
+Dependencies: pyserial for the USB unit and segno for QR codes.
+Everything else is the standard library.
 """
 
 import argparse
+import io
 import json
 import queue
 import re
@@ -38,11 +40,16 @@ try:
     from serial.tools import list_ports
 except ImportError:
     print("pyserial is not installed. Install it with:")
-    print("    pip install pyserial")
+    print("    pip install pyserial segno")
     sys.exit(1)
 
+try:
+    import segno
+except ImportError:
+    segno = None  # The page still serves; only QR generation is unavailable.
+
 def resource_path(name):
-    """Locate a bundled data file such as WHAT_Bridge.html.
+    """Locate a bundled data file such as WHAT_Configurator.html.
 
     When this program is frozen into an .exe by PyInstaller, files added
     with --add-data are unpacked to sys._MEIPASS at run time. When it
@@ -55,7 +62,7 @@ def resource_path(name):
     return Path(__file__).resolve().parent / name
 
 
-PAGE_FILE = resource_path("WHAT_Bridge.html")
+PAGE_FILE = resource_path("WHAT_Configurator.html")
 HISTORY_LINES = 200          # Serial lines replayed to a page on connect.
 DST_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
 BYTE_RE = re.compile(r"^[0-9A-Fa-f]{2}$")
@@ -64,9 +71,10 @@ BYTE_RE = re.compile(r"^[0-9A-Fa-f]{2}$")
 class Bridge:
     """Owns the serial port and the fan-out to browser clients."""
 
-    def __init__(self, port, baud):
+    def __init__(self, port, baud, http_port=8420):
         self.port_name = port
         self.baud = baud
+        self.http_port = http_port
         self.ser = None
         self.write_lock = threading.Lock()
         self.clients = set()
@@ -79,6 +87,20 @@ class Bridge:
         it, the replay on connect would resurrect every ghost device and
         log line the operator just cleared."""
         self.history.clear()
+
+    def connect_url(self):
+        """The home-network URL another device should open, if known."""
+        ip = lan_ip()
+        return f"http://{ip}:{self.http_port}/" if ip else None
+
+    def qr_svg(self):
+        """SVG QR code for connect_url(), or None if unavailable."""
+        url = self.connect_url()
+        if not url or segno is None:
+            return None
+        out = io.BytesIO()
+        segno.make(url, error="m").save(out, kind="svg", scale=8, border=2)
+        return out.getvalue()
 
     # -- serial ------------------------------------------------------
     def open_serial(self):
@@ -220,13 +242,25 @@ def make_handler(bridge):
             self.wfile.write(raw)
 
         def do_GET(self):
-            if self.path in ("/", "/WHAT_Bridge.html"):
+            if self.path in ("/", "/WHAT_Configurator.html", "/WHAT_Bridge.html"):
                 try:
                     html = PAGE_FILE.read_bytes()
                 except OSError:
-                    self._reply(500, "WHAT_Bridge.html not found (bundled page missing)", "text/plain")
+                    self._reply(500, "WHAT_Configurator.html not found (bundled page missing)", "text/plain")
                     return
                 self._reply(200, html, "text/html; charset=utf-8")
+            elif self.path == "/connect-info":
+                self._reply(200, json.dumps({
+                    "name": "WHAT Configurator",
+                    "url": bridge.connect_url(),
+                    "qr_available": bridge.qr_svg() is not None,
+                }))
+            elif self.path.startswith("/qr.svg"):
+                svg = bridge.qr_svg()
+                if svg is None:
+                    self._reply(503, json.dumps({"ok": False, "error": "QR code unavailable"}))
+                else:
+                    self._reply(200, svg, "image/svg+xml; charset=utf-8")
             elif self.path == "/events":
                 self._events()
             elif self.path == "/status":
@@ -294,7 +328,7 @@ def lan_ip():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="WHAT Serial Bridge host")
+    parser = argparse.ArgumentParser(description="WHAT Configurator host")
     parser.add_argument("--port", default=None,
                         help="serial port of the bridge unit (e.g. COM5); default: first port found")
     parser.add_argument("--baud", type=int, default=115200, help="serial baud (default 115200)")
@@ -307,16 +341,21 @@ def main():
         found = list_ports.comports()
         port = found[0].device if found else None
 
-    bridge = Bridge(port, args.baud)
+    bridge = Bridge(port, args.baud, args.http_port)
     bridge.open_serial()
     threading.Thread(target=bridge.reader_loop, daemon=True).start()
 
     server = QuietHTTPServer((args.host, args.http_port), make_handler(bridge))
     server.daemon_threads = True
-    print(f"WHAT Bridge page:  http://localhost:{args.http_port}/")
-    ip = lan_ip()
-    if ip:
-        print(f"From other devices on the home network:  http://{ip}:{args.http_port}/")
+    print(f"WHAT Configurator:  http://localhost:{args.http_port}/", flush=True)
+    url = bridge.connect_url()
+    if url:
+        print(f"From other devices on the home network:  {url}", flush=True)
+        if segno is not None:
+            print("Point a phone camera at this QR code to open WHAT Configurator:", flush=True)
+            segno.make(url, error="m").terminal(compact=True)
+        else:
+            print("QR code unavailable: install segno to enable it (pip install segno).")
     print("Ctrl+C to stop.")
     try:
         server.serve_forever()
