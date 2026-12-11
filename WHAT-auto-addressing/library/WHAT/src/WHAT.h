@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121011
+#define WHAT_SOFTWARE_VERSION 26121101
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -21,6 +21,8 @@
 // TOC Message registry
 // TOC Link configuration
 // TOC Link entry
+// TOC Link entry helpers
+// TOC Abilities builder
 // TOC Link entry EEPROM layout
 // TOC Link IO
 // TOC Link table
@@ -635,6 +637,7 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
 #define WHAT_MAX_LINK_ENTRIES 16  // PER-OUTPUT LINK TABLE (Nov 27, 2026): entries in gblLink.entries[].
+#define WHAT_MAX_OUTPUT_ENDPOINTS 16  // Explicit output endpoints (Dec 11, 2026): primary outputs 0..NUM_OUTPUTS-1, then app endpoints such as LED/RGB appended by the app abilities builder.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 
@@ -648,6 +651,9 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // vote. A value entry ADOPTS its new value on change; an entry flagged
 // TOGGLE flips its output on change instead (the hallway switch case).
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
+#define LINK_ENTRY_FLAG_VALUE 0x02    // Named-command entry: adopt the stored value when the command arrives (value storage is a later slice; the flag marks the entry kind today).
+#define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where the app dispatch supports it.
+#define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine, so unlink can remove its own pattern without clearing configurator entries.
 struct WHAT_LinkEntry
 {
   uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
@@ -741,6 +747,7 @@ struct WHAT_Identity
                               WHAT_COUNT_LED, WHAT_COUNT_RGB, WHAT_COUNT_FET_LOW, WHAT_COUNT_FET_HI,
                               WHAT_COUNT_TRIAC, WHAT_COUNT_PWM, WHAT_COUNT_DISP};   // Counts in dictionary order (TMPTR..DISP) for the boot squawk; default-initialized so the squawk needs no fallback branch.
   uint64_t panelAbilityWord = WHAT_ABILITY_WORD;   // The counts composed into the abilities word, for REPLY_ABILITIES; default-initialized likewise.
+  uint16_t namedCommandRespondMask = 0;   // Can-respond mask (Gary, Dec 11, 2026): bit N = this app has a registry routine for named command N. Zero = declare none; configurator hard-gates binding by this mask.
 };
 extern WHAT_Identity gblIdentity;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
 
@@ -755,6 +762,36 @@ void WHAT_SetIdentityPanel(const char *_whoami,
                            uint8_t _tmptr, uint8_t _ai, uint8_t _di, uint8_t _do,
                            uint8_t _led, uint8_t _rgb, uint8_t _fetLow, uint8_t _fetHi,
                            uint8_t _triac, uint8_t _pwm, uint8_t _disp);
+void WHAT_SetNamedCommandSupport(uint16_t _respondMask);
+
+// TOC Abilities builder
+// APP ABILITIES BUILDER (Gary, Dec 11, 2026): the app builds its declared
+// identity in one visible place, beside the registry routines that back it.
+// Declare only abilities the app actually registers/handles. The builder
+// hands counts + named-command can-respond mask to the base at runtime,
+// because sketch defines cannot reach the library .cpp.
+struct WHAT_AbilitiesBuilder
+{
+  const char *whoami = "WHAT Generic IO";
+  uint8_t counts[11] = {0,0,0,0,0,0,0,0,0,0,0};   // Dictionary order TMPTR..DISP.
+  uint16_t namedCommandRespondMask = 0;
+  WHAT_AbilitiesBuilder &name(const char *_whoami) { whoami = _whoami; return *this; }
+  WHAT_AbilitiesBuilder &ability(uint8_t _ability, uint8_t _count) { if (_ability < 11) counts[_ability] = _count; return *this; }
+  WHAT_AbilitiesBuilder &respondsToNamed(uint16_t _mask) { namedCommandRespondMask = _mask; return *this; }
+  void apply(void) {
+    WHAT_SetIdentityPanel(whoami, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5],
+                          counts[6], counts[7], counts[8], counts[9], counts[10]);
+    WHAT_SetNamedCommandSupport(namedCommandRespondMask);
+  }
+};
+
+// TOC Link entry helpers
+// Safe table writers for app link routines and configurators. Add dedupes
+// an exact output/source/command/channel entry (updating flags), otherwise
+// uses the first blank slot. Remove/Has match the same explicit tuple.
+bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
+bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
+bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
 
 
 // TOC Packet address map
