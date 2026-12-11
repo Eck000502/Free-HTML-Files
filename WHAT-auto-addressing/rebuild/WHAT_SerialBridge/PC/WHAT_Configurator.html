@@ -413,7 +413,7 @@ function handleTap(src, dst, pan, rssi, payload){
     if (_modern) break;
     _idx += _blen;
   }
-  render();
+  requestRender();
 }
 
 var TAP_RE = /^TAP ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) (\d+):((?: [0-9A-F]{2})+)\s*$/;
@@ -460,10 +460,31 @@ function parentText(rec){
 }
 
 // ---- rendering ---------------------------------------------------------------
+// Live traffic can arrive several times a second. Rebuilding the lists on
+// every packet replaced buttons between mouse-down and mouse-up, so clicks
+// were lost (Gary, Dec 11, 2026: about ten clicks to open an output).
+// Traffic therefore requests a coalesced render, at most about once a
+// second, and never while the pointer is down on the page.
+var lastRenderAt = 0;
+var renderTimer = null;
+var pointerIsDown = false;
+document.addEventListener("pointerdown", function(){ pointerIsDown = true; }, true);
+document.addEventListener("pointerup", function(){ pointerIsDown = false; }, true);
+document.addEventListener("pointercancel", function(){ pointerIsDown = false; }, true);
 function render(){
+  lastRenderAt = Date.now();
   if (view.name === "main") renderMain();
   else if (view.name === "device") renderDevice();
   else if (view.name === "output") renderOutput();
+}
+function requestRender(minDelay){
+  if (renderTimer !== null) return;
+  var delay = Math.max(minDelay || 0, 900 - (Date.now() - lastRenderAt));
+  renderTimer = setTimeout(function(){
+    renderTimer = null;
+    if (pointerIsDown){ requestRender(200); return; }
+    render();
+  }, delay);
 }
 function renderMain(){
   var grid = document.getElementById("nodeGrid");
@@ -854,7 +875,7 @@ function pollStatus(){
 }
 pollStatus();
 setInterval(pollStatus, 5000);
-setInterval(render, 2000);
+setInterval(requestRender, 2000);
 updateChangeGate();
 </script>
 </body>
