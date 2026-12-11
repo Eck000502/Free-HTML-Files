@@ -6,7 +6,7 @@
 <title>WHAT Configurator</title>
 <style>
   body { font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #f7f7f5; color: #1a1a1a; margin: 0; padding: 16px; }
-  .wrap { max-width: 980px; margin: 0 auto; }
+  .wrap { max-width: 1220px; margin: 0 auto; }
   h1 { font-size: 22px; margin: 0 0 4px 0; }
   h2 { font-size: 17px; margin: 0 0 8px 0; }
   .sub { color: #555; font-size: 14px; margin-bottom: 14px; }
@@ -46,8 +46,17 @@
   .iorow { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e5e0; padding: 8px 4px; font-size: 15.5px; }
   .iorow .val { font-weight: 600; }
   button.outbtn { background: #fff; color: #2050a0; width: 100%; text-align: left; margin: 4px 0; }
-  .linkrow { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e5e0; padding: 8px 4px; font-size: 15.5px; }
+  .linkrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #e5e5e0; padding: 10px 4px; font-size: 15.5px; }
   .navrow { display: flex; gap: 8px; margin-bottom: 12px; }
+  .output-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+  .output-grid .card { margin-bottom: 0; }
+  @media (max-width: 900px){ .output-grid { grid-template-columns: 1fr; } .linkrow { align-items: flex-start; flex-direction: column; } }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  button[aria-pressed="true"] { background: #2050a0; color: #fff; border-color: #2050a0; }
+  button.remove { background: #fff; color: #a33b32; border-color: #c9a19d; }
+  .badge { display: inline-block; border: 1px solid #ccc; border-radius: 999px; padding: 0 7px; margin-left: 6px; color: #666; font-size: 12px; font-weight: 600; vertical-align: 1px; }
+  .badge.heard { color: #1c7a1c; border-color: #a9cdb0; background: #eef7ef; }
+  .stream-meta { color: #666; font-size: 13px; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -144,22 +153,22 @@
     </div>
     <div class="card">
       <h2 id="ovTitle">Output</h2>
-      <div class="hint" id="ovReflect" style="display:none">This output reflects controller value</div>
-      <h2 style="margin-top:14px">Linked controllers <span class="hint" id="ovLinksStatus"></span></h2>
+      <h2 style="margin-top:14px">This output responds to <span class="hint" id="ovLinksStatus"></span></h2>
       <div id="ovLinks"><div class="hint">Asking the device for its link table…</div></div>
-      <div class="row" style="margin-top:12px">
-        <button id="addLinkBtn">Add Link</button>
-        <button id="addCommandBtn" class="secondary">Add Command</button>
+    </div>
+    <div class="output-grid">
+      <div class="card" id="addCommandCard">
+        <h2>Add Command</h2>
+        <div class="hint" style="margin-bottom:8px">When the command is heard, this output does what you pick here. The value is stored in the link entry itself — the command carries none. Named commands are always available, even if none has been heard yet.</div>
+        <div id="addCommandList"></div>
+        <div class="hint" id="addCommandNote" style="margin-top:8px"></div>
       </div>
-    </div>
-    <div class="card" id="addLinkCard" style="display:none">
-      <h2>Add Link — another controller's input</h2>
-      <div id="addLinkList"></div>
-    </div>
-    <div class="card" id="addCommandCard" style="display:none">
-      <h2>Add Command</h2>
-      <div class="hint" style="margin-bottom:8px">When the command is heard, this output does what you pick here. The value is stored in the link entry itself — the command carries none.</div>
-      <div id="addCommandList"></div>
+      <div class="card" id="addLinkCard">
+        <h2>Add Link</h2>
+        <div class="hint" style="margin-bottom:8px">Bind this output to information available on the network. Candidates come from WHOAMI/abilities and heard traffic, filtered for this output. Binding types are app-by-app: an entry can be stored before that device's app acts on a newer family.</div>
+        <div id="addLinkList"></div>
+        <div class="hint" id="addLinkNote" style="margin-top:8px"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -168,20 +177,33 @@
 "use strict";
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
-var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03", 0x0071:"CMD_ANALOG01_06",
-  0x0078:"CMD_DIG01_04", 0x0081:"CMD_LIGHTS01_04", 0x0090:"CMD_FET01_04", 0x0098:"CMD_TRIAC01_04", 0x00A0:"CMD_PWM01_04",
-  0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02"};
+var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03",
+  0x0071:"CMD_ANALOG01_06", 0x0072:"CMD_ANALOG02_06", 0x0073:"CMD_ANALOG03_06",
+  0x0078:"CMD_DIG01_04", 0x0079:"CMD_DIG02_04", 0x007A:"CMD_DIG03_04",
+  0x0081:"CMD_LIGHTS01_04", 0x0082:"CMD_LIGHTS02_04", 0x0083:"CMD_LIGHTS03_04",
+  0x0089:"CMD_COLOR00_05", 0x008A:"CMD_COLOR01_05", 0x008B:"CMD_COLOR02_05", 0x008E:"CMD_COLOR0n_08",
+  0x0090:"CMD_FET01_04", 0x0091:"CMD_FET02_04", 0x0092:"CMD_FET03_04",
+  0x0098:"CMD_TRIAC01_04", 0x0099:"CMD_TRIAC02_04", 0x009A:"CMD_TRIAC03_04",
+  0x00A0:"CMD_PWM01_04", 0x00A1:"CMD_PWM02_05", 0x00A2:"CMD_PWM03_05",
+  0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02",
+  0x0004:"EVERYONELEAVING_02", 0x0005:"ALL_AWAY_X_HOURS_03", 0x0006:"ALL_AWAY_X_DAYS_03",
+  0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02"};
 // The named household commands (Gary's Add Command screen): basic on/offs, no value of their own.
 var NAMED_COMMANDS = [
   { mid: 0x0000, label: "Good Morning" },
   { mid: 0x0001, label: "Goodnight" },
   { mid: 0x0002, label: "I'm Arriving" },
-  { mid: 0x0003, label: "I'm Leaving" }
+  { mid: 0x0003, label: "I'm Leaving" },
+  { mid: 0x0004, label: "Everyone Leaving" },
+  { mid: 0x0005, label: "All Away X Hours" },
+  { mid: 0x0006, label: "All Away X Days" },
+  { mid: 0x0007, label: "Leave for Vacation" },
+  { mid: 0x0008, label: "Arrive from Vacation" }
 ];
 var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SET_WHOAMI:0xF03A,
             SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063,
             CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
-var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02;   // LINK_ENTRY_FLAG_* in z_WHAT.h
+var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
 var MAX_ENTRIES = 16;
 var STALE_MS = 30000;                        // A device not heard for this long goes grey.
@@ -246,7 +268,7 @@ function nodeRec(addr){
   if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
     name: null, abilities: null, abilityCounts: null, version: null, parent: null,
     linkRows: new Map(), linksDone: false, linksAskedAt: 0,
-    pwmIn: {}, digIn: {}, tempF: null });
+    pwmIn: {}, digIn: {}, tempF: null, streams: new Map() });
   return nodes.get(addr);
 }
 function abilityCount(rec, idx){ return (rec.abilityCounts && rec.abilityCounts[idx]) || 0; }
@@ -265,21 +287,66 @@ function decodeAbilities(counts){
   }
   return parts.length ? parts.join(", ") : "(none)";
 }
-// Outputs this device offers, from its abilities (the entry's output index space).
+// Outputs this device offers, from its abilities. DO/FET/PWM/TRIAC are
+// facets of the primary output bank, not separate banks to add together
+// (the Remote's DO 3 + FET_LOW 3 is three PWM FETs, not six outputs).
+// LED and RGB counts are separate endpoints appended after that bank;
+// their exact index map is app-by-app, as Gary ruled Dec 11, 2026.
 function outputKinds(rec){
-  var n = abilityCount(rec, 3) + abilityCount(rec, 6) + abilityCount(rec, 7) + abilityCount(rec, 8) + abilityCount(rec, 9); // DO+FET_LOW+FET_HI+TRIAC+PWM
-  if (!n) n = 3; // The base's NUM_OUTPUTS on current builds, when abilities are unknown.
-  var kind = "Output";
-  if (abilityCount(rec, 6) || abilityCount(rec, 7) || abilityCount(rec, 9)) kind = "PWM FET";
-  else if (abilityCount(rec, 8)) kind = "Triac";
-  else if (abilityCount(rec, 3)) kind = "Digital Output";
+  var fet = abilityCount(rec, 6) + abilityCount(rec, 7);
+  var primary = Math.max(abilityCount(rec, 3), fet, abilityCount(rec, 8), abilityCount(rec, 9));
   var out = [];
-  for (var i = 0; i < Math.min(n, 8); i++) out.push({ idx: i, label: kind + " " + (i + 1) });
-  return out;
+  if (primary){
+    var kind = (fet || abilityCount(rec, 9)) ? "FET" : (abilityCount(rec, 8) ? "TRIAC" : "Digital");
+    var label = kind === "FET" ? "PWM FET" : (kind === "TRIAC" ? "TRIAC" : "Digital Output");
+    for (var i = 0; i < primary; i++) out.push({ idx: out.length, kind: kind, label: label + " " + (i + 1) });
+  }
+  for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: out.length, kind: "LED", label: "LED " + (l + 1) });
+  for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: out.length, kind: "RGB", label: "RGB " + (r + 1) });
+  if (!out.length){
+    for (var u = 0; u < 3; u++) out.push({ idx: u, kind: "FET", label: "Output " + (u + 1) });
+  }
+  return out.slice(0, 24);
 }
 function nameOf(addr){
   var r = nodes.get(addr);
   return (r && r.name) ? r.name : a4(addr);
+}
+
+function streamFamily(command){
+  if (command >= 0x71 && command <= 0x73) return "analog";
+  if (command >= 0x78 && command <= 0x7A) return "digital";
+  if (command >= 0x81 && command <= 0x83) return "lights";
+  if ((command >= 0x89 && command <= 0x8B) || command === 0x8E) return "color";
+  if (command >= 0x90 && command <= 0x92) return "fet";
+  if (command >= 0x98 && command <= 0x9A) return "triac";
+  if (command >= 0xA0 && command <= 0xA2) return "pwm";
+  return null;
+}
+function streamLabel(command, channel){
+  var family = streamFamily(command);
+  if (command === MID.CMD_PWM) return "Analog Input " + channel;
+  if (family === "analog") return "Analog Input " + channel;
+  if (family === "digital") return "Digital Input " + channel;
+  if (family === "lights") return "Light " + channel;
+  if (family === "color") return "Color Light " + channel;
+  if (family === "fet") return "FET " + channel;
+  if (family === "triac") return "Triac " + channel;
+  if (family === "pwm") return "PWM Channel " + channel;
+  return (COMMAND_NAMES[command] || a4(command)) + " ch " + channel;
+}
+function recordStream(rec, command, channel, detail){
+  var family = streamFamily(command);
+  if (!family || !channel) return;
+  rec.streams.set(command + ":" + channel, { src: rec.addr, command: command, channel: channel,
+    family: family, label: streamLabel(command, channel), evidence: "Heard", detail: detail, heardAt: Date.now() });
+}
+function recordMaskStreams(rec, command, mask, states, baseChannel){
+  for (var bit = 0; bit < 8; bit++){
+    if (mask & (1 << bit)){
+      recordStream(rec, command, baseChannel + bit, "Last state " + ((states & (1 << bit)) ? "On" : "Off"));
+    }
+  }
 }
 
 function handleTap(src, dst, pan, rssi, payload){
@@ -315,11 +382,27 @@ function handleTap(src, dst, pan, rssi, payload){
       else rec.linkRows.set(entry, { entry: entry, output: data[1],
         source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
         channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
-    } else if (mid === MID.CMD_PWM && data.length >= 2){
-      rec.pwmIn[data[0]] = data[1];                       // A source's analog values arrive as PWM blocks: channel, value 0-100.
-    } else if (mid === MID.CMD_DIG && data.length >= 2){
-      for (var ch = 1; ch <= 8; ch++){
-        if (data[0] & (1 << (ch - 1))) rec.digIn[ch] = !!(data[1] & (1 << (ch - 1)));
+    } else if (mid >= 0x71 && mid <= 0x73 && data.length >= 4){
+      var volts = new DataView(new Uint8Array(data.slice(0, 4)).buffer).getFloat32(0, false);
+      recordStream(rec, mid, mid - 0x70, "Last value " + volts.toFixed(2) + " V");
+    } else if (mid >= 0xA0 && mid <= 0xA2 && data.length >= 2){
+      if (mid === MID.CMD_PWM) rec.pwmIn[data[0]] = data[1]; // Current apps send analog values as PWM blocks: channel, value 0-100.
+      recordStream(rec, mid, data[0], "Last value " + data[1] + "%");
+    } else if (((mid >= 0x78 && mid <= 0x7A) || (mid >= 0x81 && mid <= 0x83) ||
+                (mid >= 0x90 && mid <= 0x92) || (mid >= 0x98 && mid <= 0x9A)) && data.length >= 2){
+      var base = mid === 0x79 || mid === 0x82 || mid === 0x91 || mid === 0x99 ? 9 :
+                 (mid === 0x7A || mid === 0x83 || mid === 0x92 || mid === 0x9A ? 17 : 1);
+      if (mid === MID.CMD_DIG){
+        for (var ch = 1; ch <= 8; ch++){
+          if (data[0] & (1 << (ch - 1))) rec.digIn[ch] = !!(data[1] & (1 << (ch - 1)));
+        }
+      }
+      recordMaskStreams(rec, mid, data[0], data[1], base);
+    } else if (mid >= 0x89 && mid <= 0x8B && data.length >= 3){
+      var colorBase = mid === 0x8A ? 9 : (mid === 0x8B ? 17 : 1);
+      var color = (data[1] << 8) | data[2];
+      for (var cbit = 0; cbit < 8; cbit++){
+        if (data[0] & (1 << cbit)) recordStream(rec, mid, colorBase + cbit, "Last color 0x" + ("000" + color.toString(16)).slice(-4).toUpperCase());
       }
     } else if (mid === MID.TEMP_F && data.length >= 1){
       rec.tempF = data[0] > 127 ? data[0] - 256 : data[0];
@@ -442,8 +525,6 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
   var btn = e.target.closest("button[data-output]");
   if (!btn || view.addr === null) return;
   view.output = parseInt(btn.getAttribute("data-output"), 10);
-  document.getElementById("addLinkCard").style.display = "none";
-  document.getElementById("addCommandCard").style.display = "none";
   show("output");
   askLinks(view.addr);
 });
@@ -471,11 +552,51 @@ function commandLabel(mid){
   for (var i = 0; i < NAMED_COMMANDS.length; i++) if (NAMED_COMMANDS[i].mid === mid) return NAMED_COMMANDS[i].label;
   return COMMAND_NAMES[mid] || ("Command " + a4(mid));
 }
-function inputLabel(e){
-  if (e.command === MID.CMD_PWM) return "Analog Input " + e.channel;
-  if (e.command === MID.CMD_DIG) return "Digital Input " + e.channel;
-  if (e.command === MID.CMD_ANALOG) return "Analog Input";
-  return (COMMAND_NAMES[e.command] || a4(e.command)) + " ch " + e.channel;
+function inputLabel(e){ return streamLabel(e.command, e.channel); }
+function declaredStreams(rec){
+  var out = new Map();
+  function add(command, channel, label){
+    var key = command + ":" + channel;
+    if (!out.has(key)) out.set(key, { src: rec.addr, command: command, channel: channel,
+      family: streamFamily(command), label: label || streamLabel(command, channel),
+      evidence: "Declared", detail: "From abilities · not heard yet", heardAt: 0 });
+  }
+  var i;
+  for (i = 1; i <= abilityCount(rec, 1); i++) add(MID.CMD_PWM, i, "Analog Input " + i);
+  for (i = 1; i <= abilityCount(rec, 2); i++) add(0x78 + Math.floor((i - 1) / 8), i, "Digital Input " + i);
+  for (i = 1; i <= abilityCount(rec, 3); i++) add(0x78 + Math.floor((i - 1) / 8), i, "Digital Output " + i);
+  for (i = 1; i <= abilityCount(rec, 4); i++) add(0x81 + Math.floor((i - 1) / 8), i, "Light " + i);
+  for (i = 1; i <= abilityCount(rec, 5); i++) add(0x89 + Math.floor((i - 1) / 8), i, "Color Light " + i);
+  var fetCount = abilityCount(rec, 6) + abilityCount(rec, 7);
+  for (i = 1; i <= fetCount; i++) add(0x90 + Math.floor((i - 1) / 8), i, "FET " + i);
+  for (i = 1; i <= abilityCount(rec, 8); i++) add(0x98 + Math.floor((i - 1) / 8), i, "Triac " + i);
+  for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.CMD_PWM, i, abilityCount(rec, 1) >= i ? "Analog Input " + i : "PWM Channel " + i);
+  return out;
+}
+function catalogStreams(){
+  var catalog = new Map();
+  nodes.forEach(function(rec){
+    declaredStreams(rec).forEach(function(stream, key){ catalog.set(rec.addr + ":" + key, stream); });
+    rec.streams.forEach(function(stream, key){
+      var declared = catalog.get(rec.addr + ":" + key);
+      if (declared && declared.label.indexOf("Digital Output") === 0) stream.label = declared.label;
+      catalog.set(rec.addr + ":" + key, stream);
+    });
+  });
+  return Array.from(catalog.values()).sort(function(a, b){
+    return a.src - b.src || a.family.localeCompare(b.family) || a.channel - b.channel || a.command - b.command;
+  });
+}
+var STREAM_COMPATIBILITY = {
+  Digital: ["digital", "lights", "fet", "triac", "pwm"],
+  LED: ["analog", "pwm", "digital", "lights"],
+  FET: ["analog", "pwm", "digital", "lights", "fet"],
+  TRIAC: ["triac"],
+  RGB: ["color"]
+};
+function entryFor(entries, predicate){
+  for (var i = 0; i < entries.length; i++) if (predicate(entries[i])) return entries[i];
+  return null;
 }
 function valueLabel(v){ if (v === null || v === undefined) return "\u2014"; return v === 0 ? "Turn Off" : (v >= 100 ? "Turn On" : "Level " + v); }
 
@@ -483,18 +604,16 @@ function renderOutput(){
   if (view.addr === null || view.output === null) return;
   var rec = nodeRec(view.addr);
   var kinds = outputKinds(rec);
-  var mine = kinds.filter(function(o){ return o.idx === view.output; })[0];
-  document.getElementById("ovTitle").textContent = (mine ? mine.label : "Output " + (view.output + 1)) +
-    " — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
+  var mine = kinds.filter(function(o){ return o.idx === view.output; })[0] || { label: "Output " + (view.output + 1), kind: "FET" };
+  document.getElementById("ovTitle").textContent = mine.label + " — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
   var entries = Array.from(rec.linkRows.values()).filter(function(e){ return e.output === view.output; })
     .sort(function(x, y){ return x.entry - y.entry; });
-  var hasInputLink = entries.some(function(e){ return !(e.flags & FLAG_VALUE); });
-  document.getElementById("ovReflect").style.display = hasInputLink ? "" : "none";
   var st = document.getElementById("ovLinksStatus");
   if (rec.linksAskedAt && !rec.linksDone && Date.now() - rec.linksAskedAt < 5000) st.textContent = "— listening for replies…";
   else if (rec.linksAskedAt && !rec.linksDone) st.textContent = "— no end-of-list marker heard; what arrived is shown";
   else if (rec.linksDone) st.textContent = "— complete";
   else st.textContent = "";
+
   var el = document.getElementById("ovLinks");
   if (!entries.length){
     el.innerHTML = '<div class="hint">' + (rec.linksAskedAt ? "Nothing is linked to this output yet." : "Asking the device for its link table…") + "</div>";
@@ -502,78 +621,123 @@ function renderOutput(){
     el.innerHTML = entries.map(function(e){
       var label;
       if (e.flags & FLAG_VALUE){
-        label = "<b>" + esc(commandLabel(e.command)) + ":</b>&nbsp; " + valueLabel(e.value);
+        label = "Responds to <b>" + esc(commandLabel(e.command)) + "</b> by " +
+          (e.value === null || e.value === undefined ? "using its stored value (not read back)" : (e.value === 0 ? "turning off" : (e.value >= 100 ? "turning on" : "taking level " + e.value))) + ".";
       } else {
-        label = "<b>" + esc(nameOf(e.source)) + ":</b>&nbsp; " + esc(inputLabel(e)) +
-          ' <span class="hint">Address ' + a4(e.source) + (e.flags & FLAG_TOGGLE ? " • toggle" : "") + "</span>";
+        var mode = (e.flags & FLAG_TOGGLE) ? "toggles from" : ((e.flags & FLAG_INVERT) ? "follows inverted" : "follows");
+        label = (mode === "toggles from" ? "Toggles from " : (mode === "follows inverted" ? "Follows inverted " : "Follows ")) +
+          "<b>" + esc(nameOf(e.source)) + ", " + esc(inputLabel(e)) + "</b>." +
+          ' <span class="hint">Address ' + a4(e.source) + " • " + esc(COMMAND_NAMES[e.command] || a4(e.command)) + "</span>";
       }
-      return '<div class="linkrow"><span>' + label + '</span>' +
-        '<button class="small secondary" data-clear="' + e.entry + '"' + (changesEnabled ? "" : " disabled") + '>REMOVE</button></div>';
+      return '<div class="linkrow"><span>' + label + '</span><span class="actions">' +
+        '<button class="small remove" data-clear="' + e.entry + '"' + (changesEnabled ? "" : " disabled") + '>REMOVE</button></span></div>';
     }).join("");
   }
-  // Add Link candidates: every OTHER device's inputs, from the census.
-  var rows = [];
-  nodes.forEach(function(other){
-    if (other.addr === view.addr) return;
-    var ai = abilityCount(other, 1), di = abilityCount(other, 2);
-    for (var ch = 1; ch <= ai; ch++) rows.push({ src: other.addr, kind: "Analog Input " + ch, command: MID.CMD_PWM, channel: ch });
-    for (var ch2 = 1; ch2 <= di; ch2++) rows.push({ src: other.addr, kind: "Digital Input " + ch2, command: MID.CMD_DIG, channel: ch2 });
-  });
-  document.getElementById("addLinkList").innerHTML = rows.length ? rows.map(function(r, i){
-    return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + ":</b>&nbsp; " + r.kind +
-      ' <span class="hint">Address ' + a4(r.src) + '</span></span>' +
-      '<button class="small" data-addlink="' + i + '"' + (changesEnabled ? "" : " disabled") + '>Add</button></div>';
-  }).join("") : '<div class="hint">No other devices with inputs are known yet — run a census first.</div>';
-  document.getElementById("addLinkList")._rows = rows;
-  // Add Command: the four named commands, each with its on/off choice.
+
+  // Add Command: named commands are always available. Per Gary's annotated
+  // list they bind to Digital, LED, and FET outputs; RGB/TRIAC rows remain
+  // visible with REMOVE for any existing entry, but choices are disabled.
+  var commandAllowed = ["Digital", "LED", "FET"].indexOf(mine.kind) >= 0;
   document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
-    return '<div class="linkrow"><span><b>' + esc(c.label) + '</b></span><span>' +
-      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0"' + (changesEnabled ? "" : " disabled") + '>Turn Off</button> ' +
-      '<button class="small" data-cmd="' + c.mid + '" data-val="100"' + (changesEnabled ? "" : " disabled") + '>Turn On</button></span></div>';
+    var existing = entryFor(entries, function(e){ return (e.flags & FLAG_VALUE) && e.command === c.mid; });
+    var offPressed = existing && existing.value === 0;
+    var onPressed = existing && existing.value !== null && existing.value !== undefined && existing.value >= 100;
+    return '<div class="linkrow"><span><b>' + esc(c.label) + '</b>' +
+      '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (existing && existing.value === null ? " • bound; stored value not read back" : "") + '</div></span>' +
+      '<span class="actions">' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (changesEnabled && commandAllowed ? "" : " disabled") + '>Turn Off</button>' +
+      '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (changesEnabled && commandAllowed ? "" : " disabled") + '>Turn On</button>' +
+      '<button class="small remove" data-remove-command="' + c.mid + '"' + (changesEnabled && existing ? "" : " disabled") + '>REMOVE</button>' +
+      '</span></div>';
   }).join("");
+  document.getElementById("addCommandNote").textContent = commandAllowed ? "" :
+    "Named commands do not bind directly to a " + mine.kind + " output under the current rules.";
+
+  // Add Link: available information, declared by abilities and/or heard,
+  // filtered to families this output can represent.
+  var allowedFamilies = STREAM_COMPATIBILITY[mine.kind] || [];
+  var allStreams = catalogStreams();
+  var rows = allStreams.filter(function(stream){ return allowedFamilies.indexOf(stream.family) >= 0; });
+  var hidden = allStreams.length - rows.length;
+  document.getElementById("addLinkList").innerHTML = rows.length ? rows.map(function(r, i){
+    var existing = entryFor(entries, function(e){
+      return !(e.flags & FLAG_VALUE) && e.source === r.src && e.command === r.command && e.channel === r.channel;
+    });
+    var followPressed = existing && !(existing.flags & FLAG_INVERT) && !(existing.flags & FLAG_TOGGLE);
+    var invertPressed = existing && (existing.flags & FLAG_INVERT);
+    var detail = r.detail + (r.heardAt ? " · " + agoText(r.heardAt) : "");
+    var buttons;
+    if (r.family === "color"){
+      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow Color</button>';
+    } else {
+      buttons = '<button class="small secondary" data-addlink="' + i + '" data-mode="follow" aria-pressed="' + (followPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow</button>' +
+        '<button class="small secondary" data-addlink="' + i + '" data-mode="inverted" aria-pressed="' + (invertPressed ? "true" : "false") + '"' + (changesEnabled ? "" : " disabled") + '>Follow Inverted</button>';
+    }
+    buttons += '<button class="small remove" data-remove-link="' + i + '"' + (changesEnabled && existing ? "" : " disabled") + '>REMOVE</button>';
+    return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + " — " + esc(r.label) + '</b>' +
+      '<span class="badge' + (r.evidence === "Heard" ? " heard" : "") + '">' + r.evidence + '</span>' +
+      (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
+      '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
+      '<span class="actions">' + buttons + '</span></div>';
+  }).join("") : '<div class="hint">No compatible information is known yet — run a census, or wait for a device to broadcast it.</div>';
+  document.getElementById("addLinkList")._rows = rows;
+  document.getElementById("addLinkNote").textContent =
+    (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
+    "Temperature, time, schedule, replies, and network/security messages are not configurator candidates.";
+}
+function writeBinding(existing, source, command, channel, flags, value, successText){
+  var rec = nodeRec(view.addr);
+  var slot = existing ? existing.entry : freeEntry(rec);
+  if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
+  setEntry(view.addr, slot, view.output, source, command, channel, flags, value).then(function(ok){
+    if (ok){ showMsg(successText + " (entry " + slot + ")."); askLinks(view.addr); }
+  });
+}
+function removeBinding(entry, label){
+  clearEntry(view.addr, entry).then(function(ok){
+    if (ok){ showMsg("Removed " + label + " from this output."); askLinks(view.addr); }
+  });
 }
 document.getElementById("ovLinks").addEventListener("click", function(e){
   var btn = e.target.closest("button[data-clear]");
   if (!btn || view.addr === null || !requireChanges()) return;
-  var entry = parseInt(btn.getAttribute("data-clear"), 10);
-  clearEntry(view.addr, entry).then(function(ok){
-    if (ok){ showMsg("Entry " + entry + " cleared on " + a4(view.addr) + "."); askLinks(view.addr); }
-  });
-});
-document.getElementById("addLinkBtn").addEventListener("click", function(){
-  var c = document.getElementById("addLinkCard");
-  c.style.display = c.style.display === "none" ? "" : "none";
-  document.getElementById("addCommandCard").style.display = "none";
-});
-document.getElementById("addCommandBtn").addEventListener("click", function(){
-  var c = document.getElementById("addCommandCard");
-  c.style.display = c.style.display === "none" ? "" : "none";
-  document.getElementById("addLinkCard").style.display = "none";
+  removeBinding(parseInt(btn.getAttribute("data-clear"), 10), "that binding");
 });
 document.getElementById("addLinkList").addEventListener("click", function(e){
-  var btn = e.target.closest("button[data-addlink]");
-  if (!btn || view.addr === null || !requireChanges()) return;
+  var addBtn = e.target.closest("button[data-addlink]");
+  var removeBtn = e.target.closest("button[data-remove-link]");
+  if ((!addBtn && !removeBtn) || view.addr === null || !requireChanges()) return;
   var rows = document.getElementById("addLinkList")._rows || [];
-  var r = rows[parseInt(btn.getAttribute("data-addlink"), 10)];
+  var r = rows[parseInt((addBtn || removeBtn).getAttribute(addBtn ? "data-addlink" : "data-remove-link"), 10)];
   if (!r) return;
   var rec = nodeRec(view.addr);
-  var slot = freeEntry(rec);
-  if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
-  setEntry(view.addr, slot, view.output, r.src, r.command, r.channel, 0, 0).then(function(ok){
-    if (ok){ showMsg("Linked: " + nameOf(r.src) + " " + r.kind + " → this output (entry " + slot + ")."); askLinks(view.addr); }
+  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return x.output === view.output; });
+  var existing = entryFor(entries, function(x){
+    return !(x.flags & FLAG_VALUE) && x.source === r.src && x.command === r.command && x.channel === r.channel;
   });
+  if (removeBtn){
+    if (existing) removeBinding(existing.entry, nameOf(r.src) + " " + r.label);
+    return;
+  }
+  var inverted = addBtn.getAttribute("data-mode") === "inverted";
+  writeBinding(existing, r.src, r.command, r.channel, inverted ? FLAG_INVERT : 0, 0,
+    (r.family === "color" ? "Following color from " : (inverted ? "Following inverted " : "Following ")) + nameOf(r.src) + " " + r.label);
 });
 document.getElementById("addCommandList").addEventListener("click", function(e){
-  var btn = e.target.closest("button[data-cmd]");
-  if (!btn || view.addr === null || !requireChanges()) return;
-  var mid = parseInt(btn.getAttribute("data-cmd"), 10);
-  var val = parseInt(btn.getAttribute("data-val"), 10);
+  var cmdBtn = e.target.closest("button[data-cmd]");
+  var removeBtn = e.target.closest("button[data-remove-command]");
+  if ((!cmdBtn && !removeBtn) || view.addr === null || !requireChanges()) return;
+  var mid = parseInt((cmdBtn || removeBtn).getAttribute(cmdBtn ? "data-cmd" : "data-remove-command"), 10);
   var rec = nodeRec(view.addr);
-  var slot = freeEntry(rec);
-  if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
-  setEntry(view.addr, slot, view.output, ANY_SOURCE, mid, 0, FLAG_VALUE, val).then(function(ok){
-    if (ok){ showMsg(commandLabel(mid) + " → " + valueLabel(val) + " on this output (entry " + slot + ")."); askLinks(view.addr); }
-  });
+  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return x.output === view.output; });
+  var existing = entryFor(entries, function(x){ return (x.flags & FLAG_VALUE) && x.command === mid; });
+  if (removeBtn){
+    if (existing) removeBinding(existing.entry, commandLabel(mid));
+    return;
+  }
+  var val = parseInt(cmdBtn.getAttribute("data-val"), 10);
+  writeBinding(existing, ANY_SOURCE, mid, 0, FLAG_VALUE, val,
+    commandLabel(mid) + " → " + valueLabel(val) + " on this output");
 });
 
 // ---- actions ------------------------------------------------------------------
