@@ -205,7 +205,7 @@ var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SE
             CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
 var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
-var MAX_ENTRIES = 16;
+var MAX_ENTRIES = 32;   // Link table capacity (Gary, Dec 12, 2026: 32-entry table; marker flags byte reports the device's real capacity).
 var STALE_MS = 30000;                        // A device not heard for this long goes grey.
 
 // ---- helpers -----------------------------------------------------------
@@ -269,7 +269,10 @@ function nodeRec(addr){
     name: null, abilities: null, abilityCounts: null, version: null, parent: null, namedRespondMask: 0,
     linkRows: new Map(), linksDone: false, linksAskedAt: 0, linksVerified: false,
     linkReadState: "idle", linkReadAttempts: 0, linkReadCurrent: new Map(),
-    linkReadSignatures: [], linkReadTimer: null,
+    linkReadSignatures: [], linkReadTimer: null, linkReadHow: null,
+    linkReadPhase: "dump", linkReadExpected: null, linkReadCapacity: null,
+    linkReadProbed: new Set(), linkRepairQueue: [], linkRepairCurrent: null,
+    linkRepairRetries: 0, linkReadOldFirmware: false,
     pwmIn: {}, digIn: {}, tempF: null, streams: new Map() });
   return nodes.get(addr);
 }
@@ -550,53 +553,140 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
 });
 
 // ---- link table plumbing -------------------------------------------------------
-// Link-table readback verification (Gary's bench, Dec 11, 2026): under
-// heavy color traffic, an entry reply can be missed while the end marker
-// still arrives. One dump therefore cannot prove an output is unlinked.
-// The page now asks repeatedly and only commits a table after two complete
-// dumps agree; until then it keeps showing the last verified table and
-// disables binding edits so a free-slot guess cannot overwrite an entry
-// the page failed to hear.
+// Link-table readback (Gary's bench, Dec 11-12, 2026): entry replies can
+// be missed under traffic while the end marker still arrives, so one
+// dump alone used to prove nothing and the page demanded two identical
+// dumps - which failed even under light traffic. Firmware base
+// 26121207 fixed the root: the end marker now carries the used-entry
+// count (channel byte) and table capacity (flags byte), and a
+// single-entry GET replies that one entry plus marker. So now: a dump
+// whose received count matches the marker count is complete at once;
+// a short dump is repaired by probing the unreceived slots with
+// single-entry GETs (a blank reply proves that slot empty); two
+// identical dumps are demanded only from old firmware whose marker
+// carries no count (capacity byte zero - a genuinely empty new table
+// reports used 0 with capacity 32 and completes immediately). Until
+// complete, the page keeps showing the last verified table and
+// disables binding edits so a free-slot guess cannot overwrite an
+// entry the page failed to hear.
 function linkDumpSignature(rows){
   return Array.from(rows.values()).sort(function(a, b){ return a.entry - b.entry; })
     .map(function(e){ return [e.entry, e.output, e.source, e.command, e.channel, e.flags, e.value].join(":"); }).join("|");
+}
+function linkReadDone(rec, how){
+  rec.linkRows = new Map(rec.linkReadCurrent);
+  rec.linksVerified = true; rec.linksDone = true;
+  rec.linkReadState = "complete"; rec.linkReadHow = how;
+  if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
+  render();
+}
+function linkReadIncomplete(rec){
+  rec.linkReadState = "incomplete"; rec.linksDone = false;
+  if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
+  render();
 }
 function scheduleLinkRead(rec, delay){
   if (rec.linkReadTimer !== null) clearTimeout(rec.linkReadTimer);
   rec.linkReadTimer = setTimeout(function(){
     rec.linkReadTimer = null;
     if (rec.linkReadState !== "reading") return;
-    if (rec.linkReadAttempts >= 5){
-      rec.linkReadState = "incomplete"; rec.linksDone = false; render(); return;
+    if (rec.linkReadPhase === "repair"){ repairTimeout(rec); return; }
+    if (rec.linkReadOldFirmware){
+      if (rec.linkReadAttempts >= 5){ linkReadIncomplete(rec); return; }
+      sendLinkReadAttempt(rec); return;
     }
-    sendLinkReadAttempt(rec);
+    // No marker heard: re-ask the whole dump a bounded number of
+    // times, then fall back to probing every slot singly - each
+    // single ask ends with a marker, so the count still arrives.
+    if (rec.linkReadAttempts < 3){ sendLinkReadAttempt(rec); return; }
+    startLinkRepair(rec);
   }, delay);
 }
 function sendLinkReadAttempt(rec){
   rec.linkReadAttempts++;
+  rec.linkReadPhase = "dump";
   rec.linkReadCurrent = new Map();
+  rec.linkReadProbed = new Set();
+  rec.linkReadExpected = null;
   sendMsg(a4(rec.addr), buildPayload(MID.GET_LINK_ENTRY, [0xFF]));
-  scheduleLinkRead(rec, 1200);
+  // Directed dumps still stagger by (address % 16) x 150 ms in
+  // firmware, plus 40 ms per reply: allow for the worst seat.
+  scheduleLinkRead(rec, 3500);
+}
+function startLinkRepair(rec){
+  rec.linkReadPhase = "repair";
+  var cap = rec.linkReadCapacity || MAX_ENTRIES;
+  rec.linkRepairQueue = [];
+  for (var i = 0; i < cap; i++)
+    if (!rec.linkReadProbed.has(i) && !rec.linkReadCurrent.has(i)) rec.linkRepairQueue.push(i);
+  rec.linkRepairCurrent = null; rec.linkRepairRetries = 0;
+  sendNextRepair(rec);
+}
+function sendNextRepair(rec){
+  if (rec.linkReadExpected !== null && rec.linkReadCurrent.size >= rec.linkReadExpected){
+    linkReadDone(rec, "count"); return;
+  }
+  if (!rec.linkRepairQueue.length){
+    // Every slot probed: complete if the count matches (or was never
+    // learned but every slot answered); otherwise honestly incomplete.
+    var cap2 = rec.linkReadCapacity || MAX_ENTRIES;
+    if ((rec.linkReadExpected === null && rec.linkReadProbed.size >= cap2) ||
+        rec.linkReadCurrent.size === rec.linkReadExpected)
+      linkReadDone(rec, "count");
+    else linkReadIncomplete(rec);
+    return;
+  }
+  rec.linkRepairCurrent = rec.linkRepairQueue.shift();
+  rec.linkRepairRetries = 0;
+  sendMsg(a4(rec.addr), buildPayload(MID.GET_LINK_ENTRY, [rec.linkRepairCurrent]));
+  scheduleLinkRead(rec, 3500);
+}
+function repairTimeout(rec){
+  if (rec.linkRepairCurrent !== null && rec.linkRepairRetries < 2){
+    rec.linkRepairRetries++;
+    sendMsg(a4(rec.addr), buildPayload(MID.GET_LINK_ENTRY, [rec.linkRepairCurrent]));
+    scheduleLinkRead(rec, 3500);
+    return;
+  }
+  // This slot never answered: move on; the final count check decides.
+  rec.linkRepairCurrent = null;
+  sendNextRepair(rec);
 }
 function handleLinkReply(rec, data){
   if (rec.linkReadState !== "reading") return;
   var entry = data[0];
   if (entry !== 0xFF){
-    rec.linkReadCurrent.set(entry, { entry: entry, output: data[1],
-      source: data[2] | (data[3] << 8), command: data[4] | (data[5] << 8),
-      channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
+    rec.linkReadProbed.add(entry);
+    var source = data[2] | (data[3] << 8);
+    if (source !== 0xFFFF)   // blank slot reply (single-entry probe): probed, not a row
+      rec.linkReadCurrent.set(entry, { entry: entry, output: data[1],
+        source: source, command: data[4] | (data[5] << 8),
+        channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
     return;
   }
+  // End marker: channel byte = used count, flags byte = capacity
+  // (firmware base 26121207+). Capacity zero = old firmware, no count.
+  var used = data[6], capacity = data[7];
+  if (capacity > 0){
+    rec.linkReadExpected = used; rec.linkReadCapacity = capacity;
+    if (rec.linkReadCurrent.size >= used){ linkReadDone(rec, "count"); return; }
+    if (rec.linkReadPhase === "repair"){
+      rec.linkRepairCurrent = null;
+      sendNextRepair(rec);
+    } else {
+      startLinkRepair(rec);
+    }
+    return;
+  }
+  // Old firmware fallback: two identical complete dumps must agree.
+  rec.linkReadOldFirmware = true;
   var signature = linkDumpSignature(rec.linkReadCurrent);
   rec.linkReadSignatures.push(signature);
   var n = rec.linkReadSignatures.length;
   if (n >= 2 && rec.linkReadSignatures[n - 1] === rec.linkReadSignatures[n - 2]){
-    rec.linkRows = new Map(rec.linkReadCurrent);
-    rec.linksVerified = true; rec.linksDone = true; rec.linkReadState = "complete";
-    if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
-    render();
+    linkReadDone(rec, "twice");
   } else if (rec.linkReadAttempts >= 5){
-    rec.linkReadState = "incomplete"; rec.linksDone = false; render();
+    linkReadIncomplete(rec);
   } else {
     scheduleLinkRead(rec, 250);
   }
@@ -606,12 +696,15 @@ function askLinks(addr){
   if (rec.linkReadTimer !== null){ clearTimeout(rec.linkReadTimer); rec.linkReadTimer = null; }
   rec.linksDone = false; rec.linksAskedAt = Date.now();
   rec.linkReadState = "reading"; rec.linkReadAttempts = 0; rec.linkReadSignatures = [];
+  rec.linkReadHow = null; rec.linkReadPhase = "dump";
+  rec.linkReadExpected = null; rec.linkReadCapacity = null; rec.linkReadOldFirmware = false;
   showMsg("Asked " + a4(addr) + " for its link table; verifying the readback.");
   sendLinkReadAttempt(rec);
   render();
 }
 function freeEntry(rec){
-  for (var i = 0; i < MAX_ENTRIES; i++) if (!rec.linkRows.has(i)) return i;
+  var cap = rec.linkReadCapacity || MAX_ENTRIES;
+  for (var i = 0; i < cap; i++) if (!rec.linkRows.has(i)) return i;
   return -1;
 }
 function setEntry(addr, entry, output, source, command, channel, flags, value){
@@ -685,7 +778,7 @@ function renderOutput(){
   var canEdit = changesEnabled && rec.linkReadState === "complete";
   if (rec.linkReadState === "reading") st.textContent = "— verifying readback…";
   else if (rec.linkReadState === "incomplete") st.textContent = "— readback incomplete; showing last verified table";
-  else if (rec.linkReadState === "complete") st.textContent = "— complete (verified twice)";
+  else if (rec.linkReadState === "complete") st.textContent = rec.linkReadHow === "count" ? "— complete (count verified)" : "— complete (verified twice)";
   else st.textContent = "";
 
   var el = document.getElementById("ovLinks");
