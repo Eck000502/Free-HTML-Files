@@ -1,7 +1,7 @@
-#define WHAT_FULLLINK_INO_VERSION 26121201   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121203   // Revision: YYMMDD## - bump ## on any change to this file.
 
-#include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
-#include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
+#include "WHAT_Experiment.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
+#include "WHAT_Experiment_FullLink.h"   // -This routine- as part of the WHAT system.
 
 // (Library conversion, Dec 9, 2026: the ritual's globals. Under sketch
 // concatenation they were defined in z_WHAT_FullLink.h; the header now
@@ -41,12 +41,12 @@ static bool _AppLinkRemoved(uint16_t _peer)
 static bool _AppLinkPeerLinked(uint16_t _peer)
 {
   if (_appLinkPeerLinked) return _appLinkPeerLinked(_peer);
-  return false;
+  return WHAT_LinkPeerLinked(_peer);   // Library holds the table now.
 }
 static bool _AppLinkHasBlankEntry(void)
 {
   if (_appLinkHasBlank) return _appLinkHasBlank();
-  return false;
+  return WHAT_LinkHasBlankEntry();
 }
 
 // (Library conversion, Dec 9, 2026: prototypes for this file's own functions

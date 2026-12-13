@@ -1,6 +1,6 @@
-#ifndef __WHAT_FULLLINK_h
-#define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26121201
+#ifndef __WHAT_EXPERIMENT_FULLLINK_h
+#define __WHAT_EXPERIMENT_FULLLINK_h
+#define WHAT_FULLLINK_VERSION 26121203   // Experiment copy: header renamed for distinct library identity; ritual unchanged.
 
 // ***************************
 // TableOfContents:
