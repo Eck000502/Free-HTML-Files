@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121203   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121204   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -766,9 +766,10 @@ void Loop_RangeLight(void)
 }
 
 // TOC Range beacon
-// RANGE LINK (Gary, Dec 10, 2026): send CMD_COLOR every 250 ms,
-// directed to each distinct linked peer (broadcast if unlinked), so
-// linked units indicate each other both ways.
+// RANGE LINK (Gary, Dec 10, 2026; comment corrected Dec 12, 2026):
+// broadcast CMD_COLOR every 250 ms - information, never directed -
+// so linked units indicate each other both ways. Receivers gate on
+// their own explicit RGB entry.
 void Loop_RangeBeacon(void)
 {
   static unsigned long _st_next = 0;
