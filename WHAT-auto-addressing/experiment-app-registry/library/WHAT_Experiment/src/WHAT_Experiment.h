@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_EXPERIMENT_h
 #define __WHAT_EXPERIMENT_h
-#define WHAT_SOFTWARE_VERSION 26121207   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
+#define WHAT_SOFTWARE_VERSION 26121208   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************

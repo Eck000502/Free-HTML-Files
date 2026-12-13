@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121207   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121208   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -867,7 +867,7 @@ void Loop_RangeBeacon(void)
   _pkt.payload[_i++] = 6;
   _pkt.payload[_i++] = 5;
   _pkt.payload[_i++] = CMD_COLOR00_05;
-  _pkt.payload[_i++] = 0xFF;
+  _pkt.payload[_i++] = 0x01;   // Channel mask: Color Light 1 only (explicit RGB endpoint, Dec 11/12, 2026). 0xFF claimed eight color lights and the configurator rightly listed all eight as heard candidates.
   _pkt.payload[_i++] = highByte(_colors[_st_color]);
   _pkt.payload[_i++] = lowByte(_colors[_st_color]);
   WHAT_TransmitPacket(_pkt);

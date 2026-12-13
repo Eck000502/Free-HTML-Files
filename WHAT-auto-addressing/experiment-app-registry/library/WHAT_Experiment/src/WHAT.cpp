@@ -673,24 +673,24 @@ static void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
 static void Rx_NamedCommand(WHAT_Packet _pkt, uint8_t _index)
 {
   if (_pkt.destination != 0xFFFF) return;
-  _LinkDecode(_pkt.sourceaddress, _pkt.payload[_index] | (_pkt.payload[_index + 1] << 8), 1, 100, false);
+  _LinkDecode(_pkt.sourceaddress, _pkt.payload[_index + 1], 1, 100, false); // One-byte MID sits at _index+1 (block length at _index).
 }
 static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
 {
   // Abandon purges network-wide. Loss/replacement never sends this.
-  uint16_t _forgotten = _pkt.payload[_index + 2] | (_pkt.payload[_index + 3] << 8);
+  uint16_t _forgotten = _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8); // Two-byte MID: data starts _index+3.
   if (_forgotten != mySourceAddress) WHAT_LinkClearPeer(_forgotten);
 }
 static void Rx_SET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
 {
   if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
-  uint8_t _entry = _pkt.payload[_index + 2];
+  uint8_t _entry = _pkt.payload[_index + 3];
   if (_entry >= _linkCount) return;
-  uint8_t _output = _pkt.payload[_index + 3];
-  uint16_t _source = _pkt.payload[_index + 4] | (_pkt.payload[_index + 5] << 8);
-  uint16_t _command = _pkt.payload[_index + 6] | (_pkt.payload[_index + 7] << 8);
-  uint8_t _channel = _pkt.payload[_index + 8];
-  uint8_t _flags = _pkt.payload[_index + 9];
+  uint8_t _output = _pkt.payload[_index + 4];
+  uint16_t _source = _pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8);
+  uint16_t _command = _pkt.payload[_index + 7] | (_pkt.payload[_index + 8] << 8);
+  uint8_t _channel = _pkt.payload[_index + 9];
+  uint8_t _flags = _pkt.payload[_index + 10];
   if (_source == 0xFFFF) { _LinkBlank(_linkEntries[_entry]); _LinkStoreEEPROM(); return; }
   if (!_LinkEntryValid(_output, _source, _command, _channel, _flags)) return;
   WHAT_LinkEntry& _e = _linkEntries[_entry];
@@ -702,37 +702,42 @@ static void Tx_REPLY_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry)
 {
   WHAT_Packet _WHAT_Tx_Packet;
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);
-  _WHAT_Tx_Packet.payload[_index + 2] = _entry;
+  _WHAT_Tx_Packet.payload[_index + 0] = _entry;
   if (_entry < _linkCount)
   {
     WHAT_LinkEntry& _e = _linkEntries[_entry];
-    _WHAT_Tx_Packet.payload[_index + 3] = _e.output;
-    _WHAT_Tx_Packet.payload[_index + 4] = _e.source & 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 5] = _e.source >> 8;
-    _WHAT_Tx_Packet.payload[_index + 6] = _e.command & 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 7] = _e.command >> 8;
-    _WHAT_Tx_Packet.payload[_index + 8] = _e.channel;
-    _WHAT_Tx_Packet.payload[_index + 9] = _e.flags;
+    _WHAT_Tx_Packet.payload[_index + 1] = _e.output;
+    _WHAT_Tx_Packet.payload[_index + 2] = _e.source & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 3] = _e.source >> 8;
+    _WHAT_Tx_Packet.payload[_index + 4] = _e.command & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 5] = _e.command >> 8;
+    _WHAT_Tx_Packet.payload[_index + 6] = _e.channel;
+    _WHAT_Tx_Packet.payload[_index + 7] = _e.flags;
   }
   else
   {
-    _WHAT_Tx_Packet.payload[_index + 3] = 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 4] = 0xFF; _WHAT_Tx_Packet.payload[_index + 5] = 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 6] = 0; _WHAT_Tx_Packet.payload[_index + 7] = 0;
+    _WHAT_Tx_Packet.payload[_index + 1] = 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 2] = 0xFF; _WHAT_Tx_Packet.payload[_index + 3] = 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 4] = 0; _WHAT_Tx_Packet.payload[_index + 5] = 0;
     // End marker carries the counts (Dec 12, 2026): channel byte =
     // entries in use, flags byte = table capacity. A reader can now
     // KNOW a dump is complete (heard used-count entries + marker)
     // instead of needing two identical dumps to agree, and can repair
     // a short dump by asking for just the missing entry numbers.
-    _WHAT_Tx_Packet.payload[_index + 8] = _LinkUsedCount();
-    _WHAT_Tx_Packet.payload[_index + 9] = _linkCount;
+    _WHAT_Tx_Packet.payload[_index + 6] = _LinkUsedCount();
+    _WHAT_Tx_Packet.payload[_index + 7] = _linkCount;
   }
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 static void Rx_GET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
-{
+{ // Index convention (bench catch Dec 12, 2026): _index points at the
+  // block-length byte; a two-byte MID occupies _index+1/+2, so link
+  // service data starts at _index+3. The experiment rewrite read data
+  // at _index+2 - the MID low byte (0x62) became the selector, replies
+  // carried two uninitialized bytes, and readback never completed.
+  // Tx side mirrors it: WHAT_TxStart returns 4 (first data byte).
   if (gblNetwork.panID == 0xFFFF) return;
-  uint8_t _selector = _pkt.payload[_index + 2];
+  uint8_t _selector = _pkt.payload[_index + 3];
   if (_pkt.destination == 0xFFFF)
   {
     if ((_selector != 0xFF) || (_LinkUsedCount() == 0)) return;
@@ -758,22 +763,22 @@ void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output
 {
   WHAT_Packet _WHAT_Tx_Packet;
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_LINK_ENTRY_03, 12);
-  _WHAT_Tx_Packet.payload[_index + 2] = _entry;
-  _WHAT_Tx_Packet.payload[_index + 3] = _output;
-  _WHAT_Tx_Packet.payload[_index + 4] = _source & 0xFF;
-  _WHAT_Tx_Packet.payload[_index + 5] = _source >> 8;
-  _WHAT_Tx_Packet.payload[_index + 6] = _command & 0xFF;
-  _WHAT_Tx_Packet.payload[_index + 7] = _command >> 8;
-  _WHAT_Tx_Packet.payload[_index + 8] = _channel;
-  _WHAT_Tx_Packet.payload[_index + 9] = _flags;
+  _WHAT_Tx_Packet.payload[_index + 0] = _entry;
+  _WHAT_Tx_Packet.payload[_index + 1] = _output;
+  _WHAT_Tx_Packet.payload[_index + 2] = _source & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 3] = _source >> 8;
+  _WHAT_Tx_Packet.payload[_index + 4] = _command & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 5] = _command >> 8;
+  _WHAT_Tx_Packet.payload[_index + 6] = _channel;
+  _WHAT_Tx_Packet.payload[_index + 7] = _flags;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 static void Rx_REPLY_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
 {
   #ifdef LINK_MONITOR
-  Serial.print(F("LinkReply entry ")); Serial.print(_pkt.payload[_index + 2]);
-  Serial.print(F(" out ")); Serial.print(_pkt.payload[_index + 3]);
-  Serial.print(F(" src ")); Serial.println(_pkt.payload[_index + 4] | (_pkt.payload[_index + 5] << 8), HEX);
+  Serial.print(F("LinkReply entry ")); Serial.print(_pkt.payload[_index + 3]);
+  Serial.print(F(" out ")); Serial.print(_pkt.payload[_index + 4]);
+  Serial.print(F(" src ")); Serial.println(_pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8), HEX);
   #else
   (void)_pkt; (void)_index;
   #endif
@@ -782,7 +787,7 @@ void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector)
 {
   WHAT_Packet _WHAT_Tx_Packet;
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_03, 5);
-  _WHAT_Tx_Packet.payload[_index + 2] = _selector;
+  _WHAT_Tx_Packet.payload[_index + 0] = _selector;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
 
