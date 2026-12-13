@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_EXPERIMENT_h
 #define __WHAT_EXPERIMENT_h
-#define WHAT_SOFTWARE_VERSION 26121203   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
+#define WHAT_SOFTWARE_VERSION 26121205   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -21,6 +21,9 @@
 // TOC Message registry
 // TOC Message type
 // TOC App message registry
+// TOC Monitor tap
+// TOC Bridge window mode
+// TOC Preemie reset request
 // TOC Link configuration
 // LIBRARY HOLDS THE TABLE, APP CONTROLS THE SIZE (Gary, Dec 12,
 // 2026 evening - supersedes the morning app-owned-table reading):
@@ -700,6 +703,56 @@ void WHAT_SetAppResetRoutine(WHAT_AppResetRoutine _routine);
 // its own entries on abandon/forget and still calls this if set.
 typedef bool (*WHAT_AppForgetRoutine)(uint16_t _forgotten);
 void WHAT_SetAppForgetRoutine(WHAT_AppForgetRoutine _routine);
+
+// TOC Monitor tap
+// MONITOR TAP (Dec 5, 2026 design, ported to this library Dec 12,
+// 2026 for the C6 serial bridge): the library hook does NO filtering
+// and NO policy. When enabled at runtime with WHAT_SetTapEnabled()
+// (sketch defines cannot reach this library's .cpp, so the old
+// compile-time WHAT_TAP switch became a runtime handover, same as
+// the identity panel), every received frame is copied unfiltered
+// into this ring and normal processing continues untouched. The APP
+// drains the ring and applies its own PAN policy. If the app falls
+// a full ring behind, the oldest untaken frame is overwritten - a
+// tap consumer that cannot keep up loses the oldest frames, by
+// design (the tap must never slow the network down). gblTapWrite is
+// owned by the LIBRARY hook; gblTapRead is owned by the APP drain.
+// Default OFF: an app that never enables it pays only the ring RAM.
+#define WHAT_TAP_RING_DEPTH 8   // Frames deep. C6 RAM is plentiful; the Nano bridge ran 3.
+struct WHAT_TapFrame
+{
+  uint16_t panID = 0xFFFF;                // The frame's destination PAN.
+  uint16_t source = 0xFFFF;               // The frame's source address.
+  uint16_t destination = 0xFFFF;          // The frame's destination address.
+  uint8_t length = 0;                     // Valid bytes in payload[] - payload[0] itself is the first of them.
+  uint8_t payload[NUM_PAYLOAD_BYTES];     // The raw payload, copied verbatim from the received packet.
+  uint8_t rssi = 0;                       // The radio's RSSI for this frame.
+  uint8_t lqi = 0;                        // The radio's LQI for this frame.
+};
+extern WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];
+extern uint8_t gblTapWrite;   // LIBRARY-owned: the slot the hook fills next.
+extern uint8_t gblTapRead;    // APP-owned: the slot the app drains next. Waiting frames while gblTapRead != gblTapWrite.
+void WHAT_SetTapEnabled(bool _enabled);   // Call in setup(), before WHAT_begin().
+// TOC Bridge window mode
+// BRIDGE WINDOW MODE (Gary, Dec 9 + Dec 12, 2026): a bridge is a
+// window on the network, never a master. With window mode on, this
+// node never founds a network (a preemie bridge keeps searching and
+// joins an existing network when a member allows it) and its own
+// network button never broadcasts a net allow or arms a replacement
+// offer. Offering a child address after ANOTHER member's allow is
+// ordinary member behavior and stays. Default OFF.
+void WHAT_SetBridgeWindowMode(bool _enabled);   // Call in setup(), before WHAT_begin().
+// TOC Preemie reset request
+// Ask the library to enter the preemie-reset (abandon) ritual from
+// running code - the C6 has no hold-at-power gesture (BOOT at power
+// is download mode), so an app virtual button needs a door in.
+// Returns false if already a preemie. On true, the ritual state
+// machine expects the network button held, then released, then
+// pressed again (the app may drive that from a virtual button);
+// completion sends ABANDON with bounded retries, wipes identity
+// and link entries, and whoami survives - exactly the physical
+// gesture's path, no shortcut around it.
+bool WHAT_RequestPreemieReset(void);
 
 // 888888888888888888 Prototypes 88888888888888888888888888
 // Public:

@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121203
+#define WHAT_NETWORK_VERSION 26121205
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -35,6 +35,9 @@
 // TOC Link table
 // TOC Link match callback
 // TOC App message registry
+// TOC Monitor tap
+// TOC Bridge window mode
+// TOC Preemie reset request
 // TOC SETUP
 // TOC  Register WHAT messages for reception
 // TOC LOOP
@@ -286,6 +289,57 @@ void WHAT_SetAppResetRoutine(WHAT_AppResetRoutine _routine)
 void WHAT_SetAppForgetRoutine(WHAT_AppForgetRoutine _routine)
 {
   _appForgetRoutine = _routine;
+}
+// TOC Monitor tap
+// Ring + hook for the monitor tap (see WHAT_Experiment.h). The hook
+// runs in RX_WHAT on every received frame, before any PAN or
+// destination filtering, and copies the frame verbatim. No policy
+// here: the app drains and decides.
+WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];
+uint8_t gblTapWrite = 0;
+uint8_t gblTapRead = 0;
+static bool _tapEnabled = false;
+void WHAT_SetTapEnabled(bool _enabled)
+{
+  _tapEnabled = _enabled;
+}
+static void WHAT_TapDump(void)
+{
+  if (!_tapEnabled) return;
+  WHAT_TapFrame *_frame = &gblTapRing[gblTapWrite];
+  _frame->panID = gblQueues.rxPacket.pan_id;
+  _frame->source = gblQueues.rxPacket.sourceaddress;
+  _frame->destination = gblQueues.rxPacket.destination;
+  uint8_t _length = gblQueues.rxPacket.payload[0];
+  if (_length > NUM_PAYLOAD_BYTES) _length = NUM_PAYLOAD_BYTES;
+  _frame->length = _length;
+  for (uint8_t _i = 0; _i < _length; _i++)
+    _frame->payload[_i] = gblQueues.rxPacket.payload[_i];
+  _frame->rssi = gblQueues.rxPacket.rssi;
+  _frame->lqi = gblQueues.rxPacket.lqi;
+  gblTapWrite++;
+  if (gblTapWrite >= WHAT_TAP_RING_DEPTH) gblTapWrite = 0;
+}
+// TOC Bridge window mode
+// Window gate (see WHAT_Experiment.h): never found, never local
+// allow. Checked at the founding tiebreak and at the member
+// button-allow / replacement-arming sites in WHAT_StateCheck.
+static bool _bridgeWindowMode = false;
+void WHAT_SetBridgeWindowMode(bool _enabled)
+{
+  _bridgeWindowMode = _enabled;
+}
+// TOC Preemie reset request
+// Door into the existing reset ritual for apps without a
+// hold-at-power button (C6 virtual button, Dec 12, 2026). Only
+// arms the ritual: the state machine still requires hold, release,
+// press on gblMailbox.networkButton, then runs the abandon
+// handshake (bounded retries, wipe, whoami survives).
+bool WHAT_RequestPreemieReset(void)
+{
+  if (mySourceAddress == 0xFFFF) return false;   // Already a preemie.
+  gblMailbox.networkState = CHECK_PREEMIE_RESET;
+  return true;
 }
 // TOC Message type
 WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
@@ -1134,6 +1188,7 @@ void RX_WHAT (void)
   static uint8_t _st_RxbufferIndex = 0;
   if (WHAT_Buffer_RX(gblQueues.rxPacket,_st_RxbufferIndex) )
   { //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
+    WHAT_TapDump();   // Monitor tap: copy every received frame, unfiltered, before any policy (no-op unless the app enabled it).
     #ifdef RX_MONITOR
     Serial.print(F("\nRx WHAT"));
     #endif
@@ -2967,6 +3022,13 @@ void WHAT_StateCheck(void)
               // first random value) re-roll and sit the round out; the next exchange compares
               // fresh values, with the random pools by then stirred apart by radio noise.
               bool _ThisDeviceFounds = true;
+              if (_bridgeWindowMode)
+              {
+                _ThisDeviceFounds = false;  // Bridge window mode: never found - keep searching, join an existing network when allowed.
+                #ifdef CHILD_MONITOR
+                  Serial.println(F("window mode - not founding"));
+                #endif
+              }
               if (gblJoining.heardTempID == gblJoining.tempID)
               {
                 gblJoining.tempID = (uint16_t)WHAT_Random32();  // Re-roll my temp ID.
@@ -3597,7 +3659,7 @@ void WHAT_StateCheck(void)
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-         if (gblMailbox.networkButton == HIGH) // Button is active high.
+         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode) // Button is active high. Window mode: a bridge never button-allows.
          {
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
             _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -3626,7 +3688,7 @@ void WHAT_StateCheck(void)
          // from another member can never give away my lost slot), and the
          // button press above has already broadcast the allow the preemie
          // needs in order to accept at all.
-         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && (WHAT_IndicatedLostChild() != 0xFF))
+         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && (WHAT_IndicatedLostChild() != 0xFF))
          {
              gblJoining.replaceOffer = true;
              gblJoining.replaceSlot = WHAT_IndicatedLostChild();
@@ -3635,7 +3697,7 @@ void WHAT_StateCheck(void)
              #endif
              gblMailbox.networkState = WHAT_PRE_NEW_CHILD_OFFER; //
          }
-         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  (gblMailbox.networkButton == HIGH))
+         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode))
          {
            // if THIS device or another device allowed a child to join, change to that state.
            gblJoining.replaceOffer = false;  // PROPOSED (Nov 25, 2026): an ordinary offer attempt - make sure no stale replacement arming survives into it.

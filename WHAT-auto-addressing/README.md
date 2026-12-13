@@ -1,17 +1,25 @@
 # WHAT-auto-addressing
 
-**Leading line: `WHAT_RemoteControlIdentity`** (Dec 2, 2026, Gary's ruling).
-The WHAT base + RemoteControl app with the identity feature (WHOAMI /
-abilities census and over-the-air rename) and the topic-sliced monitors.
-All new WHAT work happens in this folder.
+**Forward platform: ESP32-C6** (Gary, Dec 12, 2026 evening). The
+Nano/MRF24J40 hardware is put away; all Nano-specific material
+moved byte-for-byte to `Archive/Nano-2026-12-12/` (index README
+there, original paths preserved). Nothing was deleted.
 
-**`WHAT_RemoteControlFullLink` - FROZEN** (Dec 3, 2026). The fallback
-line, bench-proven Nov 30, 2026. Do not edit it; the Identity folder is
-where development lives. Gary's `Frozen.ino` tab inside the sketch says
-the same thing if the folder is ever opened in Arduino.
+Forward tree:
+- `experiment-app-registry/` — WHAT_Experiment library (v1.6.0)
+  plus WHAT_C6_Range and WHAT_C6_SerialBridge examples. Start
+  with its README.
+- `WHAT_C6/`, `WHAT_C6_Range/` — live-library C6 apps.
+- `library/WHAT/` — dual-platform library core + RemoteControl_C6
+  example (MRF driver dormant inside, architecture-guarded).
+- `rebuild/WHAT_SerialBridge/PC/` — PC bridge server +
+  configurator page; works with the C6 bridge unchanged
+  (TAP/SEND serial protocol v1).
+- `Hardware/` — C6 board/pinouts/datasheets + shared parts.
+- `Archive/` — history, including the Nano era above.
 
-Other folders:
-- `WHAT_Remote` - the plain-remote app line (the master the Teensy line copies).
-- `WHAT_Teensy` - the Teensy app line.
-- `Libraries` - shared Arduino libraries, including Gary's modified mrf24j_G.
-- `Hardware` - KiCad board projects and datasheets (added by Gary, Dec 3, 2026).
+Board selection (Gary): **ESP32C6 Dev Module**, USB CDC On Boot
+Enabled, 115200 baud. Temporary serial virtual network button
+(p/r/a/h) is in both C6 examples until real button hardware is
+connected — BOOT-at-power is download mode, so the abandon
+gesture needs the stand-in.

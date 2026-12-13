@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121204   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121205   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -49,6 +49,7 @@
 // TOC Temperature
 // TOC IO setup
 // TOC Network button and light
+// TOC Virtual button
 // TOC Supply voltage
 // TOC Read inputs
 // TOC PWM outputs
@@ -66,8 +67,11 @@
 // found/join a WHAT network and trade messages with MRF nodes.
 //
 // BUILD SETTINGS (Arduino IDE, esp32 package 3.3.x):
-//   Board: "ESP32C6 Dev Module" (or "MakerGO ESP32 C6 SuperMini" if your
-//          board list has it - either describes this hardware)
+//   Board: "ESP32C6 Dev Module" - Gary's selection on his Super
+//          Minis (COM5, works since Dec 10, 2026). Do not switch
+//          boards for this sketch; local compiles also run under
+//          "MakerGO ESP32 C6 SuperMini" as an equivalent, sizes
+//          may differ slightly.
 //   USB CDC On Boot: Enabled   <-- without this, Serial goes to the
 //          UART0 pins and the USB Serial Monitor stays empty
 //   Serial Monitor: 115200 baud
@@ -307,6 +311,7 @@ void setup() {
   Setup_LinkTable();   // Hand table storage+callbacks to WHAT_Experiment before WHAT_begin().
   WHAT_begin();
   Serial.println("WHAT_Began");
+  Serial.println(F("Virtual button (temporary): p=press/hold r=release a=abandon h=help"));
   // CMD_COLOR00_05 is a seat in this app's registry (App message registry above) - no RegisterWHATMessage in the experiment split.
 
   Setup_Tmptr();
@@ -331,6 +336,7 @@ void setup() {
 // *********************************************************************
 // TOC Loop
 void loop() {
+  Loop_VirtualButton();   // TEMPORARY serial virtual network button (see below).
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
   Loop_RangeLight();
   Loop_RangeBeacon();  // RANGE TEST: a heard CMD_COLOR paints the pixel over the network light.
@@ -511,11 +517,81 @@ void Setup_COMM(void)
 // *********************************************************************
 // ***************  Loop Routines **************************************
 // *********************************************************************
+// TOC Virtual button
+// TEMPORARY VIRTUAL NETWORK BUTTON (Dec 12, 2026, Gary): the C6
+// BOOT button works as the network button after boot, but the
+// hold-at-power preemie-reset/abandon gesture enters download
+// mode, so until real hardware is connected the serial monitor is
+// a second button. Single keys, no Enter needed:
+//   p = virtual press and HOLD (link ritual hold, net allow press)
+//   r = virtual release
+//   a = abandon: auto-plays hold-release-press into the library
+//       reset ritual (bounded ABANDON retries, wipe, whoami
+//       survives, link entries cleared)
+//   h = print this help
+// The virtual state ORs into gblMailbox.networkButton alongside
+// the physical BOOT button. Remove this whole section (and its
+// loop call + mailbox OR) when a real button is wired.
+bool gblVirtualButtonDown = false;
+static uint8_t _st_abandonStep = 0;        // 0 idle; 1 holding; 2 released; 3 re-pressed.
+static unsigned long _st_abandonAt = 0;
+void VirtualButton_PrintHelp(void)
+{
+  Serial.println(F("Virtual button (temporary): p=press/hold r=release a=abandon h=help"));
+}
+void Loop_VirtualButton(void)
+{
+  // Abandon auto-gesture sequencer: hold 800 ms, release 800 ms,
+  // press 800 ms, release - the physical ritual, played by timer.
+  if (_st_abandonStep != 0 && millis() >= _st_abandonAt)
+  {
+    _st_abandonStep++;
+    _st_abandonAt = millis() + 800;
+    if (_st_abandonStep == 2) gblVirtualButtonDown = false;       // Release.
+    else if (_st_abandonStep == 3) gblVirtualButtonDown = true;   // Press again.
+    else { gblVirtualButtonDown = false; _st_abandonStep = 0; }   // Done.
+  }
+  while (Serial.available() > 0)
+  {
+    char _c = (char)Serial.read();
+    if (_c == 'p' || _c == 'P')
+    {
+      gblVirtualButtonDown = true;
+      Serial.println(F("Virtual button: DOWN (r releases)"));
+    }
+    else if (_c == 'r' || _c == 'R')
+    {
+      gblVirtualButtonDown = false;
+      Serial.println(F("Virtual button: up"));
+    }
+    else if (_c == 'a' || _c == 'A')
+    {
+      gblVirtualButtonDown = true;   // Held BEFORE arming: the ritual samples the button first.
+      if (WHAT_RequestPreemieReset())
+      {
+        _st_abandonStep = 1;
+        _st_abandonAt = millis() + 800;
+        Serial.println(F("Abandon: hold-release-press playing - watch for preemie restored"));
+      }
+      else
+      {
+        gblVirtualButtonDown = false;
+        Serial.println(F("Abandon: already a preemie, nothing to abandon"));
+      }
+    }
+    else if (_c == 'h' || _c == 'H' || _c == '?')
+    {
+      VirtualButton_PrintHelp();
+    }
+    // Any other key is ignored silently.
+  }
+}
+
 // TOC Network button and light
 void Loop_Network_Button_Light(void)
 {
   static uint8_t _LastNetworkStateColor = WHAT_LIGHT_OFF;
-  gblMailbox.networkButton = !digitalRead(b_BUTTON_PIN);   // Button is active LOW.
+  gblMailbox.networkButton = (!digitalRead(b_BUTTON_PIN)) || gblVirtualButtonDown;   // Button is active LOW; virtual button ORs in (temporary).
 
   if(_LastNetworkStateColor != gblMailbox.networkStateColor )
   {

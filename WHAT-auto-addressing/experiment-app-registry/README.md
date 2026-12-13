@@ -1,17 +1,20 @@
 # WHAT experiment — ESP32-C6 forward; Nano archived Dec 12, 2026
 
 Summary first: Gary's decision Dec 12, 2026 evening — set the Nano
-aside, archive the Nano stuff, continue WHAT forward on the
-ESP32-C6. This folder is that forward path: the `WHAT_Experiment`
-library (v1.5.0, base 26121203) plus one example,
-`WHAT_C6_Range`, which is both beacon and light, so two C6 units
-form the complete range/link test pair with no Nano in the loop.
-The Nano example moved byte-for-byte to `Archive/Nano-2026-12-12/`
-in this folder; nothing was deleted. Live
-`WHAT-auto-addressing/library/`, `rebuild/`, the live range apps,
-and the existing Archive outside this folder were NOT touched by
-this change — they remain witnesses/history. Everything in this
-push is inside `WHAT-auto-addressing/experiment-app-registry/`.
+aside, archive ALL the Nano stuff, continue WHAT forward on the
+ESP32-C6. His Nano hardware is put away. This folder is the
+forward path: the `WHAT_Experiment` library (v1.6.0, base
+26121205) plus two examples, `WHAT_C6_Range` (beacon + light, so
+two C6 units form the complete range/link pair) and
+`WHAT_C6_SerialBridge` (the PC bridge, ported from the Nano app —
+the TAP/SEND serial protocol is unchanged, so the PC server and
+configurator page needed no changes). All Nano/MRF material
+outside Archive moved byte-for-byte to
+`WHAT-auto-addressing/Archive/Nano-2026-12-12/` (140 files, index
+README there); nothing was deleted. A temporary serial virtual
+network button (p/r/a/h) is in both C6 examples until real button
+hardware is connected, because BOOT-at-power is download mode and
+the hold-at-power abandon gesture cannot run on a C6.
 
 Why: the library-held-table mechanism does not fit the Nano
 (archived example: 32,284 flash vs 30,720 max, 1,564 over; 1,833
@@ -32,13 +35,25 @@ entries (including RGB endpoint 3); it is never directed.
   `WHAT_Experiment_FullLink.h`) so the IDE cannot silently pick
   live WHAT. `src/WHAT.cpp` + `src/WHAT_FullLink.cpp` + radio
   seam/drivers.
-- `library/WHAT_Experiment/examples/WHAT_C6_Range/` — the forward
-  example (v26121204): ESP32-C6 range light + beacon in one app.
-  Broadcasts `CMD_COLOR00_05` every 250 ms cycling
-  red/green/blue/white, paints the onboard WS2812 only when an
-  explicit RGB entry links that sender, FET entries, ritual lamp
-  stand-down, `Serial.setTxTimeoutMs(0)` kept. Two C6 units =
-  full pair test.
+- `library/WHAT_Experiment/examples/WHAT_C6_Range/` — range light
+  + beacon in one app (v26121205). Broadcasts `CMD_COLOR00_05`
+  every 250 ms cycling red/green/blue/white, paints the onboard
+  WS2812 only when an explicit RGB entry links that sender, FET
+  entries, ritual lamp stand-down, `Serial.setTxTimeoutMs(0)`
+  kept. Two C6 units = full pair test. Temporary virtual button:
+  serial keys p (press/hold), r (release), a (abandon
+  auto-gesture), h (help), OR'd with the physical BOOT button.
+- `library/WHAT_Experiment/examples/WHAT_C6_SerialBridge/` — PC
+  serial bridge (v26121206), ported from the archived Nano
+  `WHAT_SerialBridge`. Same protocol v1: TAP lines out, SEND lines
+  in, 115200 baud; `bridge_server.py` + configurator page (kept
+  forward at `rebuild/WHAT_SerialBridge/PC/`) work unchanged.
+  Window mode handed to the library: never founds, never
+  button-allows. Link table handed over (32 entries) with
+  validate-refuses-all and a no-op match callback — a window has
+  no outputs. Temporary virtual-button keys ride as single-char
+  non-SEND lines (p/r/a/h) the PC server never sends; while the
+  server holds the port, stop it to type keys from a terminal.
 - `Archive/Nano-2026-12-12/` — archived Nano/MRF example +
   archive README explaining the move. History/witness, not the
   forward path.
@@ -126,29 +141,57 @@ Compile guards (in the header, when the app defines
 `APP_LINK_ENTRIES` before including it): above 32 is an `#error`
 (raise deliberately); EEPROM overflow is an `#error`.
 
-## Compile result (this push, verified locally)
+## Compile results (this push, verified locally)
 
-- `WHAT_C6_Range`, MakerGO ESP32-C6 SuperMini, FQBN
-  `esp32:esp32:makergo_c6_supermini:CDCOnBoot=cdc`:
-  **390,612 flash (29% of 1,310,720) / 25,324 RAM (7%)** —
-  unchanged from the pre-archive build; the archive move and the
-  one comment correction cost nothing. Verbose build confirms only
-  `WHAT_Experiment` 1.5.0 resolved (no live WHAT, no `mrf24j_G`).
-- TOC check: C6 example 46 entries, 0 single-occurrence; archived
-  Nano example 50 entries, 0 single-occurrence.
+Board selection: Gary uses **ESP32C6 Dev Module** (COM5, USB CDC
+On Boot Enabled) on his Super Minis — that works, do not switch.
+Local compiles run both that FQBN
+(`esp32:esp32:esp32c6:CDCOnBoot=cdc`) and MakerGO ESP32-C6
+SuperMini as an equivalent; sizes differ by 40 flash bytes.
+
+- `WHAT_C6_Range` (Dev Module): **391,578 flash (29%) / 25,668
+  RAM (7%)**. MakerGO: 391,618 / 25,668.
+- `WHAT_C6_SerialBridge` (Dev Module): **379,156 flash (28%) /
+  25,468 RAM (7%)**. MakerGO: 379,196 / 25,468.
+- Verbose builds confirm only `WHAT_Experiment` 1.6.0 resolved
+  (no live WHAT, no `mrf24j_G`).
+- TOC check: both examples 0 single-occurrence entries; new
+  library entries (Monitor tap, Bridge window mode, Preemie reset
+  request) paired list+site. Pre-existing cross-file singles in
+  WHAT.cpp/WHAT_Experiment.h unchanged. No TEMP tokens.
 - Nothing here is hardware-verified yet. No hardware was flashed
   for this push.
+
+## Temporary virtual button (both C6 examples)
+
+BOOT works as the network button after boot, but hold-at-power
+enters download mode, so the abandon gesture needs a stand-in
+until real hardware is wired. Serial keys (Range: single keys, no
+Enter; Bridge: single-char lines + Enter, terminal only while
+the PC server is stopped):
+
+- `p` — virtual press and hold (link ritual hold, net allow)
+- `r` — virtual release
+- `a` — abandon: auto-plays hold-release-press into the library
+  reset ritual (bounded ABANDON retries, wipe, whoami survives,
+  link entries cleared); watch for "preemie restored"
+- `h` — help
+
+Remove the Virtual button sections when a real button is
+connected. Library door: `WHAT_RequestPreemieReset()`.
 
 ## Bench next step (one step at a time)
 
 Pull, copy `library/WHAT_Experiment` beside live WHAT (replace the
 older experiment copy, not live WHAT), compile `WHAT_C6_Range`
-(MakerGO C6 SuperMini, USB CDC On Boot enabled), expect about
-390,612 / 25,324 and no live WHAT in the library list. Then flash
-ONE C6 unit and report: boot squawk version, `LinkTbl:` report
-(migrated/blank, 32 entries, used count), whoami survives, returns
-NetAlive without re-join. Score every observable before calling
-it a pass; link/unlink/relink and the second C6 come after.
+with your usual **ESP32C6 Dev Module** selection (USB CDC On Boot
+Enabled), expect about 391,578 / 25,668 and no live WHAT in the
+library list. Then flash ONE C6 unit and report: boot squawk
+version (base v26121205), `LinkTbl:` report (migrated/blank, 32
+entries, used count), whoami survives, returns NetAlive without
+re-join, virtual-button help line at boot. Score every observable
+before calling it a pass; link/unlink/relink, the bridge unit,
+and the second C6 come after.
 
 ## Open items (each with a home: this list)
 
@@ -164,8 +207,10 @@ it a pass; link/unlink/relink and the second C6 come after.
   range walk (the Nano-vs-C6 range baseline question now becomes
   C6-vs-C6 plus extender/whip-antenna options, e.g.
   ESP32-C6-WROOM-1U).
-- C6 preemie-reset gesture still open (BOOT-at-power is download
-  mode). Identify stagger collides for addresses sharing a low
+- C6 preemie-reset gesture: temporary serial virtual button
+  (p/r/a/h) stands in until real button hardware is connected;
+  a physical gesture is still undesigned (BOOT-at-power is
+  download mode). Identify stagger collides for addresses sharing a low
   nibble (address % 16 × 150 ms). Whole-table CRC failure loads
   blank — one torn SET can lose the whole table, accepted for
   now. Directed registration gates command ID, not sender.
