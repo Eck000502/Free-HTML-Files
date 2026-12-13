@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121205   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121206   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -259,7 +259,7 @@ void Setup_LinkTable(void)
 #define RGB_LED_PIN 8     // Onboard WS2812 RGB LED - the network light, no wiring.
 #define LAMP_LEVEL 96     // WS2812 brightness 0-255. Full 255 is blinding on a bench; Gary's call to raise it.
 #define WHITE_RED_PERCENT 12   // White balance (Ben's calibration, Nov 26, 2026): red scaled so white reads white, not red.
-#define YELLOW_RED_PERCENT 50   // Yellow balance (Gary's bench calibration, Nov 29, 2026) for the Amber alert.
+#define YELLOW_GREEN_PERCENT 40   // Amber balance, recalibrated for the C6 WS2812 (Gary, Dec 12, 2026): the old Nano discrete-LED mix (red 50%, green 100%) read green on these; true amber is red full, green 40%.
 
 uint16_t analog_mV1 = 0xFFFF;   // Millivolts at the input pin
 uint16_t analog_mV2 = 0xFFFF;
@@ -597,8 +597,9 @@ void Loop_Network_Button_Light(void)
   {
     _LastNetworkStateColor = gblMailbox.networkStateColor;
     // C6 PORT: the lamp is the onboard WS2812, driven by rgbLedWrite.
-    // Same colors and same red-balance percents as the Nano's discrete
-    // RGB; LAMP_LEVEL is the overall brightness.
+    // Same color meanings as the Nano's discrete RGB, but the Amber
+    // mix is recalibrated for the WS2812 (see YELLOW_GREEN_PERCENT);
+    // LAMP_LEVEL is the overall brightness.
     switch(gblMailbox.networkStateColor)
     {
       case WHAT_LIGHT_OFF:
@@ -617,7 +618,7 @@ void Loop_Network_Button_Light(void)
         rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, LAMP_LEVEL);
         break;
       case WHAT_LIGHT_YELLOW:
-        rgbLedWrite(RGB_LED_PIN, (YELLOW_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, 0);
+        rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, (YELLOW_GREEN_PERCENT * LAMP_LEVEL) / 100, 0);   // Amber: red full, green 40% (Dec 12, 2026 WS2812 recalibration).
         break;
       default:
         Serial.print("Invalid Light State : 0x");Serial.println(gblMailbox.networkStateColor,HEX);

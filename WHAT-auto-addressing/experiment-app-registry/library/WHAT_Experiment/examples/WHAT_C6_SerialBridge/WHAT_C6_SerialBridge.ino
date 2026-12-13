@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26121206   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26121207   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -179,7 +179,7 @@ void Setup_LinkTable(void)
 #define RGB_LED_PIN 8     // Onboard WS2812 RGB LED - the network light.
 #define LAMP_LEVEL 96     // WS2812 brightness 0-255, same as the C6 Range app.
 #define WHITE_RED_PERCENT 12   // White balance (Ben's calibration): red scaled so white reads white.
-#define YELLOW_RED_PERCENT 50  // Yellow balance (Gary's bench calibration) for the Amber alert.
+#define YELLOW_GREEN_PERCENT 40  // Amber balance, recalibrated for the C6 WS2812 (Gary, Dec 12, 2026): the old Nano discrete-LED mix (red 50%, green 100%) read green on these; true amber is red full, green 40%.
 
 // *********************************************************************
 // *********************************************************************
@@ -234,7 +234,7 @@ void Loop_Network_Light(void)
       case WHAT_LIGHT_GREEN:  rgbLedWrite(RGB_LED_PIN, 0, LAMP_LEVEL, 0); break;
       case WHAT_LIGHT_BLUE:   rgbLedWrite(RGB_LED_PIN, 0, 0, LAMP_LEVEL); break;
       case WHAT_LIGHT_WHITE:  rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, LAMP_LEVEL); break;
-      case WHAT_LIGHT_YELLOW: rgbLedWrite(RGB_LED_PIN, (YELLOW_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, 0); break;
+      case WHAT_LIGHT_YELLOW: rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, (YELLOW_GREEN_PERCENT * LAMP_LEVEL) / 100, 0); break;   // Amber: red full, green 40%.
       default:
         Serial.print(F("Invalid Light State : 0x")); Serial.println(gblMailbox.networkStateColor, HEX);
         gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
