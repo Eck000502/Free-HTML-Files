@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26121203   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121204   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT_Experiment.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_Experiment_FullLink.h"   // -This routine- as part of the WHAT system.

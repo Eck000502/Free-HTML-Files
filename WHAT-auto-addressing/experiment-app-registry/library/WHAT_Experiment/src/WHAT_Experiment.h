@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_EXPERIMENT_h
 #define __WHAT_EXPERIMENT_h
-#define WHAT_SOFTWARE_VERSION 26121205   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
+#define WHAT_SOFTWARE_VERSION 26121206   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -146,7 +146,7 @@ void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector);
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it. DIALED OFF (Dec 8, 2026, Gary): Silver needs the room - verification rides the bridge TAP log (the wire itself), and every unit squawks its whoami + abilities once at power-on.
 //#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too. DIALED OFF (Dec 8, 2026, Gary): with CHILD_MONITOR - the boot squawk carries the identity the boot census used to print.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
-//#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
+#define LINK_MONITOR 1   // DIAGNOSTIC ON (Dec 12, 2026 evening): all-C6 link ritual failed on bench; C6 has room, log must tell story. Comment out for production.   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
 //#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
 //#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
@@ -651,7 +651,7 @@ extern WHAT_Queues gblQueues;   // (Library conversion, Dec 9, 2026: declared ex
 // directed/config + the broadcast data messages the link decoder
 // understands. The app's directed registry (below) is separate and
 // default-deny: no seat, no delivery.
-#define WHAT_MAC_REGISTRY_ENTRIES 28
+#define WHAT_MAC_REGISTRY_ENTRIES 32   // FIX (Dec 12, 2026 bench): base registers 25 + FullLink 4 = 29 seats; 28 refused REMOVE_FULL_LINK (boot overflow print) and broke unlink reception. Live library carries 32.
 #define NUM_MAX_MESSAGE_REGISTRATIONS WHAT_MAC_REGISTRY_ENTRIES   // Old name, kept for compatibility.
 // TOC Message type
 // Type field up top (Dec 12, 2026, Gary's model): the library polls

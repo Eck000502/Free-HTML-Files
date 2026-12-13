@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121205
+#define WHAT_NETWORK_VERSION 26121206
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.

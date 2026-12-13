@@ -3,8 +3,8 @@
 Summary first: Gary's decision Dec 12, 2026 evening — set the Nano
 aside, archive ALL the Nano stuff, continue WHAT forward on the
 ESP32-C6. His Nano hardware is put away. This folder is the
-forward path: the `WHAT_Experiment` library (v1.6.0, base
-26121205) plus two examples, `WHAT_C6_Range` (beacon + light, so
+forward path: the `WHAT_Experiment` library (v1.6.1, base
+26121206) plus two examples, `WHAT_C6_Range` (beacon + light, so
 two C6 units form the complete range/link pair) and
 `WHAT_C6_SerialBridge` (the PC bridge, ported from the Nano app —
 the TAP/SEND serial protocol is unchanged, so the PC server and
@@ -15,6 +15,22 @@ README there); nothing was deleted. A temporary serial virtual
 network button (p/r/a/h) is in both C6 examples until real button
 hardware is connected, because BOOT-at-power is download mode and
 the hold-at-power abandon gesture cannot run on a C6.
+
+Diagnostic build Dec 12, 2026 evening (v1.6.1 / base 26121206):
+first all-C6 link ritual did not complete per spec. Clear bug
+found and fixed: registry seats were 28, but base registers 25
+messages and FullLink 4 more (29) — the boot "Message Reception
+buffer Overflow" print was REMOVE_FULL_LINK registration being
+refused, breaking unlink reception. Seats restored to 32 (live
+library value). LINK_MONITOR is ON in this build so the bench
+log narrates Tx/Rx request/accept/remove, peer and timeouts;
+comment it out in WHAT_Experiment.h for production. Repeat:
+flash both C6 units, hold initiator BOOT full 5 s (green
+flashing, then blue/green), release, press second unit BOOT
+once — expect both solid green ~5 s, NetAlive, both stepping
+colors. Then initiate from either unit (other flashes green =
+already linked), press other — both red ~5 s, colors stop.
+Send the initiator log either way.
 
 Why: the library-held-table mechanism does not fit the Nano
 (archived example: 32,284 flash vs 30,720 max, 1,564 over; 1,833
@@ -149,11 +165,11 @@ Local compiles run both that FQBN
 (`esp32:esp32:esp32c6:CDCOnBoot=cdc`) and MakerGO ESP32-C6
 SuperMini as an equivalent; sizes differ by 40 flash bytes.
 
-- `WHAT_C6_Range` (Dev Module): **391,578 flash (29%) / 25,668
+- `WHAT_C6_Range` (Dev Module): **392,818 flash (29%) / 25,700
   RAM (7%)**. MakerGO: 391,618 / 25,668.
-- `WHAT_C6_SerialBridge` (Dev Module): **379,156 flash (28%) /
+- `WHAT_C6_SerialBridge` (Dev Module): **380,262 flash (29%) /
   25,468 RAM (7%)**. MakerGO: 379,196 / 25,468.
-- Verbose builds confirm only `WHAT_Experiment` 1.6.0 resolved
+- Verbose builds confirm only `WHAT_Experiment` 1.6.1 resolved
   (no live WHAT, no `mrf24j_G`).
 - TOC check: both examples 0 single-occurrence entries; new
   library entries (Monitor tap, Bridge window mode, Preemie reset
@@ -185,9 +201,9 @@ connected. Library door: `WHAT_RequestPreemieReset()`.
 Pull, copy `library/WHAT_Experiment` beside live WHAT (replace the
 older experiment copy, not live WHAT), compile `WHAT_C6_Range`
 with your usual **ESP32C6 Dev Module** selection (USB CDC On Boot
-Enabled), expect about 391,578 / 25,668 and no live WHAT in the
+Enabled), expect about 392,818 / 25,700 and no live WHAT in the
 library list. Then flash ONE C6 unit and report: boot squawk
-version (base v26121205), `LinkTbl:` report (migrated/blank, 32
+version (base v26121206), `LinkTbl:` report (migrated/blank, 32
 entries, used count), whoami survives, returns NetAlive without
 re-join, virtual-button help line at boot. Score every observable
 before calling it a pass; link/unlink/relink, the bridge unit,
