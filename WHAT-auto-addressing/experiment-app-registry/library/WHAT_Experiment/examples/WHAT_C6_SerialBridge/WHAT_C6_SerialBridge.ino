@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26121207   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26121208   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -398,14 +398,17 @@ void Bridge_RunLine(char *_line, bool _overflow)
 // PAN is ours, or the frame rode the broadcast PAN (0xFFFF - how
 // PAN-less joining units knock). Passing frames print as
 // protocol-v1 TAP lines; non-passing frames are silently skipped.
-// NON-BLOCKING DRAIN: at most ONE line is printed per call, and
+// NON-BLOCKING DRAIN: at most FOUR lines are printed per call
+// (Dec 12, 2026: one line per loop let dump+color bursts lap the
+// ring; four keeps up without letting prints own the loop), and
 // Serial.setTxTimeoutMs(0) means a full USB buffer drops the print
 // instead of stalling the loop - the tap must never slow the
 // network down. If the ring wraps first, that line is lost, by
 // design; the ring is 8 deep on the C6 (the Nano bridge ran 3).
 void App_TapPrint(void)
 {
-  while (gblTapRead != gblTapWrite)
+  uint8_t _printed = 0;
+  while ((gblTapRead != gblTapWrite) && (_printed < 4))
   { // The ring has grown since our last cycle: pull the next frame.
     WHAT_TapFrame *_frame = &gblTapRing[gblTapRead];
     bool _pass = (gblNetwork.panID == 0xFFFF) || (_frame->panID == gblNetwork.panID) || (_frame->panID == GLOBAL_PANID);
@@ -428,7 +431,7 @@ void App_TapPrint(void)
       Serial.print(_frame->payload[_i], HEX);
     }
     Serial.println();
-    return; // One printed line per pass, by design.
+    _printed++;
   }
 }
 

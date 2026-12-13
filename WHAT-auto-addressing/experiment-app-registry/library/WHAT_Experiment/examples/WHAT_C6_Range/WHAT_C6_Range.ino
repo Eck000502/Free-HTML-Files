@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121206   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121207   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size

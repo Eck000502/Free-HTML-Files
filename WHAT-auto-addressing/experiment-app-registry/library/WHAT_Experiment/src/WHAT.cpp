@@ -385,6 +385,7 @@ static uint16_t _linkDumpTo = 0xFFFF;
 static uint8_t _linkDumpNext = 0;
 static unsigned long _linkDumpAt = 0;
 static bool _linkDumpActive = false;
+static bool _linkDumpSingle = false;   // Selector named one entry: reply that entry, then the marker.
 static bool _LinkEntryValid(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
   if ((_output >= 16) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 8)) return false;
@@ -718,7 +719,13 @@ static void Tx_REPLY_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry)
     _WHAT_Tx_Packet.payload[_index + 3] = 0xFF;
     _WHAT_Tx_Packet.payload[_index + 4] = 0xFF; _WHAT_Tx_Packet.payload[_index + 5] = 0xFF;
     _WHAT_Tx_Packet.payload[_index + 6] = 0; _WHAT_Tx_Packet.payload[_index + 7] = 0;
-    _WHAT_Tx_Packet.payload[_index + 8] = 0; _WHAT_Tx_Packet.payload[_index + 9] = 0;
+    // End marker carries the counts (Dec 12, 2026): channel byte =
+    // entries in use, flags byte = table capacity. A reader can now
+    // KNOW a dump is complete (heard used-count entries + marker)
+    // instead of needing two identical dumps to agree, and can repair
+    // a short dump by asking for just the missing entry numbers.
+    _WHAT_Tx_Packet.payload[_index + 8] = _LinkUsedCount();
+    _WHAT_Tx_Packet.payload[_index + 9] = _linkCount;
   }
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
@@ -733,16 +740,18 @@ static void Rx_GET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
   else if (_pkt.destination != mySourceAddress) return;
   _linkDumpTo = _pkt.sourceaddress;
   _linkDumpNext = (_selector == 0xFF) ? 0 : _selector;
+  _linkDumpSingle = (_selector != 0xFF);   // One entry asked = one entry + marker (repair asks), not selector-to-end.
   _linkDumpAt = millis() + (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS;
   _linkDumpActive = true;
 }
 static void _LinkDumpCheck(void)
 {
   if (!_linkDumpActive || ((long)(millis() - _linkDumpAt) < 0)) return;
-  while ((_linkDumpNext < _linkCount) && (_linkEntries[_linkDumpNext].source == 0xFFFF)) _linkDumpNext++;
+  if (!_linkDumpSingle)
+    while ((_linkDumpNext < _linkCount) && (_linkEntries[_linkDumpNext].source == 0xFFFF)) _linkDumpNext++;
   Tx_REPLY_LINK_ENTRY_03(_linkDumpTo, _linkDumpNext);
   if (_linkDumpNext >= _linkCount) { _linkDumpActive = false; return; }
-  _linkDumpNext++;
+  _linkDumpNext = _linkDumpSingle ? _linkCount : _linkDumpNext + 1;   // Single ask: marker next.
   _linkDumpAt = millis() + LINK_REPLY_SPACING_MS;
 }
 void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
@@ -1162,9 +1171,12 @@ void Loop_WHAT(void)
    WHATHouseKeeping();
 
   // put your main code here, to run repeatedly:
-  Mrf24j_Loop();  //Physical Layer 
-  RX_WHAT();
-  Mrf24j_Loop();  //Physical Layer 
+  Mrf24j_Loop();  //Physical Layer
+  // Bounded drain (Dec 12, 2026): up to 4 received packets per loop
+  // pass, so a burst cannot lap the RX ring while the loop is busy
+  // elsewhere; bounded so receive can never starve the state machine.
+  for (uint8_t _rxDrain = 0; _rxDrain < 4; _rxDrain++) RX_WHAT();
+  Mrf24j_Loop();  //Physical Layer
 
   // EXPERIMENT (Dec 12, 2026): link dispatch and the GET reply
   // pacing run in the app loop now (App_LinkDispatch /

@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_EXPERIMENT_h
 #define __WHAT_EXPERIMENT_h
-#define WHAT_SOFTWARE_VERSION 26121206   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
+#define WHAT_SOFTWARE_VERSION 26121207   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -391,8 +391,19 @@ extern WHAT_Mailbox gblMailbox;   // (Library conversion, Dec 9, 2026: declared 
 //#define WHAT_TEMPORARY  // This device will only be part of the network for x days,and must re-new its membership.
 //#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
 //#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
+// Queue depths (Dec 12, 2026 readback-under-traffic catch): depth 3 was
+// Nano RAM thrift. Both rings overwrite silently when full and RX_WHAT
+// drains one packet per loop, so a burst (link dump replies inside color
+// traffic) could lap the consumer and vanish with no trace - the
+// configurator readback failed under what Gary rightly called LIGHT
+// traffic. The C6 has RAM to spare: 16 deep there, Nano keeps 3.
+#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
+#define TX_BUFFER_DEPTH 16
+#define RX_BUFFER_DEPTH 16
+#else
 #define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
 #define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
+#endif
 
 
 #ifdef AUTO_ADDRESSING
@@ -718,7 +729,11 @@ void WHAT_SetAppForgetRoutine(WHAT_AppForgetRoutine _routine);
 // design (the tap must never slow the network down). gblTapWrite is
 // owned by the LIBRARY hook; gblTapRead is owned by the APP drain.
 // Default OFF: an app that never enables it pays only the ring RAM.
-#define WHAT_TAP_RING_DEPTH 8   // Frames deep. C6 RAM is plentiful; the Nano bridge ran 3.
+#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
+#define WHAT_TAP_RING_DEPTH 32  // Frames deep (Dec 12, 2026: 8 lapped under dump+color bursts; C6 RAM is plentiful).
+#else
+#define WHAT_TAP_RING_DEPTH 8   // Frames deep. The Nano bridge ran 3.
+#endif
 struct WHAT_TapFrame
 {
   uint16_t panID = 0xFFFF;                // The frame's destination PAN.
