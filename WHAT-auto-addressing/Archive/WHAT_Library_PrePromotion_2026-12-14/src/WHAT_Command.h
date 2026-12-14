@@ -1,6 +1,6 @@
-#ifndef __WHAT_EXPERIMENT_COMMANDS_h_
-#define __WHAT_EXPERIMENT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26121201   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
+#ifndef __WHATCommands_h_
+#define __WHATCommands_h_
+#define WHAT_COMMAND_VERSION 26113002
 
 // ***************************
 // TableOfContents:

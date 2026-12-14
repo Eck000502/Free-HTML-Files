@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26121101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26121204   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -6,9 +6,9 @@
 // (Library conversion, Dec 9, 2026: the ritual's globals. Under sketch
 // concatenation they were defined in z_WHAT_FullLink.h; the header now
 // declares them extern and each is defined exactly once, here.)
+// TOC Global Variables
 WHAT_FullLink gblFullLink;
 WHAT_FullLinkRxFlags gblFullLinkRxFlags;
-bool WHAT_LinkFillFromPeer(uint16_t _peer);   // Legacy fallback, defined below.
 static WHAT_LinkAppRoutine _appLinkEstablished = NULL;
 static WHAT_LinkAppRoutine _appLinkRemoved = NULL;
 void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRoutine _removed)
@@ -16,15 +16,37 @@ void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRouti
   _appLinkEstablished = _established;
   _appLinkRemoved = _removed;
 }
+// TOC App link queries
+static WHAT_LinkAppQuery _appLinkPeerLinked = NULL;
+static WHAT_LinkAppBlankQuery _appLinkHasBlank = NULL;
+void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _peerLinked, WHAT_LinkAppBlankQuery _hasBlankEntry)
+{
+  _appLinkPeerLinked = _peerLinked;
+  _appLinkHasBlank = _hasBlankEntry;
+}
 static bool _AppLinkEstablished(uint16_t _peer)
 {
+  // EXPERIMENT (Dec 12, 2026): no legacy fallback fill - the table
+  // is the app's, so only the app routine may write entries. (The
+  // old WHAT_LinkFillFromPeer lives in the RemoteControl app now as
+  // App_LinkFillFromPeer, for any app that wants that pattern.)
   if (_appLinkEstablished) return _appLinkEstablished(_peer);
-  return WHAT_LinkFillFromPeer(_peer);   // Legacy fallback for apps not yet migrated to an app link routine.
+  return false;
 }
 static bool _AppLinkRemoved(uint16_t _peer)
 {
   if (_appLinkRemoved) return _appLinkRemoved(_peer);
-  return WHAT_LinkClearPeer(_peer);      // Legacy fallback: clear every entry naming the peer.
+  return false;
+}
+static bool _AppLinkPeerLinked(uint16_t _peer)
+{
+  if (_appLinkPeerLinked) return _appLinkPeerLinked(_peer);
+  return WHAT_LinkPeerLinked(_peer);   // Library holds the table now.
+}
+static bool _AppLinkHasBlankEntry(void)
+{
+  if (_appLinkHasBlank) return _appLinkHasBlank();
+  return WHAT_LinkHasBlankEntry();
 }
 
 // (Library conversion, Dec 9, 2026: prototypes for this file's own functions
@@ -36,8 +58,6 @@ void  Rx_ACCEPT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REJECT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Tx_REJECT_FULL_LINK_03 (void);
 void Rx_REMOVE_FULL_LINK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-bool WHAT_LinkPeerLinked(uint16_t _peer);
-bool WHAT_LinkFillFromPeer(uint16_t _peer);
 void  WHAT_HardwareSetup(void);
 void WHAT_HardwareCheck(void);
 
@@ -48,7 +68,7 @@ void WHAT_HardwareCheck(void);
 // TOC Loop
 // TOC Individual Recieve messages
 // TOC Individual Transmit messages
-// TOC Link entry helpers
+// TOC App link queries
 // TOC Link operations
 // TOC    This Device attempting to link to another device
 // TOC    Another device is attempting to link to this (or another) device
@@ -158,7 +178,8 @@ void Rx_REJECT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {  // This would be recieved if some other device started creating a link, but then timed out.
    gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
   gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
-   gblLink.commandedOutputs = _WHAT_Rx_Packet.payload[_index + 4];
+   // (Experiment Dec 12, 2026: the staged-outputs write that stood
+   // here went with the app table; the ritual needs no staging.)
    gblFullLinkRxFlags.f_REJECT_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
      Serial.println(F("Rx REJECT Link"));
@@ -194,55 +215,10 @@ void Rx_REMOVE_FULL_LINK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 }
 
 
-// TOC Link entry helpers
-// *****************
-// TOC Link entry helpers (Nov 27, 2026). These replace isLinkAvailable()
-// and the links[] array: the pairing machine's questions are now "is
-// there a blank entry", "does any entry name this peer", "fill entries
-// from this peer", "clear this peer's entries".
-// SPLIT (Nov 30, 2026): WHAT_LinkFirstBlankEntry and WHAT_LinkClearPeer
-// moved to z_WHAT.ino with the table; the two helpers below stayed with
-// the pairing ritual.
-bool WHAT_LinkPeerLinked(uint16_t _peer)
-{
-  if (_peer == 0xFFFF) return false;
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    if (gblLink.entries[_i].source == _peer) return true;
-  }
-  return false;
-}
-
-bool WHAT_LinkFillFromPeer(uint16_t _peer)
-{
-  // A full link: one entry per output, all naming the peer, watching
-  // CMD_PWM01_04, channels straight across, adopt behavior. An entry
-  // that already says exactly that is refreshed in place; otherwise
-  // the first blank entry is used. Returns true if at least one output
-  // got its entry (a nearly-full table fills what it can).
-  uint8_t _written = 0;
-  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-  {
-    uint8_t _slot = 0xFF;
-    for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-    {
-      if ((gblLink.entries[_i].output == _o) && (gblLink.entries[_i].source == _peer) && (gblLink.entries[_i].command == CMD_PWM01_04) && (gblLink.entries[_i].channel == _o + 1)) { _slot = _i; break; }
-    }
-    if (_slot == 0xFF) _slot = WHAT_LinkFirstBlankEntry();
-    if (_slot == 0xFF) break;  // Table full - the remaining outputs stay unlinked.
-    gblLink.entries[_slot].output = _o;
-    gblLink.entries[_slot].source = _peer;
-    gblLink.entries[_slot].command = CMD_PWM01_04;
-    gblLink.entries[_slot].channel = _o + 1;
-    gblLink.entries[_slot].flags = 0;
-    gblLink.entries[_slot].lastValue = 0xFF;
-    _written++;
-  }
-  if (_written > 0) _EEPROM_store_links();
-  return (_written > 0);
-}
-
-
+// (Experiment Dec 12, 2026: WHAT_LinkPeerLinked and
+// WHAT_LinkFillFromPeer moved to the app as App_LinkPeerLinked and
+// App_LinkFillFromPeer, beside the table they read/write. The ritual
+// asks through WHAT_SetLinkAppQueries instead.)
 // TOC Link operations
 // FIX (Nov 27, 2026): every deadline in this state machine runs on
 // gblFullLink.linkTimer, the link layer's own timer - never on
@@ -265,7 +241,7 @@ void WHAT_LinkCheck(void)
        { // If the button is held and this is NOT a preemie, start the linking process.
           // (Nov 27, 2026: the gate is now "a blank ENTRY exists" - the
           // table, not a peer slot, is what a new link consumes.)
-          if(WHAT_LinkFirstBlankEntry() != 0xFF)
+          if(_AppLinkHasBlankEntry())
           { //only move to the next phase if a link entry is available.
             gblFullLink.linkTimer = millis() + _WHAT_NEW_LINK_HELD_TIME_DELAY; // Network button must be held for a while before acting on the link.
            gblFullLink.state = WHAT_PRE_LINKING_INITIATED;  // This device is initiating a link
@@ -279,7 +255,7 @@ void WHAT_LinkCheck(void)
        }
       if (gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03)     // If another device wants to link to this device, the link will be initiated.
       {
-        if(WHAT_LinkFirstBlankEntry() != 0xFF)
+        if(_AppLinkHasBlankEntry())
         {
           gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03 = false; // Mark the reception flag as used so it is not duplicated.
           // Peer answer window = the initiator's request window (Dec 10,
@@ -414,7 +390,7 @@ void WHAT_LinkCheck(void)
         // (Nov 27, 2026: the slot logic became entry logic - if any entry
         // already names the acceptor, this re-ask REMOVES the link, as
         // before; otherwise the fill writes one entry per output.)
-        if(WHAT_LinkPeerLinked(gblFullLink.peerAddress))
+        if(_AppLinkPeerLinked(gblFullLink.peerAddress))
         { // If the same address tries to link again, it should be removed from the link:
           _AppLinkRemoved(gblFullLink.peerAddress);  // (Persists inside.)
           WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
@@ -465,7 +441,7 @@ void WHAT_LinkCheck(void)
         // ALso, if this device is already linked to this device, pressing the button will remove the link.
 
         // (Nov 27, 2026: "already linked to this requester" = any entry names it.)
-        if(WHAT_LinkPeerLinked(gblFullLink.peerAddress))
+        if(_AppLinkPeerLinked(gblFullLink.peerAddress))
         {
           gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS;
           gblFullLink.state = WHAT_REMOVE_LINK; //Prepare to remove link

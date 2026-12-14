@@ -3,7 +3,7 @@
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
 // (32 entries for now) and owns the meaning through one match
-// callback. Temporary WHAT_Experiment library - NOT live WHAT.
+// callback. Temporary WHAT library - NOT live WHAT.
 #define APP_LINK_ENTRIES 32
 
 // TOC Identity panel
@@ -112,9 +112,9 @@
 // Dec 10, 2026 - the panel defines that used to sit here never arrived,
 // and the node squawked the library default name).
 #define WHAT_RADIO_ESP32C6   // Radio selection: this build drives the C6's native 802.15.4.
-#include <WHAT_Experiment.h>   // TEMPORARY experiment library (Dec 12, 2026) - not the live WHAT library.
-#include <WHAT_Experiment_Command.h>
-#include <WHAT_Experiment_FullLink.h>
+#include <WHAT.h>   // TEMPORARY experiment library (Dec 12, 2026) - not the live WHAT library.
+#include <WHAT_Command.h>
+#include <WHAT_FullLink.h>
 
 // (C6 PORT: no Mrf24j object and no chip-select define - there is no
 // external radio chip. The base's mrf.init() call compiles away on this
@@ -308,7 +308,7 @@ void setup() {
   // "WHAT Generic IO" so a census shows which node is the C6.
   Setup_Abilities();
   WHAT_SetLinkAppRoutines(&App_OnLinkEstablished, &App_OnLinkRemoved);
-  Setup_LinkTable();   // Hand table storage+callbacks to WHAT_Experiment before WHAT_begin().
+  Setup_LinkTable();   // Hand table storage+callbacks to WHAT before WHAT_begin().
   WHAT_begin();
   Serial.println("WHAT_Began");
   Serial.println(F("Virtual button (temporary): p=press/hold r=release a=abandon h=help"));
@@ -318,7 +318,7 @@ void setup() {
   Setup_COMM();
   Setup_remoteControl();
 
-#ifdef __WHAT_EXPERIMENT_FULLLINK_h
+#ifdef __WHAT_FULLLINK_h
   gblLinkIO.inputPin[0] = ANALOG1_PIN;
   gblLinkIO.inputPin[1] = ANALOG2_PIN;
   gblLinkIO.inputPin[2] = ANALOG3_PIN;
@@ -341,7 +341,7 @@ void loop() {
   Loop_RangeLight();
   Loop_RangeBeacon();  // RANGE TEST: a heard CMD_COLOR paints the pixel over the network light.
   Loop_WHAT(); // WHAT base - monitors and communicates
-#ifdef __WHAT_EXPERIMENT_FULLLINK_h
+#ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
   Loop_LinkApplyOutputs(); // Render the dispatch's decision: entry-driven outputs, or legacy direct control.
 #endif

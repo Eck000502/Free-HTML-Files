@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121101
+#define WHAT_NETWORK_VERSION 26121206
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -27,16 +27,17 @@
 // TOC PREEMIE EEPROM Values
 // TOC EEPROM Storage
 // TOC EEPROM retrieval
-// TOC Link table begin
-// TOC Link table messages
-// TOC Link entry messages
-// TOC Link interrogation
 // TOC Identity handlers
 // TOC Set identity panel
 // TOC Boot squawk (whoami and abilities at power-on)
 // TOC Wireless squawk (member power-up identity broadcast)
-// TOC Link entry helpers
-// TOC Link dispatch
+// TOC Message type
+// TOC Link table
+// TOC Link match callback
+// TOC App message registry
+// TOC Monitor tap
+// TOC Bridge window mode
+// TOC Preemie reset request
 // TOC SETUP
 // TOC  Register WHAT messages for reception
 // TOC LOOP
@@ -268,8 +269,528 @@ unsigned long gbl_t_flash = millis();
 WHAT_Queues gblQueues;
 WHAT_Registry gblRegistry;
 WHAT_LinkIO gblLinkIO;
-WHAT_Link gblLink;
-WHAT_LinkRxFlags gblLinkRxFlags;
+// EXPERIMENT (Dec 12, 2026): gblLink / gblLinkRxFlags moved to the
+// app with the table. What stays here is the seam: the app registry
+// the data messages pop out to, and the app reset routine.
+// TOC App message registry
+static const WHAT_AppMessage *_appRegistry = NULL;
+static uint8_t _appRegistryEntries = 0;
+static WHAT_AppResetRoutine _appResetRoutine = NULL;
+static WHAT_AppForgetRoutine _appForgetRoutine = NULL;
+void WHAT_SetAppRegistry(const WHAT_AppMessage *_registry, uint8_t _entries)
+{
+  _appRegistry = _registry;
+  _appRegistryEntries = _entries;
+}
+void WHAT_SetAppResetRoutine(WHAT_AppResetRoutine _routine)
+{
+  _appResetRoutine = _routine;
+}
+void WHAT_SetAppForgetRoutine(WHAT_AppForgetRoutine _routine)
+{
+  _appForgetRoutine = _routine;
+}
+// TOC Monitor tap
+// Ring + hook for the monitor tap (see WHAT.h). The hook
+// runs in RX_WHAT on every received frame, before any PAN or
+// destination filtering, and copies the frame verbatim. No policy
+// here: the app drains and decides.
+WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];
+uint8_t gblTapWrite = 0;
+uint8_t gblTapRead = 0;
+static bool _tapEnabled = false;
+void WHAT_SetTapEnabled(bool _enabled)
+{
+  _tapEnabled = _enabled;
+}
+static void WHAT_TapDump(void)
+{
+  if (!_tapEnabled) return;
+  WHAT_TapFrame *_frame = &gblTapRing[gblTapWrite];
+  _frame->panID = gblQueues.rxPacket.pan_id;
+  _frame->source = gblQueues.rxPacket.sourceaddress;
+  _frame->destination = gblQueues.rxPacket.destination;
+  uint8_t _length = gblQueues.rxPacket.payload[0];
+  if (_length > NUM_PAYLOAD_BYTES) _length = NUM_PAYLOAD_BYTES;
+  _frame->length = _length;
+  for (uint8_t _i = 0; _i < _length; _i++)
+    _frame->payload[_i] = gblQueues.rxPacket.payload[_i];
+  _frame->rssi = gblQueues.rxPacket.rssi;
+  _frame->lqi = gblQueues.rxPacket.lqi;
+  gblTapWrite++;
+  if (gblTapWrite >= WHAT_TAP_RING_DEPTH) gblTapWrite = 0;
+}
+// TOC Bridge window mode
+// Window gate (see WHAT.h): never found, never local
+// allow. Checked at the founding tiebreak and at the member
+// button-allow / replacement-arming sites in WHAT_StateCheck.
+static bool _bridgeWindowMode = false;
+void WHAT_SetBridgeWindowMode(bool _enabled)
+{
+  _bridgeWindowMode = _enabled;
+}
+// TOC Preemie reset request
+// Door into the existing reset ritual for apps without a
+// hold-at-power button (C6 virtual button, Dec 12, 2026). Only
+// arms the ritual: the state machine still requires hold, release,
+// press on gblMailbox.networkButton, then runs the abandon
+// handshake (bounded retries, wipe, whoami survives).
+bool WHAT_RequestPreemieReset(void)
+{
+  if (mySourceAddress == 0xFFFF) return false;   // Already a preemie.
+  gblMailbox.networkState = CHECK_PREEMIE_RESET;
+  return true;
+}
+// TOC Message type
+WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
+{
+  // Library polls hardware, buffers, classifies BEFORE table search
+  // (Gary, Dec 12, 2026): MAC library acts; BEACON is its subclass;
+  // DIRECTED/config is destination-specific, default deny; DATA is
+  // broadcast information, receiver-gated by explicit link entries.
+  if ((_messageID == NETWORK_HEARTBEAT_03) || (_messageID == REQUEST_JOIN_NETWORK_03)) return WHAT_MSG_BEACON;
+  if ((_messageID == SET_LINK_ENTRY_03) || (_messageID == GET_LINK_ENTRY_03) ||
+      (_messageID == REPLY_LINK_ENTRY_03) || (_messageID == GET_IDENTITY_03) ||
+      (_messageID == SET_WHOAMI_03)) return WHAT_MSG_DIRECTED;
+  if ((_messageID & 0xFF00) == 0xF000) return WHAT_MSG_MAC;   // Incl. FORGET purge.
+  if (_destination != 0xFFFF) return WHAT_MSG_DIRECTED;
+  return WHAT_MSG_DATA;
+}
+WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID)
+{
+  return WHAT_MessageTypeOf(_messageID, 0xFFFF);
+}
+// TOC Link table
+// LIBRARY HOLDS THE TABLE, APP CONTROLS SIZE (Gary, Dec 12, 2026
+// evening). App hands static storage + count via WHAT_SetLinkTable()
+// before WHAT_begin(); library owns EEPROM/header-CRC, SET/GET/REPLY,
+// scan/decode, add/remove. App owns meaning: one match callback, one
+// SET validation callback, explicit directed registry (default deny).
+// Information is broadcast, receiver-gated by explicit entries.
+uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
+void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
+void WHAT_MonDecC(const __FlashStringHelper* _label, uint32_t _value);
+static WHAT_LinkEntry* _linkEntries = NULL;
+static uint8_t _linkCount = 0;
+static bool _linkHandedOver = false;
+static bool _linkScanning = false;
+static WHAT_LinkMatchRoutine _linkMatchRoutine = NULL;
+static WHAT_LinkValidateRoutine _linkValidateRoutine = NULL;
+static uint8_t _linkLastAdopted[NUM_OUTPUTS];
+static uint8_t _linkTargetState[NUM_OUTPUTS];
+struct _LinkDeferred { uint8_t op; uint8_t output; uint16_t source; uint16_t command; uint8_t channel; uint8_t flags; };
+static _LinkDeferred _linkDeferred[4];
+static uint8_t _linkDeferredCount = 0;
+static uint16_t _linkDumpTo = 0xFFFF;
+static uint8_t _linkDumpNext = 0;
+static unsigned long _linkDumpAt = 0;
+static bool _linkDumpActive = false;
+static bool _linkDumpSingle = false;   // Selector named one entry: reply that entry, then the marker.
+static bool _LinkEntryValid(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  if ((_output >= 16) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 8)) return false;
+  return (!_linkValidateRoutine) || _linkValidateRoutine(_output, _source, _command, _channel, _flags);
+}
+static void _LinkBlank(WHAT_LinkEntry& _e) { _e.output = 0xFF; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
+static uint16_t _LinkCrcByte(uint16_t _crc, uint8_t _b)
+{
+  _crc ^= (uint16_t)_b << 8;
+  for (uint8_t _i = 0; _i < 8; _i++) _crc = (_crc & 0x8000) ? (uint16_t)((_crc << 1) ^ 0x1021) : (uint16_t)(_crc << 1);
+  return _crc;
+}
+// Whole-table CRC16 over header fields (version/stored/capacity/0)
+// then stored entry bytes in EEPROM order. Header sits at the
+// BEGINNING; entries first + CRC last on store = commit point, so a
+// torn write fails CRC at boot instead of loading half a table.
+static uint16_t _LinkCrcStored(uint8_t _stored, uint8_t _capacity)
+{
+  uint16_t _crc = 0xFFFF;
+  _crc = _LinkCrcByte(_crc, 3); _crc = _LinkCrcByte(_crc, _stored);
+  _crc = _LinkCrcByte(_crc, _capacity); _crc = _LinkCrcByte(_crc, 0);
+  uint16_t _loc = APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES;
+  for (uint16_t _i = 0; _i < (uint16_t)_stored * 7; _i++) _crc = _LinkCrcByte(_crc, EEPROM.read(_loc++));
+  return _crc;
+}
+static void __attribute__((noinline)) _LinkStoreEEPROM(void)
+{
+  if (!_linkHandedOver || (_linkCount == 0)) return;
+  uint16_t _loc = APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES;
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    EEPROM.write(_loc++, _e.output);
+    EEPROM.write(_loc++, _e.source & 0xFF); EEPROM.write(_loc++, _e.source >> 8);
+    EEPROM.write(_loc++, _e.command & 0xFF); EEPROM.write(_loc++, _e.command >> 8);
+    EEPROM.write(_loc++, _e.channel); EEPROM.write(_loc++, _e.flags);
+  }
+  uint16_t _crc = _LinkCrcStored(_linkCount, _linkCount);
+  _loc = APP_LINK_EEPROM_LOCATION;
+  EEPROM.write(_loc++, 'L'); EEPROM.write(_loc++, '3'); EEPROM.write(_loc++, 3);
+  EEPROM.write(_loc++, _linkCount); EEPROM.write(_loc++, _linkCount); EEPROM.write(_loc++, 0);
+  EEPROM.write(_loc++, _crc & 0xFF); EEPROM.write(_loc++, _crc >> 8);   // CRC last = commit.
+  WHAT_EEPROM_Commit();
+}
+static void _LinkReadEntries(uint16_t _loc, uint8_t _count)
+{
+  for (uint8_t _i = 0; _i < _count; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    _e.output = EEPROM.read(_loc++);
+    _e.source = EEPROM.read(_loc++) | (EEPROM.read(_loc++) << 8);
+    _e.command = EEPROM.read(_loc++) | (EEPROM.read(_loc++) << 8);
+    _e.channel = EEPROM.read(_loc++); _e.flags = EEPROM.read(_loc++);
+    _e.lastValue = 0xFF;
+  }
+}
+static uint8_t _LinkUsedCount(void)
+{
+  uint8_t _used = 0;
+  for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source != 0xFFFF) _used++;
+  return _used;
+}
+// Stale rows: invalid vs declared outputs (validation callback), not
+// merely unregistered at a boot moment. Cleared + reported; caller persists.
+static uint8_t __attribute__((noinline)) _LinkClearStaleRows(void)
+{
+  uint8_t _cleared = 0;
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    if ((_e.source != 0xFFFF) && !_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags))
+    { _LinkBlank(_e); _cleared++; }
+  }
+  if (_cleared) WHAT_MonDec(F("LinkTbl: cleared stale rows "), _cleared);
+  return _cleared;
+}
+static void __attribute__((noinline)) _LinkLoadEEPROM(void)
+{
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++) { _linkLastAdopted[_o] = 0xFF; _linkTargetState[_o] = 0; }
+  if (!_linkHandedOver) { Serial.println(F("LinkTbl: NOT handed over - no link actuation")); return; }
+  for (uint8_t _i = 0; _i < _linkCount; _i++) _LinkBlank(_linkEntries[_i]);
+  if (_linkCount == 0) { Serial.println(F("LinkTbl: empty by app choice (range extender)")); return; }
+  bool _persist = false;
+  uint16_t _loc = APP_LINK_EEPROM_LOCATION;
+  if ((EEPROM.read(_loc) == 'L') && (EEPROM.read(_loc + 1) == '3') && (EEPROM.read(_loc + 2) == 3))
+  {
+    uint8_t _stored = EEPROM.read(_loc + 3);
+    uint8_t _capacity = EEPROM.read(_loc + 4);
+    uint16_t _crc = EEPROM.read(_loc + 6) | (EEPROM.read(_loc + 7) << 8);
+    if ((_stored > WHAT_LINK_MAX_ENTRIES) || (_crc != _LinkCrcStored(_stored, _capacity)))
+    {
+      Serial.println(F("LinkTbl: checksum FAIL - loaded blank"));
+      _persist = true;
+    }
+    else
+    {
+      _LinkReadEntries(_loc + WHAT_LINK_HEADER_BYTES, min(_stored, _linkCount));
+      if (_stored != _linkCount)
+      {
+        WHAT_MonDecC(F("LinkTbl: size changed stored="), _stored);
+        WHAT_MonDecC(F(" app="), _linkCount);
+        Serial.println((_stored > _linkCount) ? F(" truncated") : F(" grown"));
+        _persist = true;
+      }
+    }
+  }
+  else if ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '2'))
+  {
+    // Legacy 16-entry table at 0x74 (pre-experiment). Migrate it;
+    // identity/whoami untouched. New block lives past whoami.
+    _LinkReadEntries(WHAT_EEPROM_LINK_LEGACY_LOCATION + 2, min((uint8_t)16, _linkCount));
+    Serial.println(F("LinkTbl: migrated legacy 16-entry table"));
+    _persist = true;
+  }
+  else { Serial.println(F("LinkTbl: no stored table - loaded blank")); _persist = true; }
+  if (_LinkClearStaleRows()) _persist = true;
+  if (_persist) _LinkStoreEEPROM();
+  WHAT_MonDecC(F("LinkTbl: entries="), _linkCount);
+  WHAT_MonDec(F(" used="), _LinkUsedCount());
+}
+static void _LinkResetTable(void)
+{
+  if (!_linkHandedOver) return;
+  for (uint8_t _i = 0; _i < _linkCount; _i++) _LinkBlank(_linkEntries[_i]);
+  _LinkStoreEEPROM();
+}
+void WHAT_SetLinkTable(WHAT_LinkEntry* _entries, uint8_t _count)
+{
+  _linkEntries = _entries;
+  _linkCount = _entries ? min(_count, (uint8_t)WHAT_LINK_MAX_ENTRIES) : 0;
+  _linkHandedOver = true;   // Deliberate 0 = range extender, not forgot.
+}
+void WHAT_SetLinkMatchRoutine(WHAT_LinkMatchRoutine _routine) { _linkMatchRoutine = _routine; }
+void WHAT_SetLinkValidateRoutine(WHAT_LinkValidateRoutine _routine) { _linkValidateRoutine = _routine; }
+uint8_t WHAT_LinkTableCount(void) { return _linkCount; }
+const WHAT_LinkEntry* WHAT_LinkEntryAt(uint8_t _entry) { return (_entry < _linkCount) ? &_linkEntries[_entry] : NULL; }
+bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+{
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    if ((_e.output == _output) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel)) return true;
+  }
+  return false;
+}
+uint8_t WHAT_LinkFirstBlankEntry(void)
+{
+  for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source == 0xFFFF) return _i;
+  return 0xFF;
+}
+bool WHAT_LinkHasBlankEntry(void) { return WHAT_LinkFirstBlankEntry() != 0xFF; }
+bool WHAT_LinkPeerLinked(uint16_t _peer)
+{
+  for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source == _peer) return true;
+  return false;
+}
+static bool _LinkAddNow(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  if (WHAT_LinkHas(_output, _source, _command, _channel)) return true;
+  uint8_t _i = WHAT_LinkFirstBlankEntry();
+  if (_i == 0xFF) return false;
+  WHAT_LinkEntry& _e = _linkEntries[_i];
+  _e.output = _output; _e.source = _source; _e.command = _command;
+  _e.channel = _channel; _e.flags = _flags; _e.lastValue = 0xFF;
+  return true;
+}
+static bool _LinkRemoveNow(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+{
+  bool _removed = false;
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    if ((_e.output == _output) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel))
+    { _LinkBlank(_e); _removed = true; }
+  }
+  return _removed;
+}
+static bool _LinkClearPeerNow(uint16_t _peer)
+{
+  bool _removed = false;
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+    if (_linkEntries[_i].source == _peer) { _LinkBlank(_linkEntries[_i]); _removed = true; }
+  return _removed;
+}
+// Callback reentrancy: mutations during a scan queue until it ends.
+static bool _LinkDefer(uint8_t _op, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  if (_linkDeferredCount >= 4) return false;
+  _LinkDeferred& _d = _linkDeferred[_linkDeferredCount++];
+  _d.op = _op; _d.output = _output; _d.source = _source; _d.command = _command; _d.channel = _channel; _d.flags = _flags;
+  return true;
+}
+static bool _LinkMutate(uint8_t _op, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  if (_linkScanning) return _LinkDefer(_op, _output, _source, _command, _channel, _flags);
+  bool _ok = (_op == 1) ? _LinkAddNow(_output, _source, _command, _channel, _flags)
+           : (_op == 2) ? _LinkRemoveNow(_output, _source, _command, _channel)
+                        : _LinkClearPeerNow(_source);
+  if (_ok) _LinkStoreEEPROM();
+  return _ok;
+}
+bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{ return _LinkMutate(1, _output, _source, _command, _channel, _flags); }
+bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+{ return _LinkMutate(2, _output, _source, _command, _channel, 0); }
+bool WHAT_LinkClearPeer(uint16_t _peer)
+{ return _LinkMutate(3, 0, _peer, 0, 0, 0); }
+bool WHAT_LinkFillFromPeer(uint16_t _peer)
+{
+  bool _ok = true;
+  for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
+    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM01_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+  return _ok;
+}
+// TOC Link match callback
+// Scan ENTIRE table, last change wins. Value uint16_t (RGB565 color,
+// percent, tmptr 1degC fine). Toggle flag delivers TARGET state.
+static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, bool _always)
+{
+  if ((_linkCount == 0) || (gblNetwork.panID == 0xFFFF)) return;   // Preemie: no app traffic.
+  _linkScanning = true;
+  for (uint8_t _i = 0; _i < _linkCount; _i++)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_i];
+    if ((_e.command != _command) || (_e.channel != _channel)) continue;
+    if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
+    if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
+    uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
+    if (!_always && (_e.lastValue == _byteValue) && (_command != CMD_COLOR00_05)) continue;
+    _e.lastValue = _byteValue;
+    uint16_t _deliver = _value;
+    if (_e.output < NUM_OUTPUTS)
+    {
+      if (_e.flags & LINK_ENTRY_FLAG_TOGGLE)
+      {
+        if (_linkLastAdopted[_e.output] == _byteValue) continue;
+        _linkLastAdopted[_e.output] = _byteValue;
+        _linkTargetState[_e.output] = _linkTargetState[_e.output] ? 0 : 100;
+        _deliver = _linkTargetState[_e.output];
+      }
+      else
+      {
+        _linkLastAdopted[_e.output] = _byteValue;
+        _deliver = (_e.flags & LINK_ENTRY_FLAG_INVERT) ? (100 - _byteValue) : _byteValue;
+        _linkTargetState[_e.output] = (uint8_t)_deliver;
+      }
+      gblLinkIO.outputValue[_e.output] = (uint8_t)_deliver;
+    }
+    if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _deliver, _e.flags);
+  }
+  _linkScanning = false;
+  bool _persist = _LinkClearStaleRows() > 0;
+  for (uint8_t _d = 0; _d < _linkDeferredCount; _d++)
+  {
+    _LinkDeferred& _q = _linkDeferred[_d];
+    bool _changed = (_q.op == 1) ? _LinkAddNow(_q.output, _q.source, _q.command, _q.channel, _q.flags)
+                  : (_q.op == 2) ? _LinkRemoveNow(_q.output, _q.source, _q.command, _q.channel)
+                                 : _LinkClearPeerNow(_q.source);
+    _persist = _changed || _persist;
+  }
+  _linkDeferredCount = 0;
+  if (_persist) _LinkStoreEEPROM();
+}
+static void Rx_CMD_PWM01_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if (_pkt.destination != 0xFFFF) return;   // Broadcast information only.
+  _LinkDecode(_pkt.sourceaddress, CMD_PWM01_04, _pkt.payload[_index + 2], _pkt.payload[_index + 3], false);
+}
+static void __attribute__((noinline)) _LinkDecodeMask(WHAT_Packet& _pkt, uint8_t _index, uint16_t _command, uint16_t _value, bool _always)
+{
+  if (_pkt.destination != 0xFFFF) return;
+  uint8_t _mask = _pkt.payload[_index + 2];
+  for (uint8_t _ch = 1; _ch <= 8; _ch++)
+    if (_mask & (1 << (_ch - 1)))
+      _LinkDecode(_pkt.sourceaddress, _command, _ch,
+                  (_command == CMD_DIG01_04) ? ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0) : _value,
+                  _always);
+}
+static void Rx_CMD_DIG01_04(WHAT_Packet _pkt, uint8_t _index) { _LinkDecodeMask(_pkt, _index, CMD_DIG01_04, 0, false); }
+static void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
+{
+  _LinkDecodeMask(_pkt, _index, CMD_COLOR00_05,
+                  _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8), true);
+}
+static void Rx_NamedCommand(WHAT_Packet _pkt, uint8_t _index)
+{
+  if (_pkt.destination != 0xFFFF) return;
+  _LinkDecode(_pkt.sourceaddress, _pkt.payload[_index + 1], 1, 100, false); // One-byte MID sits at _index+1 (block length at _index).
+}
+static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
+{
+  // Abandon purges network-wide. Loss/replacement never sends this.
+  uint16_t _forgotten = _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8); // Two-byte MID: data starts _index+3.
+  if (_forgotten != mySourceAddress) WHAT_LinkClearPeer(_forgotten);
+}
+static void Rx_SET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+{
+  if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
+  uint8_t _entry = _pkt.payload[_index + 3];
+  if (_entry >= _linkCount) return;
+  uint8_t _output = _pkt.payload[_index + 4];
+  uint16_t _source = _pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8);
+  uint16_t _command = _pkt.payload[_index + 7] | (_pkt.payload[_index + 8] << 8);
+  uint8_t _channel = _pkt.payload[_index + 9];
+  uint8_t _flags = _pkt.payload[_index + 10];
+  if (_source == 0xFFFF) { _LinkBlank(_linkEntries[_entry]); _LinkStoreEEPROM(); return; }
+  if (!_LinkEntryValid(_output, _source, _command, _channel, _flags)) return;
+  WHAT_LinkEntry& _e = _linkEntries[_entry];
+  _e.output = _output; _e.source = _source; _e.command = _command;
+  _e.channel = _channel; _e.flags = _flags; _e.lastValue = 0xFF;
+  _LinkStoreEEPROM();
+}
+static void Tx_REPLY_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry)
+{
+  WHAT_Packet _WHAT_Tx_Packet;
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);
+  _WHAT_Tx_Packet.payload[_index + 0] = (_entry < _linkCount) ? _entry : 0xFF; // End marker is entry FF (Dec 14, 2026 bench catch: sending capacity 32 left page verifying forever).
+  if (_entry < _linkCount)
+  {
+    WHAT_LinkEntry& _e = _linkEntries[_entry];
+    _WHAT_Tx_Packet.payload[_index + 1] = _e.output;
+    _WHAT_Tx_Packet.payload[_index + 2] = _e.source & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 3] = _e.source >> 8;
+    _WHAT_Tx_Packet.payload[_index + 4] = _e.command & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 5] = _e.command >> 8;
+    _WHAT_Tx_Packet.payload[_index + 6] = _e.channel;
+    _WHAT_Tx_Packet.payload[_index + 7] = _e.flags;
+  }
+  else
+  {
+    _WHAT_Tx_Packet.payload[_index + 1] = 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 2] = 0xFF; _WHAT_Tx_Packet.payload[_index + 3] = 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 4] = 0; _WHAT_Tx_Packet.payload[_index + 5] = 0;
+    // End marker carries the counts (Dec 12, 2026): channel byte =
+    // entries in use, flags byte = table capacity. A reader can now
+    // KNOW a dump is complete (heard used-count entries + marker)
+    // instead of needing two identical dumps to agree, and can repair
+    // a short dump by asking for just the missing entry numbers.
+    _WHAT_Tx_Packet.payload[_index + 6] = _LinkUsedCount();
+    _WHAT_Tx_Packet.payload[_index + 7] = _linkCount;
+  }
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+static void Rx_GET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+{ // Index convention (bench catch Dec 12, 2026): _index points at the
+  // block-length byte; a two-byte MID occupies _index+1/+2, so link
+  // service data starts at _index+3. The experiment rewrite read data
+  // at _index+2 - the MID low byte (0x62) became the selector, replies
+  // carried two uninitialized bytes, and readback never completed.
+  // Tx side mirrors it: WHAT_TxStart returns 4 (first data byte).
+  if (gblNetwork.panID == 0xFFFF) return;
+  uint8_t _selector = _pkt.payload[_index + 3];
+  if (_pkt.destination == 0xFFFF)
+  {
+    if ((_selector != 0xFF) || (_LinkUsedCount() == 0)) return;
+  }
+  else if (_pkt.destination != mySourceAddress) return;
+  _linkDumpTo = _pkt.sourceaddress;
+  _linkDumpNext = (_selector == 0xFF) ? 0 : _selector;
+  _linkDumpSingle = (_selector != 0xFF);   // One entry asked = one entry + marker (repair asks), not selector-to-end.
+  _linkDumpAt = millis() + (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS;
+  _linkDumpActive = true;
+}
+static void _LinkDumpCheck(void)
+{
+  if (!_linkDumpActive || ((long)(millis() - _linkDumpAt) < 0)) return;
+  if (!_linkDumpSingle)
+    while ((_linkDumpNext < _linkCount) && (_linkEntries[_linkDumpNext].source == 0xFFFF)) _linkDumpNext++;
+  Tx_REPLY_LINK_ENTRY_03(_linkDumpTo, _linkDumpNext);
+  if (_linkDumpNext >= _linkCount) { _linkDumpActive = false; return; }
+  _linkDumpNext = _linkDumpSingle ? _linkCount : _linkDumpNext + 1;   // Single ask: marker next.
+  _linkDumpAt = millis() + LINK_REPLY_SPACING_MS;
+}
+void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{
+  WHAT_Packet _WHAT_Tx_Packet;
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_LINK_ENTRY_03, 12);
+  _WHAT_Tx_Packet.payload[_index + 0] = _entry;
+  _WHAT_Tx_Packet.payload[_index + 1] = _output;
+  _WHAT_Tx_Packet.payload[_index + 2] = _source & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 3] = _source >> 8;
+  _WHAT_Tx_Packet.payload[_index + 4] = _command & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 5] = _command >> 8;
+  _WHAT_Tx_Packet.payload[_index + 6] = _channel;
+  _WHAT_Tx_Packet.payload[_index + 7] = _flags;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+static void Rx_REPLY_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+{
+  #ifdef LINK_MONITOR
+  Serial.print(F("LinkReply entry ")); Serial.print(_pkt.payload[_index + 3]);
+  Serial.print(F(" out ")); Serial.print(_pkt.payload[_index + 4]);
+  Serial.print(F(" src ")); Serial.println(_pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8), HEX);
+  #else
+  (void)_pkt; (void)_index;
+  #endif
+}
+void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector)
+{
+  WHAT_Packet _WHAT_Tx_Packet;
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_03, 5);
+  _WHAT_Tx_Packet.payload[_index + 0] = _selector;
+  WHAT_TransmitPacket(_WHAT_Tx_Packet);
+}
+
 WHAT_Identity gblIdentity;
 
 // (Library conversion, Dec 9, 2026: prototypes for this file's own functions.
@@ -293,19 +814,7 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet);
 void  WHAT_EEPROM(void);
 void WHAT_StoreEEPROM(void);
 void _EEPORM_store_children (void);
-void _EEPROM_store_links(void);
-void WHAT_LinkTableBegin (void);
-void Rx_CMD_DIG01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void Rx_CMD_PWM01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Tx_FORGET_ADDRESS_03 (uint16_t _forgotten);
-void Rx_FORGET_ADDRESS_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void Rx_SET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void Tx_SET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-void Rx_GET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void WHAT_LinkDumpCheck(void);
-void Tx_REPLY_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry);
-void Tx_GET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _selector);
-void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_GET_IDENTITY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_IdentityReplyCheck(void);
 void Tx_REPLY_ABILITIES_03 (uint16_t _destination);
@@ -313,51 +822,9 @@ void Tx_REPLY_WHOAMI_03 (uint16_t _destination);
 void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector);
 void WHAT_BootSquawk(void);
 
-// TOC Link entry helpers
-bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
-{
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    WHAT_LinkEntry *_e = &gblLink.entries[_i];
-    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel)) return true;
-  }
-  return false;
-}
-
-bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
-{
-  if ((_output >= WHAT_MAX_OUTPUT_ENDPOINTS) || (_source == 0xFFFF)) return false;
-  uint8_t _slot = 0xFF;
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    WHAT_LinkEntry *_e = &gblLink.entries[_i];
-    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel)) { _slot = _i; break; }
-    if ((_slot == 0xFF) && (_e->source == 0xFFFF)) _slot = _i;
-  }
-  if (_slot == 0xFF) return false;
-  WHAT_LinkEntry *_e = &gblLink.entries[_slot];
-  _e->output = _output; _e->source = _source; _e->command = _command;
-  _e->channel = _channel; _e->flags = _flags; _e->lastValue = 0xFF;
-  _EEPROM_store_links();
-  return true;
-}
-
-bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
-{
-  bool _removed = false;
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    WHAT_LinkEntry *_e = &gblLink.entries[_i];
-    if ((_e->output == _output) && (_e->source == _source) && (_e->command == _command) && (_e->channel == _channel))
-    {
-      _e->output = 0xFF; _e->source = 0xFFFF; _e->command = 0; _e->channel = 0; _e->flags = 0; _e->lastValue = 0xFF;
-      _removed = true;
-    }
-  }
-  if (_removed) _EEPROM_store_links();
-  return _removed;
-}
-
+// (Experiment Dec 12, 2026: WHAT_LinkHas / WHAT_LinkAdd /
+// WHAT_LinkRemove moved to the app as App_LinkHas / App_LinkAdd /
+// App_LinkRemove, beside the table they write.)
 void WHAT_SetNamedCommandSupport(uint16_t _respondMask)
 {
   gblIdentity.namedCommandRespondMask = _respondMask;
@@ -367,9 +834,6 @@ void WHAT_LoadWhoami(void);
 void WHAT_StoreWhoami(void);
 void Rx_SET_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Tx_SET_WHOAMI_03 (uint16_t _destination, const char *_name);
-uint8_t WHAT_LinkFirstBlankEntry(void);
-bool WHAT_LinkClearPeer(uint16_t _peer);
-void WHAT_LinkDispatch(void);
 void WHAT_Default_EEPROM_Values(void);
 void holdingFunction(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint16_t _Time1,/*LightColor2 */ uint8_t LC2,/*Light Color 2 time*/ uint16_t _Time2 );
@@ -606,12 +1070,7 @@ void WHAT_begin(void)
   WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
 
   WHAT_MonHexC(F("PAN "), gblNetwork.panID); WHAT_MonHexC(F(" me "), mySourceAddress); WHAT_MonHexC(F(" parent "), gblNetwork.parentAddress); WHAT_MonHexC(F(" key "), myLatchKeyNumber); WHAT_MonHex(F(" state "), gblMailbox.networkState);
-    // (Nov 27, 2026: prints the entry table's active entries - the peer list is gone. Nov 30, 2026: the table is in the base now, so this census prints in every build.)
-    Serial.print(F("entries:"));
-    for(uint8_t _i=0; _i<WHAT_MAX_LINK_ENTRIES; _i++)
-    {
-      if(gblLink.entries[_i].source != 0xFFFF){ WHAT_MonDecC(F(" "), _i); WHAT_MonDecC(F(":out"), gblLink.entries[_i].output); WHAT_MonHexC(F("/"), gblLink.entries[_i].source); }
-    }
+    // (Experiment Dec 12, 2026: the entry census moved with the table to the app.)
   Serial.println();
   #endif
   #ifdef WHAT_RADIO_MRF24J
@@ -623,24 +1082,45 @@ void WHAT_begin(void)
   #ifdef CHILD_MONITOR
   Serial.println(F("WHAT Auto-addressing enabled"));
   #endif
-  RegisterWHATMessage (REQUEST_JOIN_NETWORK_03, &Rx_REQUEST_JOIN_NETWORK_03); // This is an entry that will not change.
-  RegisterWHATMessage (NETWORK_ALERT_PREEMIE_03, &Rx_NETWORK_ALERT_PREEMIE_03); // This is an entry that will not change.
-  RegisterWHATMessage (PROPOSE_CHILD_NUMBER_05, &Rx_PROPOSE_CHILD_NUMBER_05); // This is an entry that will not change.
-  RegisterWHATMessage (NETWORK_JOIN_COMPLETE_03, &Rx_NETWORK_JOIN_COMPLETE_03); // BIRTH ANNOUNCEMENT (Nov 30, 2026, Gary): registered permanently so EVERY member hears every birth - a member in an offer state stands down, and a member with children relays the birth down its subtree. (Before this it rode the reusable slot, armed only by a joining preemie in WHAT_PRE_CONFIRM_NEW_CHILD.)
-  RegisterWHATMessage (ABANDON_CHILD_05, &Rx_ABANDON_CHILD_05); // This is an entry that will not change.
-  RegisterWHATMessage (REPLY_ABANDON_CONFIRM_03, &Rx_REPLY_ABANDON_CONFIRM_03); // This is an entry that will not change. (PROPOSED, Nov 25, 2026)
-  RegisterWHATMessage (REQUEST_PROOF_03, &Rx_REQUEST_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
-  RegisterWHATMessage (REPLY_PROOF_03, &Rx_REPLY_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
-  RegisterWHATMessage (REJECT_PROOF_03, &Rx_REJECT_PROOF_03); // This is an entry that will not change. (RETURN PROOF, Nov 29, 2026)
-  RegisterWHATMessage (NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03); // This is an entry that will not change. (STEP 1, Nov 24, 2026)
- 
-   // Trying to make these as re-usable messages.
-  //RegisterWHATMessage (NETWORK_ALERT_PREEMIE_03, &Rx_NETWORK_ALERT_PREEMIE_03); // This is an entry that will not change.
-  RegisterWHATMessage (NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04); // This is an entry that will not change. (FIX, Nov 27, 2026: registered permanently - a MEMBER must hear another member's allow so it can offer a child too (Gary's design: any member offers when any member's button is pressed; the preemie chooses the lowest address). It used to be reachable only through the reusable slot a waiting preemie parks, so members never heard it and only the pressed unit could offer.)
-  gblRegistry.reusableSlot = RegisterWHATMessage (0xFFFF, &holdingFunction); // This entry can be re-used during network adoption.
-  WHAT_LinkTableBegin();  // LINK TABLE IN THE BASE (Nov 30, 2026): register the entry table's messages - every WHAT device carries the table by default since the split.
-  RegisterWHATMessage (GET_IDENTITY_03, &Rx_GET_IDENTITY_03); // IDENTITY (Dec 1, 2026; rebuild step 2b, Dec 8, 2026): every device can be asked what it is and what it is called - the configurator's census starts here.
-  RegisterWHATMessage (SET_WHOAMI_03, &Rx_SET_WHOAMI_03); // IDENTITY (Dec 1, 2026): a configurator renames this node - directed only, EEPROM-backed, confirmed by a REPLY_WHOAMI_03.
+  // Registration table (flash): one loop instead of 25 call sites.
+  // Order preserved; index 11 is the reusable slot.
+  {
+    struct _Reg { uint16_t id; void (*fn)(WHAT_Packet, uint8_t); };
+    static const _Reg _regs[] PROGMEM = {
+      {REQUEST_JOIN_NETWORK_03, &Rx_REQUEST_JOIN_NETWORK_03},
+      {NETWORK_ALERT_PREEMIE_03, &Rx_NETWORK_ALERT_PREEMIE_03},
+      {PROPOSE_CHILD_NUMBER_05, &Rx_PROPOSE_CHILD_NUMBER_05},
+      {NETWORK_JOIN_COMPLETE_03, &Rx_NETWORK_JOIN_COMPLETE_03},
+      {ABANDON_CHILD_05, &Rx_ABANDON_CHILD_05},
+      {REPLY_ABANDON_CONFIRM_03, &Rx_REPLY_ABANDON_CONFIRM_03},
+      {REQUEST_PROOF_03, &Rx_REQUEST_PROOF_03},
+      {REPLY_PROOF_03, &Rx_REPLY_PROOF_03},
+      {REJECT_PROOF_03, &Rx_REJECT_PROOF_03},
+      {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
+      {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
+      {0xFFFF, &holdingFunction},
+      {CMD_PWM01_04, &Rx_CMD_PWM01_04},
+      {CMD_DIG01_04, &Rx_CMD_DIG01_04},
+      {CMD_COLOR00_05, &Rx_CMD_COLOR00_05},
+      {GOODMORNING_02, &Rx_NamedCommand},
+      {GOODNIGHT_02, &Rx_NamedCommand},
+      {I_ARRIVEDHOME_02, &Rx_NamedCommand},
+      {I_LEAVINGHOME_02, &Rx_NamedCommand},
+      {SET_LINK_ENTRY_03, &Rx_SET_LINK_ENTRY_03},
+      {GET_LINK_ENTRY_03, &Rx_GET_LINK_ENTRY_03},
+      {REPLY_LINK_ENTRY_03, &Rx_REPLY_LINK_ENTRY_03},
+      {FORGET_ADDRESS_03, &Rx_FORGET_ADDRESS_03},
+      {GET_IDENTITY_03, &Rx_GET_IDENTITY_03},
+      {SET_WHOAMI_03, &Rx_SET_WHOAMI_03},
+    };
+    for (uint8_t _i = 0; _i < sizeof(_regs) / sizeof(_regs[0]); _i++)
+    {
+      _Reg _r; memcpy_P(&_r, &_regs[_i], sizeof(_r));
+      uint8_t _slot = RegisterWHATMessage(_r.id, _r.fn);
+      if (_i == 11) gblRegistry.reusableSlot = _slot;
+    }
+  }
+  _LinkLoadEEPROM();   // Table report/migration/stale clearing, before squawk.
   WHAT_LoadWhoami();  // IDENTITY (Dec 1, 2026): load the live name - the EEPROM name when its magic is good, else the factory name from the Identity panel.
   WHAT_BootSquawk();  // BOOT SQUAWK (Dec 8, 2026, Gary): announce whoami + abilities once at power-on, dial or no dial.
   // TOC Wireless squawk (member power-up identity broadcast)
@@ -688,6 +1168,7 @@ void WHAT_begin(void)
 // TOC LOOP
 void Loop_WHAT(void)
 {
+  _LinkDumpCheck();
   Mrf24j_Loop();  //Physical Layer 
 
    WHAT_StateCheck(); // This is only invoked when the device has created or connected to a network.
@@ -695,12 +1176,16 @@ void Loop_WHAT(void)
    WHATHouseKeeping();
 
   // put your main code here, to run repeatedly:
-  Mrf24j_Loop();  //Physical Layer 
-  RX_WHAT();
-  Mrf24j_Loop();  //Physical Layer 
+  Mrf24j_Loop();  //Physical Layer
+  // Bounded drain (Dec 12, 2026): up to 4 received packets per loop
+  // pass, so a burst cannot lap the RX ring while the loop is busy
+  // elsewhere; bounded so receive can never starve the state machine.
+  for (uint8_t _rxDrain = 0; _rxDrain < 4; _rxDrain++) RX_WHAT();
+  Mrf24j_Loop();  //Physical Layer
 
-  WHAT_LinkDispatch();  // LINK TABLE IN THE BASE (Nov 30, 2026): match this pass's staged value packets against the entry table. (Before the split this ran from Loop_WHAT_LINK; the table is base infrastructure now, so its dispatch runs with the base loop. The app renders applied outputs after Loop_WHAT returns.)
-  WHAT_LinkDumpCheck();  // Pace out REPLY packets for a pending GET.
+  // EXPERIMENT (Dec 12, 2026): link dispatch and the GET reply
+  // pacing run in the app loop now (App_LinkDispatch /
+  // App_LinkDumpCheck in RemoteControl), right after Loop_WHAT().
   WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
   // SUCCESS INDICATION (Gary, Dec 10, 2026): enforce the green hold at
@@ -720,6 +1205,7 @@ void RX_WHAT (void)
   static uint8_t _st_RxbufferIndex = 0;
   if (WHAT_Buffer_RX(gblQueues.rxPacket,_st_RxbufferIndex) )
   { //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
+    WHAT_TapDump();   // Monitor tap: copy every received frame, unfiltered, before any policy (no-op unless the app enabled it).
     #ifdef RX_MONITOR
     Serial.print(F("\nRx WHAT"));
     #endif
@@ -914,25 +1400,21 @@ void WHAT_PayloadHandler(void)
       if (_thisMessageID > 0xEF) {
         _thisMessageID = _thisMessageID * 0x100 + gblQueues.rxPacket.payload[_index + 2];
       }
-      for (uint8_t _i = 0; _i < gblRegistry.index; _i++)  // FIX (Dec 7, 2026; carried into the RCFL rebuild Dec 8, 2026 as step 1): was <= - the scan read one slot PAST the last registration; that slot is zeroed (MID 0, NULL callback), so any packet parsing to MID 0 called address 0 and reset the unit. Found when a legacy 1-byte command (CMD_PWM01_04) wrapped in the modern 2-byte form parsed to MID 0 and reset every receiver.
-      { // Search the registered messages and see if they want this messageID.
-        if ( gblRegistry.message[_i]. MessageID ==  _thisMessageID)
-        {
-         #ifdef MATCH_MONITOR
-          Serial.print(F("MID Match. Index:"));Serial.print(_i); Serial.print(F("MID:"));Serial.println(_thisMessageID, HEX);
-          WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
-          #endif  
-         (* gblRegistry.message[_i].callback)(gblQueues.rxPacket, _index);
-         //TOC THIS is where the recieved message activates the callback function.
-
-        }
-        #ifdef MATCH_MONITOR
-        else
-        {
-          Serial.print(_thisMessageID,HEX);Serial.print(F("<>"));Serial.println(gblRegistry.message[_i]. MessageID,HEX);
-        }
-        #endif
-      }// End search registered messages for a match.
+      // Library registry first (MAC/beacon/data decode/directed
+      // service; handlers self-gate member/destination/broadcast).
+      // No library seat + addressed to me + member = app directed
+      // registry, explicit registration only (default deny).
+      {
+        bool _handled = false;
+        for (uint8_t _i = 0; _i < gblRegistry.index; _i++)
+          if (gblRegistry.message[_i].MessageID == _thisMessageID)
+          { (*gblRegistry.message[_i].callback)(gblQueues.rxPacket, _index); _handled = true; }
+        if (!_handled && (gblNetwork.panID != 0xFFFF) &&
+            (gblQueues.rxPacket.destination == mySourceAddress) && (_appRegistry != NULL))
+          for (uint8_t _i = 0; _i < _appRegistryEntries; _i++)
+            if ((_appRegistry[_i].type == WHAT_MSG_DIRECTED) && (_appRegistry[_i].MessageID == _thisMessageID) && (_appRegistry[_i].callback != NULL))
+              (*_appRegistry[_i].callback)(gblQueues.rxPacket, _index);
+      }
       _index += (_NumBytes); // Move the index to the next message (if there is one)
       //Serial.print("_index:");Serial.println(_index);
     } // End While Index<length
@@ -1113,6 +1595,7 @@ uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , 
   {Serial.println(F("Message Reception buffer Overflow.  Some messages may not be recieved."));
    return 0xFF;}  // HARDENED (Dec 7, 2026; carried into the RCFL rebuild Dec 8, 2026 as step 1): the overflow path used to write past the array anyway; refuse the registration instead.
   uint8_t ret = gblRegistry.index; // this is the table entry index for THIS message.  This allows entries to be changed.
+  gblRegistry.message[gblRegistry.index].type = WHAT_MessageTypeOf(_MessageID);
   gblRegistry.message[gblRegistry.index].MessageID = _MessageID;
   gblRegistry.message[gblRegistry.index].callback = callback;    // Function to be called if this message arrives.
   gblRegistry.index++;
@@ -1163,7 +1646,7 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // the store routine writes 14 records (indices 1..14) of 7 bytes each
 // (2 address + 4 latchkey + 1 relation) = 98 bytes (REBUILD step 2a, Dec 8, 2026: Security field removed from the child record). If the child
 // record layout ever changes size, this number must change with it.
-#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)
+#define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)   // == WHAT_EEPROM_LINK_LOCATION (0x74) in WHAT.h - the app link table block, reserved in the library map (experiment Dec 12, 2026).
 // PER-OUTPUT LINK TABLE (Nov 27, 2026): the block at EEPROM_LINK_LOCATION
 // now holds the link ENTRY table, not the old peer list: a 2-byte magic
 // (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT_FullLink.h) followed by
@@ -1208,37 +1691,8 @@ void  WHAT_EEPROM(void)
     //uint8_t temp = EEPROM.read(EEPROM_preemie_State_LOCATION);
     //gblMailbox.networkState = (en_preemie_states)(temp);
 
-    // Retrieve the link ENTRY table (Nov 27, 2026 - was the peer list).
-    // The 2-byte magic guards the layout: EEPROM written by the old
-    // peer-list build (or never written) has no magic, and the table
-    // loads BLANK instead of as garbage entries. The first
-    // _EEPROM_store_links() afterwards writes the new layout.
-    if ((EEPROM.read(EEPROM_LINK_LOCATION) == WHAT_LINK_ENTRY_MAGIC1) && (EEPROM.read(EEPROM_LINK_LOCATION + 1) == WHAT_LINK_ENTRY_MAGIC2))
-    {
-      uint8_t _EEPROM_Link_Location = EEPROM_LINK_LOCATION + 2;
-      for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
-      {
-        gblLink.entries[_i].output = EEPROM.read(_EEPROM_Link_Location++);
-        gblLink.entries[_i].source = EEPROM.read(_EEPROM_Link_Location++) + EEPROM.read(_EEPROM_Link_Location++) * 0x100;
-        gblLink.entries[_i].command = EEPROM.read(_EEPROM_Link_Location++) + EEPROM.read(_EEPROM_Link_Location++) * 0x100;
-        gblLink.entries[_i].channel = EEPROM.read(_EEPROM_Link_Location++);
-        gblLink.entries[_i].flags = EEPROM.read(_EEPROM_Link_Location++);
-        gblLink.entries[_i].lastValue = 0xFF;  // RAM only: nothing heard yet this boot, so the first packet counts as a change.
-      }
-    }
-    else
-    {
-      for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
-      {
-        gblLink.entries[_i].output = 0xFF;
-        gblLink.entries[_i].source = 0xFFFF;
-        gblLink.entries[_i].command = 0;
-        gblLink.entries[_i].channel = 0;
-        gblLink.entries[_i].flags = 0;
-        gblLink.entries[_i].lastValue = 0xFF;
-      }
-    }
-    
+    // (Experiment Dec 12, 2026: the link entry table loads in the
+    // app - App_LinkLoadEEPROM() after WHAT_begin().)
     //Serial.print(F("EE read gblMailbox.networkState:0x"));Serial.println(gblMailbox.networkState);
     // reload all child addresses:
     uint8_t _EEPROM_Child_Location = _EEPROM_Child_LOCATION;
@@ -1282,7 +1736,9 @@ void WHAT_StoreEEPROM(void)
   EEPROM.write(EEPROM_USED_FLAG_LOCATION, USED_EEPROM_VALUE);
   //Serial.print("Used:");Serial.println(EEPROM.read(EEPROM_USED_FLAG_LOCATION),HEX);
 
-  _EEPROM_store_links();  // LINK TABLE IN THE BASE (Nov 30, 2026): the entry table is stored with everything else now - it is part of the base.
+  // (Experiment Dec 12, 2026: the app persists its own table on
+  // change - App_LinkStoreEEPROM() - so identity stores no longer
+  // rewrite the link block.)
 
   _EEPORM_store_children();
 }
@@ -1305,86 +1761,12 @@ void _EEPORM_store_children (void)
 }
 
 
-void _EEPROM_store_links(void)
-{ //Having this as a seperate file allows just the link list to be updated.
-// LINK TABLE IN THE BASE (Nov 30, 2026): always compiled - the table is part of the base now.
-// Store the link ENTRY table (Nov 27, 2026 - was the peer list; the
-// function keeps its name so WHAT_StoreEEPROM and the link code are
-// unchanged). Layout: magic (2) + WHAT_MAX_LINK_ENTRIES x 7 bytes.
-  uint8_t _EEPROM_Link_Location = EEPROM_LINK_LOCATION;
-  EEPROM.write(_EEPROM_Link_Location++, WHAT_LINK_ENTRY_MAGIC1); EEPROM.write(_EEPROM_Link_Location++, WHAT_LINK_ENTRY_MAGIC2);
-  for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
-  {
-  EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].output);
-  EEPROM.write(_EEPROM_Link_Location++, lowByte(gblLink.entries[_i].source)); EEPROM.write(_EEPROM_Link_Location++, highByte(gblLink.entries[_i].source));
-  EEPROM.write(_EEPROM_Link_Location++, lowByte(gblLink.entries[_i].command)); EEPROM.write(_EEPROM_Link_Location++, highByte(gblLink.entries[_i].command));
-  EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].channel);
-  EEPROM.write(_EEPROM_Link_Location++, gblLink.entries[_i].flags);
-  }
-  WHAT_EEPROM_Commit();   // ESP32: persist the emulated EEPROM buffer. AVR: compiles away.
-}
-
-// *************************************************************************
-// TOC Link table begin
-// LINK TABLE IN THE BASE (Nov 30, 2026, Gary's split): the entry table's
-// messages are registered here, called from WHAT_begin, so every WHAT
-// device carries the table by default - with or without the pairing
-// ritual in z_WHAT_FullLink. (The sections that follow moved here from
-// z_WHAT_FullLink.ino in the same split.)
-void WHAT_LinkTableBegin (void)
-{
-  gblLink.reusableSlot = RegisterWHATMessage (0xFFFF, &holdingFunction); // The link layer's reusable registry slot: parked on the holding function, armed to REPLY_LINK_ENTRY_03 by Tx_GET_LINK_ENTRY_03 when this device asks a question - the one window the device itself opens (Gary's rotation rule). Parking REPLY here is what makes a seat for FORGET_ADDRESS_03 below with no registry growth.
-  RegisterWHATMessage (CMD_PWM01_04, &Rx_CMD_PWM01_04); // Value staging: a source's PWM values. (In an app that also registers these commands itself, this registration replaces the app's - the app receives value packets through the link dispatch and its directed path.)
-  RegisterWHATMessage (CMD_DIG01_04, &Rx_CMD_DIG01_04); // Value staging: a source's digital mask/states.
-  RegisterWHATMessage (SET_LINK_ENTRY_03, &Rx_SET_LINK_ENTRY_03); // PER-OUTPUT LINK TABLE (Nov 27, 2026): a directed message writes one entry of this device's table.
-  RegisterWHATMessage (GET_LINK_ENTRY_03, &Rx_GET_LINK_ENTRY_03); // PER-OUTPUT LINK TABLE (Nov 27, 2026): interrogate entries - directed asks one unit, broadcast asks every unit with entries.
-  RegisterWHATMessage (FORGET_ADDRESS_03, &Rx_FORGET_ADDRESS_03); // FORGET ON ABANDON (Nov 30, 2026): a parent's confirmed abandon is broadcast under this ID; holders clear the departed address's link entries.
-}
-
-// *************************************************************************
-// TOC Link table messages
-void Rx_CMD_DIG01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  // Value staging (Nov 27, 2026). CMD_DIG01_04 format (z_WHAT_Command.h):
-  // [length][MID][MASK][STATES] - the MASK says which channels this
-  // message commands; the STATES byte carries their on/off bits. Stage
-  // both bytes (and the source, captured with them); WHAT_LinkDispatch
-  // extracts per-entry channel values, mask-gated. (The original draft
-  // handler read a packed byte at _index + 4 from a format this command
-  // never used, and was never registered; this one is.)
-  gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.commandedSource = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.commandedDestination = _WHAT_Rx_Packet.destination;
-  gblLink.commandedDigMask = _WHAT_Rx_Packet.payload[_index + 2];
-  gblLink.commandedOutputs = _WHAT_Rx_Packet.payload[_index + 3];
-  gblLinkRxFlags.f_CMD_DIG01_04 = true;
-   #ifdef LINK_VERBOSE
-   Serial.println(F("Rx Digital staged"));   // Arrival only (Nov 30, 2026): staging is not application - WHAT_LinkDispatch reports an applied change as "Rx Digital Command" under LINK_MONITOR. (Renamed Nov 30, 2026, so the arrival line and the applied line cannot be confused.)
-   #endif
-}
-
-void Rx_CMD_PWM01_04 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  // Value staging (Nov 27, 2026): a source's analog values arrive as
-  // CMD_PWM01_04 blocks (the same blocks WHAT_RemoteControl sends) -
-  // channel at _index + 2, value (0-100) at _index + 3. The payload
-  // handler calls this once per block in the packet. Values stage into
-  // gblLink.commandedPWM[] with the source captured alongside;
-  // WHAT_LinkDispatch matches them against the entry table.
-  gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.commandedSource = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.commandedDestination = _WHAT_Rx_Packet.destination;
-  uint8_t _channel = _WHAT_Rx_Packet.payload[_index + 2];
-  if ((_channel >= 1) && (_channel <= NUM_OUTPUTS))
-  {
-    gblLink.commandedPWM[_channel - 1] = _WHAT_Rx_Packet.payload[_index + 3];
-  }
-  gblLinkRxFlags.f_CMD_PWM01_04 = true;
-   #ifdef LINK_VERBOSE
-   Serial.println(F("Rx PWM staged"));   // Arrival only (Nov 30, 2026): whether it changed anything is reported by WHAT_LinkDispatch as "Rx PWM Command" under LINK_MONITOR. (Renamed Nov 30, 2026, so the arrival line and the applied line cannot be confused.)
-   #endif
-}
-
+// (Experiment Dec 12, 2026: _EEPROM_store_links, WHAT_LinkTableBegin,
+// the value staging handlers, Rx_FORGET_ADDRESS_03, and the
+// SET/GET/REPLY link-entry service moved to the app - App_Link* in
+// the RemoteControl example. Tx_FORGET_ADDRESS_03 stays: the forget
+// notice is a MAC-side announcement the library sends on a confirmed
+// abandon; what receivers do with it is their app table's business.)
 void Tx_FORGET_ADDRESS_03 (uint16_t _forgotten)
 {
   // FORGET ON ABANDON (Nov 30, 2026): broadcast the departure of an
@@ -1401,250 +1783,6 @@ void Tx_FORGET_ADDRESS_03 (uint16_t _forgotten)
   #endif
 }
 
-void Rx_FORGET_ADDRESS_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  // FORGET ON ABANDON (Nov 30, 2026, Gary's ruling): a parent whose
-  // child verifiably abandoned broadcasts this notice; clear every
-  // link entry naming the departed address (WHAT_LinkClearPeer
-  // persists if it cleared anything). A notice naming MY OWN address
-  // is ignored: I know whether I left, and a forged notice must not
-  // strip a live member's table. Lost declarations never send this -
-  // a lost child may return, and a replacement at its address keeps
-  // the inherited entries.
-  uint16_t _forgotten = _WHAT_Rx_Packet.payload[_index + 3] + _WHAT_Rx_Packet.payload[_index + 4] * 0x100;
-  if (_forgotten == mySourceAddress) return;
-  if (WHAT_LinkClearPeer(_forgotten))
-  {
-    #ifdef LINK_MONITOR
-      WHAT_MonHex(F("forgot "), _forgotten);
-    #endif
-  }
-}
-
-// TOC Link entry messages
-// *****************
-// TOC Link entry messages (Nov 27, 2026): SET_LINK_ENTRY_03 writes ONE
-// entry of the receiving device's link table. Directed only - a
-// broadcast set would reconfigure every device that hears it, so the
-// handler refuses anything not addressed to this device. A set naming
-// source 0xFFFF CLEARS the entry. The write persists to EEPROM in the
-// handler (the abandon lesson: a state change is not done until it is
-// stored). There is deliberately no reply message yet - the sender
-// can be read back with GET_LINK_ENTRY_03 / REPLY_LINK_ENTRY_03
-// (0xF062 / 0xF063, below) - the interrogation pair Gary asked for.
-void Rx_SET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;  // Directed only.
-  uint8_t _entry = _WHAT_Rx_Packet.payload[_index + 3];
-  if (_entry >= WHAT_MAX_LINK_ENTRIES) return;
-  uint8_t _output = _WHAT_Rx_Packet.payload[_index + 4];
-  uint16_t _source = _WHAT_Rx_Packet.payload[_index + 5] + _WHAT_Rx_Packet.payload[_index + 6] * 0x100;
-  uint16_t _command = _WHAT_Rx_Packet.payload[_index + 7] + _WHAT_Rx_Packet.payload[_index + 8] * 0x100;
-  uint8_t _channel = _WHAT_Rx_Packet.payload[_index + 9];
-  uint8_t _flags = _WHAT_Rx_Packet.payload[_index + 10];
-  WHAT_LinkEntry *_e = &gblLink.entries[_entry];
-  if (_source == 0xFFFF)
-  { // A set naming the blank source clears the entry.
-    _e->output = 0xFF; _e->source = 0xFFFF; _e->command = 0; _e->channel = 0; _e->flags = 0; _e->lastValue = 0xFF;
-  }
-  else
-  {
-    if (_output >= WHAT_MAX_OUTPUT_ENDPOINTS) return;  // Explicit endpoints include app LED/RGB endpoints past the primary bank (Dec 11, 2026).
-    _e->output = _output; _e->source = _source; _e->command = _command; _e->channel = _channel; _e->flags = _flags; _e->lastValue = 0xFF;  // lastValue reset: the next packet from the (new) source counts as a change.
-  }
-  _EEPROM_store_links();  // Persist the table (the function keeps its Nov 24 name; it stores the entry table now).
-   #ifdef LINK_VERBOSE
-   WHAT_MonDecC(F("entry "), _entry); WHAT_MonDecC(F(" out "), _e->output); WHAT_MonHexC(F(" src "), _e->source); WHAT_MonHexC(F(" cmd "), _e->command); WHAT_MonDecC(F(" ch "), _e->channel); WHAT_MonHex(F(" flags "), _e->flags);
-   #endif
-}
-
-void Tx_SET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
-{
-  // The sending half of SET_LINK_ENTRY_03, for configurator apps (a
-  // Teensy app arranging a smaller device's outputs, or a device
-  // arranging its own table through the same path). Byte-counted
-  // twice, per the claim-check lesson: 8 data bytes after a 2-byte
-  // MID; block size 11 counts from the size byte; total payload 12
-  // counts the total-length byte itself.
-  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
-  _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-  _WHAT_Tx_Packet.destination = _destination;   // Directed: exactly one device applies a set.
-  _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-  uint8_t _index = 0;
-  _WHAT_Tx_Packet.payload[_index++] = 12; //Total payload length (including this byte)
-  _WHAT_Tx_Packet.payload[_index++] = 11; //Block length (including this byte): 1 + 2 MID + 8 data
-  _WHAT_Tx_Packet.payload[_index++] = highByte(SET_LINK_ENTRY_03);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(SET_LINK_ENTRY_03);
-  _WHAT_Tx_Packet.payload[_index++] = _entry;
-  _WHAT_Tx_Packet.payload[_index++] = _output;
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(_source);
-  _WHAT_Tx_Packet.payload[_index++] = highByte(_source);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(_command);
-  _WHAT_Tx_Packet.payload[_index++] = highByte(_command);
-  _WHAT_Tx_Packet.payload[_index++] = _channel;
-  _WHAT_Tx_Packet.payload[_index++] = _flags;
-  WHAT_TransmitPacket(_WHAT_Tx_Packet);
-}
-
-// TOC Link interrogation
-// *****************
-// TOC Link interrogation (Nov 27, 2026, Gary's semantics): a GET
-// directed at a unit gets THAT unit's entries; a GET broadcast to
-// 0xFFFF prompts EVERY unit that has any link entries to reply (a
-// unit with an empty table stays silent, and a preemie never answers).
-// Answers are REPLY_LINK_ENTRY_03 packets, directed back to the
-// asker, one per entry, in the same data layout as SET - plus a final
-// entry#-0xFF packet marking the end of that unit's list. Because a
-// broadcast GET could make many units answer at once, the replies are
-// paced by WHAT_LinkDumpCheck(): each unit waits (its address % 16) x
-// LINK_DUMP_JITTER_MS before starting, then sends one entry every
-// LINK_REPLY_SPACING_MS - the heartbeat's transmit-when-quiet idiom.
-// (The two defines live in z_WHAT.h since Dec 8, 2026: the wireless
-// squawk arms its paced reply from WHAT_begin, ahead of this section.)
-
-void Rx_GET_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  if (mySourceAddress >= 0xFFFF) return;  // A preemie has no list to give, and no name to give it under.
-  uint8_t _selector = _WHAT_Rx_Packet.payload[_index + 3];
-  bool _broadcast = (_WHAT_Rx_Packet.destination >= 0xFFFF);
-  if (_broadcast)
-  { // Broadcast asks only units WITH entries (Gary's rule). A single
-    // entry ask stays silent if that entry is blank; an "all" ask
-    // stays silent if the whole table is blank.
-    if (_selector < WHAT_MAX_LINK_ENTRIES)
-    {
-      if (gblLink.entries[_selector].source == 0xFFFF) return;
-    }
-    else
-    {
-      bool _any = false;
-      for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-      {
-        if (gblLink.entries[_i].source != 0xFFFF) { _any = true; break; }
-      }
-      if (!_any) return;
-    }
-  }
-  gblLink.dumpRequester = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.dumpSelector = _selector;
-  gblLink.dumpNextEntry = (_selector < WHAT_MAX_LINK_ENTRIES) ? _selector : 0;
-  gblLink.dumpEndPending = false;
-  gblLink.dumpNextAt = millis() + (_broadcast ? (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS : 0);
-  gblLink.dumpActive = true;
-   #ifdef LINK_MONITOR
-   WHAT_MonHexC(F("GET entries from "), _WHAT_Rx_Packet.sourceaddress); WHAT_MonDec(F(" selector "), _selector);
-   #endif
-}
-
-void WHAT_LinkDumpCheck(void)
-{
-  if (!gblLink.dumpActive) return;
-  if ((int32_t)(millis() - gblLink.dumpNextAt) < 0) return;
-
-  if (gblLink.dumpEndPending)
-  {
-    Tx_REPLY_LINK_ENTRY_03(gblLink.dumpRequester, 0xFF);  // End of this unit's list.
-    gblLink.dumpActive = false;
-    return;
-  }
-
-  if (gblLink.dumpSelector < WHAT_MAX_LINK_ENTRIES)
-  { // A single entry was asked for (a directed ask gets it even if blank - the blank IS the answer).
-    Tx_REPLY_LINK_ENTRY_03(gblLink.dumpRequester, gblLink.dumpSelector);
-    gblLink.dumpEndPending = true;
-    gblLink.dumpNextAt = millis() + LINK_REPLY_SPACING_MS;
-    return;
-  }
-
-  while ((gblLink.dumpNextEntry < WHAT_MAX_LINK_ENTRIES) && (gblLink.entries[gblLink.dumpNextEntry].source == 0xFFFF))
-    gblLink.dumpNextEntry++;
-  if (gblLink.dumpNextEntry < WHAT_MAX_LINK_ENTRIES)
-  {
-    Tx_REPLY_LINK_ENTRY_03(gblLink.dumpRequester, gblLink.dumpNextEntry);
-    gblLink.dumpNextEntry++;
-  }
-  else
-  {
-    gblLink.dumpEndPending = true;
-  }
-  gblLink.dumpNextAt = millis() + LINK_REPLY_SPACING_MS;
-}
-
-void Tx_REPLY_LINK_ENTRY_03 (uint16_t _destination, uint8_t _entry)
-{
-  // One entry, reported in SET's exact data layout so a configurator
-  // parses both the same way. Entry 0xFF = end-of-list marker (all
-  // fields blank). Byte count: 8 data bytes after a 2-byte MID; block
-  // 11; total 12 - the same arithmetic as SET_LINK_ENTRY_03.
-  uint8_t _output = 0xFF;
-  uint16_t _source = 0xFFFF;
-  uint16_t _command = 0xFFFF;
-  uint8_t _channel = 0xFF;
-  uint8_t _flags = 0xFF;
-  if (_entry < WHAT_MAX_LINK_ENTRIES)
-  {
-    _output = gblLink.entries[_entry].output;
-    _source = gblLink.entries[_entry].source;
-    _command = gblLink.entries[_entry].command;
-    _channel = gblLink.entries[_entry].channel;
-    _flags = gblLink.entries[_entry].flags;
-  }
-  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);   // Directed back to the asker.
-  _WHAT_Tx_Packet.payload[_index++] = _entry;
-  _WHAT_Tx_Packet.payload[_index++] = _output;
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(_source);
-  _WHAT_Tx_Packet.payload[_index++] = highByte(_source);
-  _WHAT_Tx_Packet.payload[_index++] = lowByte(_command);
-  _WHAT_Tx_Packet.payload[_index++] = highByte(_command);
-  _WHAT_Tx_Packet.payload[_index++] = _channel;
-  _WHAT_Tx_Packet.payload[_index++] = _flags;
-  WHAT_TransmitPacket(_WHAT_Tx_Packet);
-}
-
-void Tx_GET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _selector)
-{
-  // The asking half, for configurator apps: _destination is one unit,
-  // or 0xFFFF to census every unit with entries; _selector is an
-  // entry#, or 0xFF for all. Byte count: 1 data byte after a 2-byte
-  // MID; block 4; total 5.
-  WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
-  // Arm the link layer's reusable slot to catch the REPLY (Nov 30, 2026:
-  // REPLY_LINK_ENTRY_03 is received on the slot, not a permanent entry -
-  // the one window this device opens itself, per Gary's rotation rule.
-  // The permanent seat it used to hold now belongs to FORGET_ADDRESS_03.)
-  gblRegistry.message[gblLink.reusableSlot].MessageID = REPLY_LINK_ENTRY_03;
-  gblRegistry.message[gblLink.reusableSlot].callback = &Rx_REPLY_LINK_ENTRY_03;
-  gblLinkRxFlags.f_REPLY_LINK_ENTRY_03 = false;    // Clear the message flag so only new messages will be used.
-  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_03, 5);
-  _WHAT_Tx_Packet.payload[_index++] = _selector;
-  WHAT_TransmitPacket(_WHAT_Tx_Packet);
-}
-
-void Rx_REPLY_LINK_ENTRY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
-{
-  // Stage the reply for the asking app; LINK_MONITOR prints it, which
-  // is also how a bench census reads out on the asker's serial log.
-  gblLink.replyFrom = _WHAT_Rx_Packet.sourceaddress;
-  gblLink.replyEntry = _WHAT_Rx_Packet.payload[_index + 3];
-  gblLink.replyOutput = _WHAT_Rx_Packet.payload[_index + 4];
-  gblLink.replySource = _WHAT_Rx_Packet.payload[_index + 5] + _WHAT_Rx_Packet.payload[_index + 6] * 0x100;
-  gblLink.replyCommand = _WHAT_Rx_Packet.payload[_index + 7] + _WHAT_Rx_Packet.payload[_index + 8] * 0x100;
-  gblLink.replyChannel = _WHAT_Rx_Packet.payload[_index + 9];
-  gblLink.replyFlags = _WHAT_Rx_Packet.payload[_index + 10];
-  gblLinkRxFlags.f_REPLY_LINK_ENTRY_03 = true;
-   #ifdef LINK_MONITOR
-   if (gblLink.replyEntry >= 0xFF)
-   {
-     WHAT_MonHex(F("list end from "), gblLink.replyFrom);
-   }
-   else
-   {
-     WHAT_MonHexC(F("entry from "), gblLink.replyFrom); WHAT_MonDecC(F(" #"), gblLink.replyEntry); WHAT_MonDecC(F(" out "), gblLink.replyOutput); WHAT_MonHexC(F(" src "), gblLink.replySource); WHAT_MonHexC(F(" cmd "), gblLink.replyCommand); WHAT_MonDecC(F(" ch "), gblLink.replyChannel); WHAT_MonHex(F(" flags "), gblLink.replyFlags);
-   }
-   #endif
-}
 
 // *************************************************************************
 // TOC Identity handlers
@@ -1888,144 +2026,9 @@ void Tx_SET_WHOAMI_03 (uint16_t _destination, const char *_name)
 }
 
 
-// *************************************************************************
-// TOC Link entry helpers
-// (Nov 30, 2026: the two table primitives the base itself needs - the
-// first blank entry, for SET; and clear-a-peer, for FORGET and for the
-// pairing ritual. The ritual's other two questions -
-// WHAT_LinkPeerLinked and WHAT_LinkFillFromPeer - stayed in
-// z_WHAT_FullLink.ino with the ritual.)
-uint8_t WHAT_LinkFirstBlankEntry(void)
-{
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    if (gblLink.entries[_i].source == 0xFFFF) return _i;
-  }
-  return 0xFF;
-}
-
-bool WHAT_LinkClearPeer(uint16_t _peer)
-{
-  // Blank every entry naming this peer (a peer can hold several -
-  // one per output, plus any hand-set entries). Returns true if the
-  // table changed; persists when it did.
-  bool _changed = false;
-  for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-  {
-    if (gblLink.entries[_i].source == _peer)
-    {
-      gblLink.entries[_i].output = 0xFF;
-      gblLink.entries[_i].source = 0xFFFF;
-      gblLink.entries[_i].command = 0;
-      gblLink.entries[_i].channel = 0;
-      gblLink.entries[_i].flags = 0;
-      gblLink.entries[_i].lastValue = 0xFF;
-      _changed = true;
-    }
-  }
-  if (_changed) _EEPROM_store_links();
-  return _changed;
-}
-
-// TOC Link dispatch
-// *****************
-// TOC Link dispatch (Nov 27, 2026): match a staged value packet against
-// the entry table. Gary's rule: an output is driven by whichever of its
-// sources CHANGED last - each entry remembers its source's last value,
-// and an unchanged re-send has no vote (a board re-sends all its values
-// when any one moves, and again at boot; neither may steal an output).
-// A value entry ADOPTS its new value; a TOGGLE entry flips its output
-// between off and the last adopted level.
-// WHICH packets may drive outputs at all is also Gary's rule (clarified
-// Nov 27, 2026): (1) a packet DIRECTED at this device (destination ==
-// mySourceAddress) is a command - it applies directly, all channels,
-// bypassing the table; the legacy flags hand it to the app, whose
-// handlers are the pre-link direct control. (2) a BROADCAST packet
-// (destination 0xFFFF) applies ONLY through the table, per output - a
-// broadcast from a source no entry names does nothing at all. (Packets
-// directed at OTHER devices never reach the handlers - the base's
-// DATA-frame destination check sees to that.)
-void WHAT_LinkDispatch(void)
-{
-  if (gblLinkRxFlags.f_CMD_PWM01_04)
-  {
-    gblLinkRxFlags.f_CMD_PWM01_04 = false;
-    if (gblLink.commandedDestination == mySourceAddress)
-    {
-      gblLinkRxFlags.f_LINK_LEGACY_PWM = true;  // Directed command: the app applies it directly.
-    }
-    else if (gblLink.commandedDestination == 0xFFFF)
-    {
-      bool _applied = false;
-      for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-      {
-        WHAT_LinkEntry *_e = &gblLink.entries[_i];
-        if ((_e->source == 0xFFFF) || (_e->source != gblLink.commandedSource) || (_e->command != CMD_PWM01_04)) continue;
-        if ((_e->output >= NUM_OUTPUTS) || (_e->channel < 1) || (_e->channel > NUM_OUTPUTS)) continue;  // Primary dispatch only; app endpoints are handled by app routines.
-        uint8_t _v = gblLink.commandedPWM[_e->channel - 1];
-        if (_v != _e->lastValue)
-        {
-          _e->lastValue = _v;
-          if (_e->flags & LINK_ENTRY_FLAG_TOGGLE)
-          {
-            gblLinkIO.outputValue[_e->output] = (gblLinkIO.outputValue[_e->output] == 0) ? ((gblLink.lastAdoptedLevel[_e->output] <= 100) ? gblLink.lastAdoptedLevel[_e->output] : 100) : 0;
-          }
-          else
-          {
-            gblLinkIO.outputValue[_e->output] = _v;
-            gblLink.lastAdoptedLevel[_e->output] = _v;
-          }
-          _applied = true;
-        }
-      }
-      if (_applied) gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED = true;
-       #ifdef LINK_MONITOR
-       if (_applied) Serial.println(F("Rx PWM Command"));   // Change-only (Nov 30, 2026, Gary): a broadcast that changed no output stays silent.
-       #endif
-      // A broadcast that matched nothing is simply not for this device.
-    }
-  }
-  if (gblLinkRxFlags.f_CMD_DIG01_04)
-  {
-    gblLinkRxFlags.f_CMD_DIG01_04 = false;
-    if (gblLink.commandedDestination == mySourceAddress)
-    {
-      gblLinkRxFlags.f_LINK_LEGACY_DIG = true;  // Directed command: the app applies it directly.
-    }
-    else if (gblLink.commandedDestination == 0xFFFF)
-    {
-      bool _applied = false;
-      for (uint8_t _i = 0; _i < WHAT_MAX_LINK_ENTRIES; _i++)
-      {
-        WHAT_LinkEntry *_e = &gblLink.entries[_i];
-        if ((_e->source == 0xFFFF) || (_e->source != gblLink.commandedSource) || (_e->command != CMD_DIG01_04)) continue;
-        if ((_e->output >= NUM_OUTPUTS) || (_e->channel < 1) || (_e->channel > 8)) continue;  // Primary dispatch only; app endpoints are handled by app routines.
-        if (!(gblLink.commandedDigMask & (1 << (_e->channel - 1)))) continue;  // This message does not command this channel - no change, no vote.
-        uint8_t _v = (gblLink.commandedOutputs & (1 << (_e->channel - 1))) ? 100 : 0;
-        if (_v != _e->lastValue)
-        {
-          _e->lastValue = _v;
-          if (_e->flags & LINK_ENTRY_FLAG_TOGGLE)
-          {
-            gblLinkIO.outputValue[_e->output] = (gblLinkIO.outputValue[_e->output] == 0) ? ((gblLink.lastAdoptedLevel[_e->output] <= 100) ? gblLink.lastAdoptedLevel[_e->output] : 100) : 0;
-          }
-          else
-          {
-            gblLinkIO.outputValue[_e->output] = _v;
-            gblLink.lastAdoptedLevel[_e->output] = _v;
-          }
-          _applied = true;
-        }
-      }
-      if (_applied) gblLinkRxFlags.f_LINK_OUTPUTS_APPLIED = true;
-       #ifdef LINK_MONITOR
-       if (_applied) Serial.println(F("Rx Digital Command"));   // Change-only (Nov 30, 2026), as for PWM above.
-       #endif
-      // A broadcast that matched nothing is simply not for this device.
-    }
-  }
-}
-
+// (Experiment Dec 12, 2026: WHAT_LinkFirstBlankEntry,
+// WHAT_LinkClearPeer, and WHAT_LinkDispatch moved to the app as
+// App_LinkFirstBlankEntry / App_LinkClearPeer / App_LinkDispatch.)
 //void WHAT_SHOW_ALL_USED_EEPROM (void)
 //{
 //  #ifdef EEPROM_WHAT_SHOW_VALUES
@@ -2047,16 +2050,8 @@ void WHAT_Default_EEPROM_Values(void)
   myLatchKeyNumber = 0xFFFFFFFF;
   gblNetwork.panID = 0xFFFF;
 //  myChildIndex = 0;    // each child will be indexed into the "gblNetwork.children" array.
-  // Reset all link entries (Nov 27, 2026 - was the peer address list).
-  for(uint8_t _i=0;_i<WHAT_MAX_LINK_ENTRIES;_i++)
-  {
-    gblLink.entries[_i].output = 0xFF;
-    gblLink.entries[_i].source = 0xFFFF;
-    gblLink.entries[_i].command = 0;
-    gblLink.entries[_i].channel = 0;
-    gblLink.entries[_i].flags = 0;
-    gblLink.entries[_i].lastValue = 0xFF;
-  }
+  _LinkResetTable();   // Library blanks its table; whoami survives.
+  if (_appResetRoutine != NULL) _appResetRoutine();
   // reset all child addresses:
   for(uint8_t _i=1;_i<15;_i++)
   { 
@@ -3044,6 +3039,13 @@ void WHAT_StateCheck(void)
               // first random value) re-roll and sit the round out; the next exchange compares
               // fresh values, with the random pools by then stirred apart by radio noise.
               bool _ThisDeviceFounds = true;
+              if (_bridgeWindowMode)
+              {
+                _ThisDeviceFounds = false;  // Bridge window mode: never found - keep searching, join an existing network when allowed.
+                #ifdef CHILD_MONITOR
+                  Serial.println(F("window mode - not founding"));
+                #endif
+              }
               if (gblJoining.heardTempID == gblJoining.tempID)
               {
                 gblJoining.tempID = (uint16_t)WHAT_Random32();  // Re-roll my temp ID.
@@ -3674,7 +3676,7 @@ void WHAT_StateCheck(void)
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-         if (gblMailbox.networkButton == HIGH) // Button is active high.
+         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode) // Button is active high. Window mode: a bridge never button-allows.
          {
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
             _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -3703,7 +3705,7 @@ void WHAT_StateCheck(void)
          // from another member can never give away my lost slot), and the
          // button press above has already broadcast the allow the preemie
          // needs in order to accept at all.
-         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && (WHAT_IndicatedLostChild() != 0xFF))
+         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && (WHAT_IndicatedLostChild() != 0xFF))
          {
              gblJoining.replaceOffer = true;
              gblJoining.replaceSlot = WHAT_IndicatedLostChild();
@@ -3712,7 +3714,7 @@ void WHAT_StateCheck(void)
              #endif
              gblMailbox.networkState = WHAT_PRE_NEW_CHILD_OFFER; //
          }
-         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  (gblMailbox.networkButton == HIGH))
+         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode))
          {
            // if THIS device or another device allowed a child to join, change to that state.
            gblJoining.replaceOffer = false;  // PROPOSED (Nov 25, 2026): an ordinary offer attempt - make sure no stale replacement arming survives into it.
@@ -4634,6 +4636,7 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
      // whole network. (Abandon only: a lost declaration never sends
      // this - see FORGET_ADDRESS_03 in z_WHAT_Command.h.)
      WHAT_LinkClearPeer(_WHAT_Rx_Packet.sourceaddress);
+     if (_appForgetRoutine != NULL) _appForgetRoutine(_WHAT_Rx_Packet.sourceaddress);
      Tx_FORGET_ADDRESS_03(_WHAT_Rx_Packet.sourceaddress);
    }
    if(_addressSeen && !_released)

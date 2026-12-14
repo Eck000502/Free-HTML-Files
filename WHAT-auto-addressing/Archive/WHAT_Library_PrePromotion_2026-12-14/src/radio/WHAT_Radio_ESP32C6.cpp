@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121201   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -50,7 +50,7 @@
 //     this driver's too - promiscuous mode disables auto-ACK, and WHAT
 //     frames never set the AR bit in the first place.
 
-#include "WHAT_Experiment.h"   // The base header - WHAT_Packet, the gblQueues declaration, and WHAT_Radio.h's seam prototypes + gblRadio declaration.
+#include "WHAT.h"   // The base header - WHAT_Packet, the gblQueues declaration, and WHAT_Radio.h's seam prototypes + gblRadio declaration.
 
 #ifdef WHAT_RADIO_ESP32C6   // This driver compiles only when the C6 radio is selected - see WHAT_Radio.h (selection is by target architecture: a sketch's defines cannot reach a separately compiled library .cpp).
 

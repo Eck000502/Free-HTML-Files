@@ -7,7 +7,7 @@
 // bridge_server.py and the configurator page need no changes at
 // all - only the unit on the end of the USB cable changed. What
 // changed here versus the Nano app: the radio is the C6's native
-// 802.15.4 behind the WHAT_Experiment seam, the network light is
+// 802.15.4 behind the WHAT seam, the network light is
 // the onboard WS2812, the monitor tap and the bridge-window gate
 // are runtime handovers to the library (sketch defines cannot reach
 // a library .cpp), and the link table follows the experiment split
@@ -114,17 +114,17 @@ bool gblVirtualButtonDown = false;   // Temporary virtual button state (see Virt
 //   USB CDC On Boot: Enabled   <-- without this, Serial goes to
 //          the UART0 pins and the PC server sees nothing.
 //   Serial: 115200 baud (the PC server's default).
-// Copy library/WHAT_Experiment beside the live WHAT library (do
-// not replace it); this sketch includes <WHAT_Experiment.h>.
+// Copy library/WHAT beside the live WHAT library (do
+// not replace it); this sketch includes <WHAT.h>.
 // NOTE: holding BOOT while powering up puts the C6 in download
 // mode instead of running the sketch. Press BOOT only after boot.
 
 #define USED_EEPROM_VALUE 0x80   // Same EEPROM token/layout as the other apps - a unit keeps its network identity when its app is swapped for the bridge.
 
 #define WHAT_RADIO_ESP32C6   // Radio selection: this build drives the C6's native 802.15.4.
-#include <WHAT_Experiment.h>   // EXPERIMENT library (Dec 12, 2026) - not the live WHAT library.
-#include <WHAT_Experiment_Command.h>
-// No WHAT_Experiment_FullLink.h: a window does not pair (Dec 9,
+#include <WHAT.h>   // EXPERIMENT library (Dec 12, 2026) - not the live WHAT library.
+#include <WHAT_Command.h>
+// No WHAT_FullLink.h: a window does not pair (Dec 9,
 // 2026, carried from the Nano bridge). The library's link-table
 // service (SET/GET/REPLY) is in the base and unaffected.
 

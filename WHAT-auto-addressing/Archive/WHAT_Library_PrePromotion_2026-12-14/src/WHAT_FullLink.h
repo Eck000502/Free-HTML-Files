@@ -1,6 +1,6 @@
-#ifndef __WHAT_EXPERIMENT_FULLLINK_h
-#define __WHAT_EXPERIMENT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26121203   // Experiment copy: header renamed for distinct library identity; ritual unchanged.
+#ifndef __WHAT_FULLLINK_h
+#define __WHAT_FULLLINK_h
+#define WHAT_FULLLINK_VERSION 26121101
 
 // ***************************
 // TableOfContents:
@@ -10,7 +10,6 @@
 // TOC Link receive flags
 // TOC Prototypes
 // TOC App link routines
-// TOC App link queries
 // ***************************
 
 /*
@@ -141,16 +140,6 @@ void WHAT_LinkCheck(void);
 // app wrote/removed its pattern; false lets the library show failure.
 typedef bool (*WHAT_LinkAppRoutine)(uint16_t _peer);
 void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRoutine _removed);
-
-// TOC App link queries
-// EXPERIMENT (Dec 12, 2026): the ritual's two table questions -
-// "does any entry name this peer" (unlink vs link) and "is a blank
-// entry available" (may a link start) - are answered by the app,
-// which owns the table. No queries registered = no link can start
-// and no peer counts as linked; the ritual never invents entries.
-typedef bool (*WHAT_LinkAppQuery)(uint16_t _peer);
-typedef bool (*WHAT_LinkAppBlankQuery)(void);
-void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _peerLinked, WHAT_LinkAppBlankQuery _hasBlankEntry);
 
 
 

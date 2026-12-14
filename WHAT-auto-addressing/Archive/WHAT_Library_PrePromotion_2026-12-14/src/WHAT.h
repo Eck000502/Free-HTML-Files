@@ -1,7 +1,7 @@
 
-#ifndef __WHAT_EXPERIMENT_h
-#define __WHAT_EXPERIMENT_h
-#define WHAT_SOFTWARE_VERSION 26121401   // EXPERIMENT library (temporary separate copy, Dec 12, 2026): distinct name/header so the IDE cannot silently pick the live WHAT library. Boot squawk prints this version - v26121203 = experiment, v26121101 = live.
+#ifndef __WHAT_h
+#define __WHAT_h
+#define WHAT_SOFTWARE_VERSION 26121101
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -19,101 +19,14 @@
 // TOC Packet
 // TOC Queues
 // TOC Message registry
-// TOC Message type
-// TOC App message registry
-// TOC Monitor tap
-// TOC Bridge window mode
-// TOC Preemie reset request
 // TOC Link configuration
-// LIBRARY HOLDS THE TABLE, APP CONTROLS THE SIZE (Gary, Dec 12,
-// 2026 evening - supersedes the morning app-owned-table reading):
-// the app declares static storage and hands pointer+count to
-// WHAT_SetLinkTable() before WHAT_begin(); the library owns the
-// mechanism - EEPROM load/store with header checksum, SET/GET/REPLY,
-// scan/decode, add/remove/has. The app owns the meaning through one
-// match callback and a SET-validation callback. Information stays
-// broadcast; a receiver acts only on its own explicit entries.
-#define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
-#define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 16  // Explicit output endpoints (Dec 11, 2026): primary outputs 0..NUM_OUTPUTS-1, then app endpoints such as LED/RGB appended by the app abilities builder.
-#define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
-#define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
-#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
-#define LINK_ENTRY_FLAG_VALUE 0x02    // Named-command entry kind (value storage is a later slice).
-#define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where dispatch supports it.
-#define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine.
-// EEPROM layout: legacy 16-entry table at 0x74 (2 magic + 16x7 =
-// 114 bytes), whoami at 0xE6..0x100, new header+table at 0x101 so
-// 32 entries never overwrite the name. First experiment boot
-// migrates a legacy table forward; identity/whoami untouched.
-#define WHAT_EEPROM_LINK_LEGACY_LOCATION 0x74
-#define WHAT_EEPROM_LINK_LOCATION 0x101
-#define WHAT_EEPROM_LINK_RESERVED_BYTES 114
-#define WHAT_LINK_HEADER_BYTES 8   // magic(2) version(1) storedCount(1) capacity(1) reserved(1) CRC16(2, written last)
-#define WHAT_LINK_MAX_ENTRIES 32   // Cap for now (Gary, Dec 12, 2026) - raise deliberately.
-#if defined(ARDUINO_ARCH_ESP32)
-#define WHAT_EEPROM_SIZE_BYTES 512   // Emulation size WHAT_begin() requests.
-#elif defined(E2END)
-#define WHAT_EEPROM_SIZE_BYTES (E2END + 1)
-#else
-#define WHAT_EEPROM_SIZE_BYTES 1024
-#endif
-#ifndef APP_LINK_EEPROM_LOCATION
-#define APP_LINK_EEPROM_LOCATION WHAT_EEPROM_LINK_LOCATION
-#endif
-#ifdef APP_LINK_ENTRIES
-#if APP_LINK_ENTRIES > WHAT_LINK_MAX_ENTRIES
-#error WHAT link table capped at 32 entries for now - raise deliberately, check Nano RAM/EEPROM first
-#endif
-#if (APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES + APP_LINK_ENTRIES * 7) > WHAT_EEPROM_SIZE_BYTES
-#error WHAT link table overflows EEPROM at this size/location
-#endif
-#if defined(__AVR__) && (APP_LINK_ENTRIES > 16)
-#pragma message("WHAT link table >16 entries: 8B RAM + 7B EEPROM per entry; Nano stack headroom gets tight - check globals left for locals")
-#endif
-#endif
-
-// TOC Link table
-struct WHAT_LinkEntry
-{
-  // No default member initializers: they cost a RAM template copy of
-  // the whole table. The library initializes every entry at load.
-  uint8_t output;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
-  uint16_t source;     // The address this output listens to. 0xFFFF = blank entry. 0xFFFE = any source.
-  uint16_t command;    // The message ID watched (e.g. CMD_PWM01_04, CMD_COLOR00_05).
-  uint8_t channel;     // Which of the source's channels this output follows (1-based).
-  uint8_t flags;       // LINK_ENTRY_FLAG_*.
-  uint8_t lastValue;   // RAM only: last 0-100 value heard (change detection), 0xFF = none yet.
-};
-// TOC Link match callback
-// One callback for every table match: the decoder scans the ENTIRE
-// table, last change wins, value is uint16_t (RGB565 color, 0-100
-// percent, tmptr whole degrees all fit). Toggle entries deliver a
-// target state, never a bare flip.
-typedef void (*WHAT_LinkMatchRoutine)(uint8_t _entry, uint8_t _output, uint16_t _source,
-                                      uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags);
-typedef bool (*WHAT_LinkValidateRoutine)(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-// Hand over storage+size before WHAT_begin(). Count 0 (pointer may be
-// NULL) is a deliberate empty table - a valid range-extender node.
-// Never calling this is the forgot-to-hand-over case: boot print,
-// no actuation, fail safe.
-void WHAT_SetLinkTable(WHAT_LinkEntry *_entries, uint8_t _count);
-void WHAT_SetLinkMatchRoutine(WHAT_LinkMatchRoutine _routine);
-void WHAT_SetLinkValidateRoutine(WHAT_LinkValidateRoutine _routine);
-uint8_t WHAT_LinkTableCount(void);
-const WHAT_LinkEntry *WHAT_LinkEntryAt(uint8_t _entry);
-bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
-bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
-bool WHAT_LinkPeerLinked(uint16_t _peer);
-bool WHAT_LinkHasBlankEntry(void);
-uint8_t WHAT_LinkFirstBlankEntry(void);
-bool WHAT_LinkClearPeer(uint16_t _peer);
-bool WHAT_LinkFillFromPeer(uint16_t _peer);
-void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector);
-
+// TOC Link entry
+// TOC Link entry helpers
+// TOC Abilities builder
+// TOC Link entry EEPROM layout
 // TOC Link IO
+// TOC Link table
+// TOC Link receive flags
 // TOC Packet address map
 // ***************************
 // This revision requires library to set BBREG2 or it will not work. 
@@ -146,7 +59,7 @@ void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector);
 //#define CHILD_MONITOR true   // Gives serial monitor text during linking process. ON in the shipped build (Nov 30, 2026, Gary): the bench logs must tell the story on their own - he should not have to remember to enable it. DIALED OFF (Dec 8, 2026, Gary): Silver needs the room - verification rides the bridge TAP log (the wire itself), and every unit squawks its whoami + abilities once at power-on.
 //#define CHILD_VERBOSE true   // SIZE (Nov 29, 2026): the diagnostic half of the child narrative (boot identity table, EEPROM prints, PAN echoes, parent-chosen table). Split out so the story half fits the Nano with the other monitors on; works with or without CHILD_MONITOR. ON in the shipped build (Nov 30, 2026, Gary): the boot census and the parent-chosen line have cracked two bench mysteries - they ship on too. DIALED OFF (Dec 8, 2026, Gary): with CHILD_MONITOR - the boot squawk carries the identity the boot census used to print.
 //#define PROOF_MONITOR true   // RETURN PROOF (Nov 29, 2026): serial narrative for the return-proof exchange only (challenge sent / answered / accepted / failed / rejected / resigning). The proof code prints when CHILD_MONITOR or PROOF_MONITOR is on, so a bench build can watch proofs with PROOF_MONITOR alone. (Nov 30, 2026: the integer-math build removed the float library, so the proof narrative now fits alongside CHILD_MONITOR and LINK_MONITOR too - 29,396 bytes measured; this switch is a focus choice, not a size necessity.)
-#define LINK_MONITOR 1   // DIAGNOSTIC ON (Dec 12, 2026 evening): all-C6 link ritual failed on bench; C6 has room, log must tell story. Comment out for production.   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
+//#define LINK_MONITOR 1   // LINK TABLE IN THE BASE (Nov 30, 2026): the link-table narrative (dispatch changes, SET/GET/REPLY, forget notices). Moved here from z_WHAT_FullLink.h with the table itself; on in this folder - comment out for a production build. DIALED OFF (rebuild step 2b, Dec 8, 2026): its narration prints cost ~956 bytes and identity needs the room - the link table itself is unaffected, and CHILD_MONITOR still tells the bench story.
 //#define IDENTITY_MONITOR true  // Identity (Dec 1, 2026): GET_IDENTITY asks received and the abilities / whoami replies this node sends. Dial in for: census and naming work.
 //#define LINK_VERBOSE 1   // The link-table dumps (staging arrivals, entry listings). Works with or without LINK_MONITOR.
 //#define DX_ONLY true        // Gives more detailed information about raw recieved messages.
@@ -218,7 +131,7 @@ typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : 
 #ifdef ARDUINO_ARCH_AVR
 #include <mrf24j_G.h> // *****************  trying to remove this from the final project. (Dec 10, 2026: AVR only - the ESP32-C6 build has no MRF24J40 and no mrf object; the radio seam in WHAT_Radio.h is what the base talks to.)
 #endif
-#include "WHAT_Experiment_Command.h"
+#include "WHAT_Command.h"
 
 
 /*
@@ -302,7 +215,7 @@ typedef char WHAT_WHOAMI_length_check[(sizeof(WHAT_WHOAMI_DEFAULT) <= 25) ? 1 : 
 
 
 #include <SPI.h>
-#include "WHAT_Experiment_Command.h" //All command data bytes used with WHAT
+#include "WHAT_Command.h" //All command data bytes used with WHAT
 // (Library conversion, Dec 9, 2026: the z_mrf24j_Registers.h include that stood here is
 // gone - nothing outside the radio driver reads the MRF register map, and that header
 // now lives with the driver in src/radio/, which includes it itself.)
@@ -391,19 +304,8 @@ extern WHAT_Mailbox gblMailbox;   // (Library conversion, Dec 9, 2026: declared 
 //#define WHAT_TEMPORARY  // This device will only be part of the network for x days,and must re-new its membership.
 //#define WHAT_PART_TIME  // This device will come and go, but stays a permanent member of the network 
 //#define WHAT_LEASE      // This device will come and go, but must re-new its lease periodically.
-// Queue depths (Dec 12, 2026 readback-under-traffic catch): depth 3 was
-// Nano RAM thrift. Both rings overwrite silently when full and RX_WHAT
-// drains one packet per loop, so a burst (link dump replies inside color
-// traffic) could lap the consumer and vanish with no trace - the
-// configurator readback failed under what Gary rightly called LIGHT
-// traffic. The C6 has RAM to spare: 16 deep there, Nano keeps 3.
-#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
-#define TX_BUFFER_DEPTH 16
-#define RX_BUFFER_DEPTH 16
-#else
 #define TX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
 #define RX_BUFFER_DEPTH 3 //This will have a dramatic effect on Dynamic memory, so try to keep it small.
-#endif
 
 
 #ifdef AUTO_ADDRESSING
@@ -654,120 +556,21 @@ extern WHAT_Queues gblQueues;   // (Library conversion, Dec 9, 2026: declared ex
 //WHAT_Packet WHAT_Tx_Packet;
 
 //MID reception table
-// EXPERIMENT (Dec 12, 2026, Gary's split): the library registry is
-// the MAC / connection registry only - founding, joining, heartbeat,
-// proofs, abandon, replacement, net allow, identity, and the linking
-// ritual. Data messages belong to the app's own registry (below).
-// Registry seats: the library registry now carries MAC + beacon +
-// directed/config + the broadcast data messages the link decoder
-// understands. The app's directed registry (below) is separate and
-// default-deny: no seat, no delivery.
-#define WHAT_MAC_REGISTRY_ENTRIES 32   // FIX (Dec 12, 2026 bench): base registers 25 + FullLink 4 = 29 seats; 28 refused REMOVE_FULL_LINK (boot overflow print) and broke unlink reception. Live library carries 32.
-#define NUM_MAX_MESSAGE_REGISTRATIONS WHAT_MAC_REGISTRY_ENTRIES   // Old name, kept for compatibility.
-// TOC Message type
-// Type field up top (Dec 12, 2026, Gary's model): the library polls
-// the hardware, buffers the message, then classifies it BEFORE any
-// table search. MAC: the library acts (preemie, child, join,
-// abandon, link ritual). BEACON: MAC subclass (heartbeat, network
-// search) consumed by the library. DATA: broadcast information,
-// decoded against the link table, receiver-gated. DIRECTED:
-// destination-specific config/commands, a separate class, never
-// information - library service handled in the library, app
-// commands only through an explicitly registered directed handler.
-enum WHAT_MessageType { WHAT_MSG_DATA = 0, WHAT_MSG_MAC = 1, WHAT_MSG_BEACON = 2, WHAT_MSG_DIRECTED = 3 };
-WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID);
-WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination);
+#define NUM_MAX_MESSAGE_REGISTRATIONS 32
 // TOC Message registry
 struct WHATCallback
 {
-  uint8_t type;   // WHAT_MessageType - first field, checked first.
   uint16_t MessageID;
-  void (* callback)(WHAT_Packet, uint8_t); // Function to be called if this message arrives.
+  void (* callback)(WHAT_Packet, uint8_t); // Function to be called if this message arrives. 
 };
-// Group: WHAT_Registry (instance gblRegistry) - the library registry: who to call when a message arrives.
+// Group: WHAT_Registry (instance gblRegistry) - who to call when a message arrives.
 struct WHAT_Registry
 {
-  WHATCallback message[WHAT_MAC_REGISTRY_ENTRIES];  // incoming messages will be compared to this list of messages.
+  WHATCallback message[NUM_MAX_MESSAGE_REGISTRATIONS];  // incoming messages will be compared to this list of messages.
   uint8_t index = 0;        // tracks the number of entries used in the message array.  "RegisterWHATMessage" increments this value.
-  uint8_t reusableSlot = 0xFF; // One registry slot whose MessageID/callback is swapped as needed.
-  uint8_t linkReplySlot = 0xFF; // Slot armed by Tx_GET_LINK_ENTRY_03 to catch REPLY_LINK_ENTRY_03.
+  uint8_t reusableSlot = 0xFF; // One registry slot whose MessageID/callback is swapped as needed (was gblRegistry.reusableSlot, in z_WHAT.ino).
 };
 extern WHAT_Registry gblRegistry;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
-// TOC App message registry
-// The app's DIRECTED registry (Dec 12, 2026): destination-specific
-// app commands only, default deny. The app builds this table and
-// hands it over with WHAT_SetAppRegistry() before WHAT_begin();
-// registration is the gate. Broadcast information never comes here -
-// it goes through the link-table decoder and the match callback.
-struct WHAT_AppMessage
-{
-  uint8_t type;   // WHAT_MessageType - WHAT_MSG_DIRECTED for app entries.
-  uint16_t MessageID;
-  void (* callback)(WHAT_Packet, uint8_t);
-};
-void WHAT_SetAppRegistry(const WHAT_AppMessage *_registry, uint8_t _entries);
-// App reset routine: kept for compatibility; the library now blanks
-// its own link table on preemie reset and still calls this if set.
-typedef void (*WHAT_AppResetRoutine)(void);
-void WHAT_SetAppResetRoutine(WHAT_AppResetRoutine _routine);
-// App forget routine: kept for compatibility; the library now clears
-// its own entries on abandon/forget and still calls this if set.
-typedef bool (*WHAT_AppForgetRoutine)(uint16_t _forgotten);
-void WHAT_SetAppForgetRoutine(WHAT_AppForgetRoutine _routine);
-
-// TOC Monitor tap
-// MONITOR TAP (Dec 5, 2026 design, ported to this library Dec 12,
-// 2026 for the C6 serial bridge): the library hook does NO filtering
-// and NO policy. When enabled at runtime with WHAT_SetTapEnabled()
-// (sketch defines cannot reach this library's .cpp, so the old
-// compile-time WHAT_TAP switch became a runtime handover, same as
-// the identity panel), every received frame is copied unfiltered
-// into this ring and normal processing continues untouched. The APP
-// drains the ring and applies its own PAN policy. If the app falls
-// a full ring behind, the oldest untaken frame is overwritten - a
-// tap consumer that cannot keep up loses the oldest frames, by
-// design (the tap must never slow the network down). gblTapWrite is
-// owned by the LIBRARY hook; gblTapRead is owned by the APP drain.
-// Default OFF: an app that never enables it pays only the ring RAM.
-#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
-#define WHAT_TAP_RING_DEPTH 32  // Frames deep (Dec 12, 2026: 8 lapped under dump+color bursts; C6 RAM is plentiful).
-#else
-#define WHAT_TAP_RING_DEPTH 8   // Frames deep. The Nano bridge ran 3.
-#endif
-struct WHAT_TapFrame
-{
-  uint16_t panID = 0xFFFF;                // The frame's destination PAN.
-  uint16_t source = 0xFFFF;               // The frame's source address.
-  uint16_t destination = 0xFFFF;          // The frame's destination address.
-  uint8_t length = 0;                     // Valid bytes in payload[] - payload[0] itself is the first of them.
-  uint8_t payload[NUM_PAYLOAD_BYTES];     // The raw payload, copied verbatim from the received packet.
-  uint8_t rssi = 0;                       // The radio's RSSI for this frame.
-  uint8_t lqi = 0;                        // The radio's LQI for this frame.
-};
-extern WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];
-extern uint8_t gblTapWrite;   // LIBRARY-owned: the slot the hook fills next.
-extern uint8_t gblTapRead;    // APP-owned: the slot the app drains next. Waiting frames while gblTapRead != gblTapWrite.
-void WHAT_SetTapEnabled(bool _enabled);   // Call in setup(), before WHAT_begin().
-// TOC Bridge window mode
-// BRIDGE WINDOW MODE (Gary, Dec 9 + Dec 12, 2026): a bridge is a
-// window on the network, never a master. With window mode on, this
-// node never founds a network (a preemie bridge keeps searching and
-// joins an existing network when a member allows it) and its own
-// network button never broadcasts a net allow or arms a replacement
-// offer. Offering a child address after ANOTHER member's allow is
-// ordinary member behavior and stays. Default OFF.
-void WHAT_SetBridgeWindowMode(bool _enabled);   // Call in setup(), before WHAT_begin().
-// TOC Preemie reset request
-// Ask the library to enter the preemie-reset (abandon) ritual from
-// running code - the C6 has no hold-at-power gesture (BOOT at power
-// is download mode), so an app virtual button needs a door in.
-// Returns false if already a preemie. On true, the ritual state
-// machine expects the network button held, then released, then
-// pressed again (the app may drive that from a virtual button);
-// completion sends ABANDON with bounded retries, wipes identity
-// and link entries, and whoami survives - exactly the physical
-// gesture's path, no shortcut around it.
-bool WHAT_RequestPreemieReset(void);
 
 // 888888888888888888 Prototypes 88888888888888888888888888
 // Public:
@@ -804,7 +607,12 @@ void Loop_WHAT(void);
 void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet);
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
 uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
-// Link-table API is declared in the Link table section below.
+void WHAT_LinkTableBegin (void);
+void WHAT_LinkDispatch(void);
+uint8_t WHAT_LinkFirstBlankEntry(void);
+bool WHAT_LinkClearPeer(uint16_t _peer);
+void _EEPROM_store_links(void);
+void Tx_GET_LINK_ENTRY_03 (uint16_t _destination, uint8_t _selector);
 void _Control_Net_Light(uint8_t LC1, uint16_t _Time1, uint8_t LC2, uint16_t _Time2);
 void WHAT_MonHex(const __FlashStringHelper* _label, uint16_t _value);
 void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
@@ -814,34 +622,57 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 //bool WAKE_ON = false;         // Actual state of the virtual Key that can be monitored by all simulations.
 
 // TOC Link configuration
-// EXPERIMENT (Dec 12, 2026, Gary's split): the per-output link table
-// is APP property now - entries, EEPROM persistence, dispatch, and
-// the SET/GET/REPLY service live in the app (RemoteControl example:
-// App_Link*). The library keeps only the shared vocabulary below:
-// output/input counts, the IO value mailbox the app renders from,
-// reply pacing, and the reserved EEPROM block address so existing
-// tables and the whoami block keep their places. (History: Nov 30,
-// 2026 the table moved INTO the base so every device carried it by
-// default; this experiment tries the other split - an app that
-// wants no link meaning carries no table at all.)
+// LINK TABLE IN THE BASE (Nov 30, 2026, Gary's split): the per-output link
+// table lives in the base now, present in every WHAT device by default.
+// The doctrine (Gary, Nov 30, 2026): an app SENDS its inputs freely, but
+// its outputs respond only per this table - plus commands directed at the
+// device itself, which stay open ("a device that can never receive
+// commands is of limited use"). The over-the-air SET/GET/REPLY that
+// configure the table live in the base too, so a capable device (a Teensy
+// app, a computer) can configure even the simplest node - Gary's
+// cheapest mesh-chain unit: no I/O for the pairing ritual, but its one
+// relay still answers to buttons anywhere on the network. Only the
+// button PAIRING ritual stayed in z_WHAT_FullLink, included by folders
+// whose devices have the I/O to dance.
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
+#define WHAT_MAX_LINK_ENTRIES 16  // PER-OUTPUT LINK TABLE (Nov 27, 2026): entries in gblLink.entries[].
 #define WHAT_MAX_OUTPUT_ENDPOINTS 16  // Explicit output endpoints (Dec 11, 2026): primary outputs 0..NUM_OUTPUTS-1, then app endpoints such as LED/RGB appended by the app abilities builder.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
-// Reserved EEPROM block for the app link table: 2 magic bytes +
-// 16 entries x 7 bytes = 114 bytes at 0x74, exactly where the live
-// library keeps it, so a table written by either build loads in the
-// other and the whoami block after it does not move. An app with a
-// bigger table places it elsewhere (see APP_LINK_* in the app).
-#define WHAT_EEPROM_LINK_LOCATION 0x74
-#define WHAT_EEPROM_LINK_RESERVED_BYTES 114
+
+// TOC Link entry
+// PER-OUTPUT LINK TABLE (Nov 27, 2026, Gary's design): one entry = one
+// output's subscription - the output, the source address it listens to,
+// the command it watches, and which of the source's channels it follows.
+// Several entries may name the same output (x-way control); an output is
+// driven by whichever of its sources CHANGED last - each entry remembers
+// the last value its source sent, and a re-sent unchanged value has no
+// vote. A value entry ADOPTS its new value on change; an entry flagged
+// TOGGLE flips its output on change instead (the hallway switch case).
+#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a change from this source, flip the output (off <-> last adopted level) instead of adopting the value.
+#define LINK_ENTRY_FLAG_VALUE 0x02    // Named-command entry: adopt the stored value when the command arrives (value storage is a later slice; the flag marks the entry kind today).
+#define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where the app dispatch supports it.
+#define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine, so unlink can remove its own pattern without clearing configurator entries.
+struct WHAT_LinkEntry
+{
+  uint8_t output = 0xFF;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
+  uint16_t source = 0xFFFF;   // The address this output listens to. 0xFFFF = blank entry.
+  uint16_t command = 0;       // The message ID watched (e.g. CMD_PWM01_04, CMD_DIG01_04).
+  uint8_t channel = 0;        // Which of the source's channels this output follows (1-based).
+  uint8_t flags = 0;          // LINK_ENTRY_FLAG_* above.
+  uint8_t lastValue = 0xFF;   // RAM only: last value heard from this source+channel (0-100), 0xFF = none yet.
+};
+// TOC Link entry EEPROM layout
+// EEPROM stores output/source/command/channel/flags (7 bytes per entry,
+// 16 entries = 112 bytes, behind a 2-byte magic at EEPROM_LINK_LOCATION).
+// lastValue is RAM only (0xFF at boot = nothing heard yet, so the first
+// packet from a source counts as a change).
+#define WHAT_LINK_ENTRY_MAGIC1 0x4C   // 'L' - guards the EEPROM entry block: EEPROM written by the old peer-list layout (or never written) has no magic, and the table loads blank instead of as garbage entries.
+#define WHAT_LINK_ENTRY_MAGIC2 0x32   // '2' - entry table layout version 2 (the peer list was 1, implicitly).
 
 // TOC Link IO
-// Group: WHAT_LinkIO (instance gblLinkIO) - the IO value mailbox:
-// pins the app declares, input values, and output values the app
-// renders. (The decoder writes primary output values here; the app
-// match callback renders meaning, incl. app endpoints like RGB.)
+// Group: WHAT_LinkIO (instance gblLinkIO) - the link layer's input/output value tables.
 struct WHAT_LinkIO
 {
   uint8_t inputPin[NUM_INPUTS];     // Pin number
@@ -850,6 +681,50 @@ struct WHAT_LinkIO
   volatile uint8_t outputValue[NUM_OUTPUTS]; // Value for the given pin. (volatile: read by the app's PWM timer ISR in the RemoteControl build.)
 };
 extern WHAT_LinkIO gblLinkIO;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
+
+// TOC Link table
+// Group: WHAT_Link (instance gblLink) - the entry table and its working state.
+struct WHAT_Link
+{
+  WHAT_LinkEntry entries[WHAT_MAX_LINK_ENTRIES];   // PER-OUTPUT LINK TABLE (Nov 27, 2026) - see WHAT_LinkEntry.
+  uint8_t lastAdoptedLevel[NUM_OUTPUTS] = {0xFF, 0xFF, 0xFF};   // RAM only: the last level a VALUE entry adopted per output (0xFF = never) - a TOGGLE entry flips back to this.
+  uint8_t commandedOutputs = 0;  // Staging: the STATES byte of a received CMD_DIG01_04 (its MASK byte is commandedDigMask).
+  uint8_t commandedDigMask = 0;  // Staging: the MASK byte of a received CMD_DIG01_04 - a channel whose mask bit is clear is not being commanded and produces no change.
+  uint8_t commandedPWM[NUM_OUTPUTS];  // Staging: a received packet's per-channel PWM values (0-100), by channel-1. WHAT_LinkDispatch matches them against the entry table.
+  uint16_t commandedSource = 0xFFFF;   // Staging: the source address of the staged value packet, captured WITH the values - gblJoining.sourceAddress is shared scratch that a later packet in the same receive batch could overwrite before dispatch runs.
+  uint16_t commandedDestination = 0xFFFF;   // Staging: the staged packet's destination, captured with it. It decides how dispatch treats the packet (Gary's rule, Nov 27, 2026): DIRECTED at this device (== mySourceAddress) applies directly; BROADCAST (0xFFFF) applies only through the entry table.
+  // GET/REPLY dump state (Nov 27, 2026): a received GET arms this; WHAT_LinkDumpCheck() paces the REPLY packets out (one per entry, then an end-of-list marker) so a broadcast GET does not make every unit answer in the same instant.
+  bool     dumpActive = false;
+  uint16_t dumpRequester = 0xFFFF;
+  uint8_t  dumpSelector = 0xFF;   // Entry# asked for, or 0xFF = all entries.
+  uint8_t  dumpNextEntry = 0;
+  uint32_t dumpNextAt = 0;
+  bool     dumpEndPending = false;
+  // The last REPLY heard, staged for the asking app (replyEntry 0xFF = that unit's end-of-list marker).
+  uint16_t replyFrom = 0xFFFF;
+  uint8_t  replyEntry = 0xFF;
+  uint8_t  replyOutput = 0xFF;
+  uint16_t replySource = 0xFFFF;
+  uint16_t replyCommand = 0xFFFF;
+  uint8_t  replyChannel = 0xFF;
+  uint8_t  replyFlags = 0xFF;
+  uint8_t reusableSlot = 0xFF;   // The link layer's own reusable registry slot: armed to receive REPLY_LINK_ENTRY_03 when this device sends a GET (the one window the device itself opens - Gary's rotation rule), parked on the holding function otherwise.
+};
+extern WHAT_Link gblLink;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
+
+// TOC Link receive flags
+// Group: WHAT_LinkRxFlags (instance gblLinkRxFlags) - the link table's "a message arrived" flags.
+// Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
+struct WHAT_LinkRxFlags
+{
+  bool f_CMD_DIG01_04 = false;   // A digital command arrived and is staged (commandedDigMask / commandedOutputs).
+  bool f_CMD_PWM01_04 = false;   // A PWM command arrived and is staged (commandedPWM).
+  bool f_LINK_OUTPUTS_APPLIED = false;   // WHAT_LinkDispatch changed at least one output from the entry table - the app renders gblLinkIO.outputValue[].
+  bool f_LINK_LEGACY_PWM = false;   // A PWM packet arrived DIRECTED at this device - the app applies it directly (all channels), bypassing the table.
+  bool f_LINK_LEGACY_DIG = false;   // A digital packet arrived DIRECTED at this device - the app applies it directly, bypassing the table.
+  bool f_REPLY_LINK_ENTRY_03 = false;   // A REPLY to a GET arrived and is staged in gblLink (replyFrom / replyEntry / ...).
+};
+extern WHAT_LinkRxFlags gblLinkRxFlags;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
 
 // TOC Identity state
 // Group: WHAT_Identity (instance gblIdentity) - the identity reply state.
@@ -910,7 +785,14 @@ struct WHAT_AbilitiesBuilder
   }
 };
 
-// Link-table API: see Link table section above.
+// TOC Link entry helpers
+// Safe table writers for app link routines and configurators. Add dedupes
+// an exact output/source/command/channel entry (updating flags), otherwise
+// uses the first blank slot. Remove/Has match the same explicit tuple.
+bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
+bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
+bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
+
 
 // TOC Packet address map
 #define WHAT_ADR_RxSTART 0x300

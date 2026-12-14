@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121201   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
