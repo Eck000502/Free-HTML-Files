@@ -702,7 +702,7 @@ static void Tx_REPLY_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry)
 {
   WHAT_Packet _WHAT_Tx_Packet;
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);
-  _WHAT_Tx_Packet.payload[_index + 0] = _entry;
+  _WHAT_Tx_Packet.payload[_index + 0] = (_entry < _linkCount) ? _entry : 0xFF; // End marker is entry FF (Dec 14, 2026 bench catch: sending capacity 32 left page verifying forever).
   if (_entry < _linkCount)
   {
     WHAT_LinkEntry& _e = _linkEntries[_entry];
