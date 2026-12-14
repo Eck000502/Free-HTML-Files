@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121208   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121403   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -100,7 +100,7 @@
 
 //#define LINK_BENCH_TEST  // TEST: broadcast ONE GET_LINK_ENTRY_03 (all entries) about 15 s after reaching NET_ALIVE. Leave commented out for normal use.
 
-#define APP_MONITOR   // ON in the shipped build (Nov 30, 2026, Gary): the app narrative ships on with the WHAT monitors, so a bench log explains itself.
+//#define APP_MONITOR   // PRODUCTION OFF (Gary, Dec 14, 2026): app narrative; uncomment for bench story.
 
 #define SIMULATED_INPUTS  // TEST (Nov 24, 2026, Gary's request): simulate the analog inputs - steps 0% to 100% in 10% steps every 5 seconds. Comment out to read the real input pins.
 
@@ -311,7 +311,7 @@ void setup() {
   Setup_LinkTable();   // Hand table storage+callbacks to WHAT before WHAT_begin().
   WHAT_begin();
   Serial.println("WHAT_Began");
-  Serial.println(F("Virtual button (temporary): p=press/hold r=release a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary): a=abandon h=help"));
   // CMD_COLOR00_05 is a seat in this app's registry (App message registry above) - no RegisterWHATMessage in the experiment split.
 
   Setup_Tmptr();
@@ -523,8 +523,6 @@ void Setup_COMM(void)
 // hold-at-power preemie-reset/abandon gesture enters download
 // mode, so until real hardware is connected the serial monitor is
 // a second button. Single keys, no Enter needed:
-//   p = virtual press and HOLD (link ritual hold, net allow press)
-//   r = virtual release
 //   a = abandon: auto-plays hold-release-press into the library
 //       reset ritual (bounded ABANDON retries, wipe, whoami
 //       survives, link entries cleared)
@@ -537,7 +535,7 @@ static uint8_t _st_abandonStep = 0;        // 0 idle; 1 holding; 2 released; 3 r
 static unsigned long _st_abandonAt = 0;
 void VirtualButton_PrintHelp(void)
 {
-  Serial.println(F("Virtual button (temporary): p=press/hold r=release a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary): a=abandon h=help"));
 }
 void Loop_VirtualButton(void)
 {
@@ -554,17 +552,7 @@ void Loop_VirtualButton(void)
   while (Serial.available() > 0)
   {
     char _c = (char)Serial.read();
-    if (_c == 'p' || _c == 'P')
-    {
-      gblVirtualButtonDown = true;
-      Serial.println(F("Virtual button: DOWN (r releases)"));
-    }
-    else if (_c == 'r' || _c == 'R')
-    {
-      gblVirtualButtonDown = false;
-      Serial.println(F("Virtual button: up"));
-    }
-    else if (_c == 'a' || _c == 'A')
+    if (_c == 'a' || _c == 'A')
     {
       gblVirtualButtonDown = true;   // Held BEFORE arming: the ritual samples the button first.
       if (WHAT_RequestPreemieReset())

@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26121208   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26121403   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -199,7 +199,7 @@ void setup() {
   Serial.println(F("WHAT_Began"));
   Serial.println(F("WHAT C6 Serial Bridge - TAP out, SEND in (serial protocol v1)"));
   Serial.print(F("Bridge base v")); Serial.println(WHAT_SOFTWARE_VERSION);
-  Serial.println(F("Virtual button (temporary, terminal only): p=press/hold r=release a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary, terminal only): a=abandon h=help"));
 }
 
 // *********************************************************************
@@ -330,8 +330,7 @@ void Bridge_RunLine(char *_line, bool _overflow)
   // server only ever sends SEND lines, so these cannot collide
   // with the protocol; they exist for a human at a terminal when
   // the server is not holding the port.
-  if (_p[1] == 0 && (_p[0] == 'p' || _p[0] == 'P' || _p[0] == 'r' || _p[0] == 'R' ||
-                    _p[0] == 'a' || _p[0] == 'A' || _p[0] == 'h' || _p[0] == 'H'))
+  if (_p[1] == 0 && (_p[0] == 'a' || _p[0] == 'A' || _p[0] == 'h' || _p[0] == 'H'))
   {
     VirtualButton_Key(_p[0]);
     return;
@@ -439,7 +438,7 @@ void App_TapPrint(void)
 // TEMPORARY VIRTUAL BUTTON (Dec 12, 2026, Gary): BOOT at power is
 // download mode, so the hold-at-power abandon gesture cannot run
 // on a C6. Until real hardware is connected, single-char serial
-// lines are the button: p = press/hold, r = release, a = abandon
+// lines are the button: a = abandon
 // (auto-plays hold-release-press into the library reset ritual:
 // bounded ABANDON retries, wipe, whoami survives, link entries
 // cleared), h = help. These are non-SEND lines the PC server never
@@ -452,17 +451,7 @@ static uint8_t _st_abandonStep = 0;
 static unsigned long _st_abandonAt = 0;
 void VirtualButton_Key(char _c)
 {
-  if (_c == 'p' || _c == 'P')
-  {
-    gblVirtualButtonDown = true;
-    Serial.println(F("Virtual button: DOWN (r releases)"));
-  }
-  else if (_c == 'r' || _c == 'R')
-  {
-    gblVirtualButtonDown = false;
-    Serial.println(F("Virtual button: up"));
-  }
-  else if (_c == 'a' || _c == 'A')
+  if (_c == 'a' || _c == 'A')
   {
     gblVirtualButtonDown = true;   // Held BEFORE arming: the ritual samples the button first.
     if (WHAT_RequestPreemieReset())
@@ -479,7 +468,7 @@ void VirtualButton_Key(char _c)
   }
   else
   {
-    Serial.println(F("Virtual button (temporary, terminal only): p=press/hold r=release a=abandon h=help"));
+    Serial.println(F("Virtual button (temporary, terminal only): a=abandon h=help"));
   }
 }
 void Loop_VirtualButton(void)
