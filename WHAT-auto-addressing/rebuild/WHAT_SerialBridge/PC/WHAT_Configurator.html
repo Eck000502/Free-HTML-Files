@@ -850,6 +850,7 @@ function renderOutput(){
     buttons += '<button class="small remove" data-remove-link="' + i + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>';
     return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + " — " + esc(r.label) + '</b>' +
       '<span class="badge' + (r.evidence === "Heard" ? " heard" : "") + '">' + r.evidence + '</span>' +
+      ((r.family === "fet" || r.family === "triac" || r.family === "lights" || /Output/.test(r.label)) ? '<span class="badge">Output state</span>' : "") +
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
       '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
       '<span class="actions">' + buttons + '</span></div>';
