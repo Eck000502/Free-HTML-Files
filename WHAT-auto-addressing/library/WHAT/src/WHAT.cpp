@@ -71,7 +71,6 @@
          //TOC THIS is where the recieved message activates the callback function.
   // TOC Rx Acknowledge message
   // TOC Rx MAC message (network creation/modification)
-// TOC Handle the recieve payload
 
 // TOC Individual Transmit messages
 // TOC Claim check
@@ -1407,6 +1406,22 @@ void RX_WHAT (void)
   }// End if a message has arrived
 }// End Function
 
+// FRAUD DETECTION slice 1 (Gary, Dec 14, 2026): a device that sees a
+// message it did not send, wearing its own source address, alerts the
+// network. Tx-history ring of payload hashes; forwarded packets enter
+// history through WHAT_TransmitPacket too, so a repeater never
+// false-fires on its own repeats.
+static uint32_t _st_TxHistory[16];
+static uint8_t _st_TxHistoryIndex = 0;
+static uint32_t _st_LastHijackAlert = 0;
+static uint32_t WHAT_PacketHash(WHAT_Packet &_pkt)
+{
+  uint32_t _h = WHAT_Mix32(0x57484154UL, _pkt.destination, _pkt.payload[0]);
+  uint8_t _len = _pkt.payload[0];
+  if (_len > 48) _len = 48;
+  for (uint8_t _i = 1; _i < _len; _i++) _h = WHAT_Mix32(_h, _pkt.payload[_i], _i);
+  return _h;
+}
 // TOC Handle the recieve payload
 void WHAT_PayloadHandler(void)
 {// The PANID, SOURCE and DESTINATION have been verified that this routine
@@ -1415,6 +1430,29 @@ void WHAT_PayloadHandler(void)
  //   MIDs are compared to the registered list and when matches are found, callbacks are executed.
  
      uint8_t _length = gblQueues.rxPacket.payload[0];  // Total payload length.
+    // Fraud detection: own-address traffic I did not send.
+    if ((mySourceAddress < 0xFFFF) && (gblQueues.rxPacket.sourceaddress == mySourceAddress))
+    {
+      uint32_t _h = WHAT_PacketHash(gblQueues.rxPacket);
+      bool _mine = false;
+      for (uint8_t _i = 0; _i < 16; _i++) if (_st_TxHistory[_i] == _h) _mine = true;
+      if (!_mine && (millis() - _st_LastHijackAlert > 30000))
+      {
+        _st_LastHijackAlert = millis();
+        Serial.println(F("SECURITY BREACH: message from my address that I did not send (hijack/duplicate)"));
+        WHAT_Packet _alert;
+        _alert.pan_id = gblNetwork.panID;
+        _alert.destination = 0xFFFF;
+        _alert.sourceaddress = mySourceAddress;
+        uint8_t _ai = 0;
+        _alert.payload[_ai++] = 5;
+        _alert.payload[_ai++] = 4;
+        _alert.payload[_ai++] = highByte(Security_Breach_04);
+        _alert.payload[_ai++] = lowByte(Security_Breach_04);
+        _alert.payload[_ai++] = SB_HIJACK;
+        WHAT_TransmitPacket(_alert);
+      }
+    }
     //Serial.print("Rx payload size:");Serial.println(_length);
     uint8_t _index = 1;
     while (_index < (_length - 1))
@@ -1637,6 +1675,11 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
   // The per-device jitter (from the low nibble of the source address) keeps a
   // fleet of quiet devices from synchronizing their heartbeats into collisions.
   gbl_t_NextHeartbeat = millis() + WHAT_HEARTBEAT_INTERVAL_MS + ((_WHAT_Tx_Packet.sourceaddress & 0x0F) * 173) % 1000;
+  if (_WHAT_Tx_Packet.sourceaddress == mySourceAddress)
+  {
+    _st_TxHistory[_st_TxHistoryIndex] = WHAT_PacketHash(_WHAT_Tx_Packet);
+    _st_TxHistoryIndex = (_st_TxHistoryIndex + 1) & 0x0F;
+  }
   // the transmit packet is placed in the buffer to be transmitted.
       gblQueues.tx[gblQueues.txPendIndex] = _WHAT_Tx_Packet;
       gblQueues.txPendIndex++; 

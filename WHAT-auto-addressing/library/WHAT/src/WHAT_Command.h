@@ -347,13 +347,13 @@
 
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
 #define Security_Breach_04 	0xF101		// 1 byte length, 2 byte command, 1 byte Breach type:
-#define   SB_HIJACK 00    //(hijack) A device sees a message it did not initiate using its own source address.
-#define   SB_JOIN_ON 00   //(join-on) A parent sees a source address for a child that it has not adopted.
-#define   SB_ADD_ON 00    //(add-on) A parent sees a source address higher than its highest adopted child's address.
-#define   SB_KIDNAP 00    //(kidnap) A temporary or foster device returns without following the proper return protocol.
-#define   SB_MUGGING 00   //(mugging)A temporary or foster device returns to the network but has the wrong latchkey.
-#define   SB_BUMP 00      //(bump)   A parent sees a request to abandon child, but the latchkey value is incorrect.
-#define   SB_LOSTCHILD 00    //(lostChild)A parent tries to communicate with a child that should be present but does not get a response
+#define   SB_HIJACK 1   // provisional values Dec 14, 2026 - Gary dictionary call    //(hijack) A device sees a message it did not initiate using its own source address.
+#define   SB_JOIN_ON 2   // provisional values Dec 14, 2026 - Gary dictionary call   //(join-on) A parent sees a source address for a child that it has not adopted.
+#define   SB_ADD_ON 3   // provisional values Dec 14, 2026 - Gary dictionary call    //(add-on) A parent sees a source address higher than its highest adopted child's address.
+#define   SB_KIDNAP 4   // provisional values Dec 14, 2026 - Gary dictionary call    //(kidnap) A temporary or foster device returns without following the proper return protocol.
+#define   SB_MUGGING 5   // provisional values Dec 14, 2026 - Gary dictionary call   //(mugging)A temporary or foster device returns to the network but has the wrong latchkey.
+#define   SB_BUMP 6   // provisional values Dec 14, 2026 - Gary dictionary call      //(bump)   A parent sees a request to abandon child, but the latchkey value is incorrect.
+#define   SB_LOSTCHILD 7   // provisional values Dec 14, 2026 - Gary dictionary call    //(lostChild)A parent tries to communicate with a child that should be present but does not get a response
 
 #define SECURITY_IN01_03    0xF1E1     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
 #define SECURITY_IN02_03    0xF1E2     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
