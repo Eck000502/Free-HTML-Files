@@ -1040,6 +1040,17 @@ struct WHAT_RxFlags
 WHAT_RxFlags gblRxFlags;
 
 // TOC SETUP
+bool WHAT_RequestReplaceReady(void)
+{
+  // Replacement intent door for platforms where hold-button-at-power
+  // cannot run (ESP32-C6: BOOT at power is download mode). Only a
+  // preemie may declare it; a member must abandon first. The search
+  // then carries replaceIntent and only flagged replacement offers
+  // are collected, exactly as the physical gesture.
+  if (mySourceAddress < 0xFFFF) return false;
+  gblJoining.replaceIntent = true;
+  return true;
+}
 void WHAT_begin(void)
 //void WHAT_begin(bool & gblMailbox.networkButton, WHAT_State & gblMailbox.networkState, WHAT_LedColor & gblMailbox.networkStateColor)
 {

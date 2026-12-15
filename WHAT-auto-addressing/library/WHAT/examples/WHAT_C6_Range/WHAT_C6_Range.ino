@@ -311,7 +311,7 @@ void setup() {
   Setup_LinkTable();   // Hand table storage+callbacks to WHAT before WHAT_begin().
   WHAT_begin();
   Serial.println("WHAT_Began");
-  Serial.println(F("Virtual button (temporary): a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary): a=abandon x=replace-ready (preemie) h=help"));
   // CMD_COLOR00_05 is a seat in this app's registry (App message registry above) - no RegisterWHATMessage in the experiment split.
 
   Setup_Tmptr();
@@ -535,7 +535,7 @@ static uint8_t _st_abandonStep = 0;        // 0 idle; 1 holding; 2 released; 3 r
 static unsigned long _st_abandonAt = 0;
 void VirtualButton_PrintHelp(void)
 {
-  Serial.println(F("Virtual button (temporary): a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary): a=abandon x=replace-ready (preemie) h=help"));
 }
 void Loop_VirtualButton(void)
 {
@@ -566,6 +566,11 @@ void Loop_VirtualButton(void)
         gblVirtualButtonDown = false;
         Serial.println(F("Abandon: already a preemie, nothing to abandon"));
       }
+    }
+    else if (_c == 'x' || _c == 'X')
+    {
+      if (WHAT_RequestReplaceReady()) Serial.println(F("Replace-ready: searching as replacement - steady white, flagged offers only"));
+      else Serial.println(F("Replace-ready refused: not a preemie (abandon first)"));
     }
     else if (_c == 'h' || _c == 'H' || _c == '?')
     {

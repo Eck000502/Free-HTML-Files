@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121404   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
+#define WHAT_SOFTWARE_VERSION 26121405   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -800,6 +800,7 @@ bool WHAT_RequestPreemieReset(void);
 // that the base compiles as separate .cpp files instead of one concatenated
 // sketch. The rest of the base's functions are prototyped inside WHAT.cpp.)
 void WHAT_begin(void);
+bool WHAT_RequestReplaceReady(void);  // Preemie only: declare replacement intent (C6 has no hold-at-power gesture).
 void Loop_WHAT(void);
 void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet);
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
