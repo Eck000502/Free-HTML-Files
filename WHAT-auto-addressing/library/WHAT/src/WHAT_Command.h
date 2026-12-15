@@ -345,6 +345,8 @@
 //				** if the current key is the last byte, the new key would be the first byte.
 
 
+#define GET_LOST_CHILDREN_03 0xF064  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
+#define REPLY_LOST_CHILDREN_03 0xF065 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
 #define Security_Breach_04 	0xF101		// 1 byte length, 2 byte command, 1 byte Breach type:
 #define   SB_HIJACK 1   // provisional values Dec 14, 2026 - Gary dictionary call    //(hijack) A device sees a message it did not initiate using its own source address.

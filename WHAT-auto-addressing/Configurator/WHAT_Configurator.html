@@ -127,6 +127,7 @@
       <div class="kv"><b>Abilities</b> <span id="dvAbilities">—</span></div>
       <div class="kv"><b>Software</b> <span id="dvVersion">—</span></div>
       <div class="kv"><b>Parent</b> <span id="dvParent">—</span></div>
+      <div class="kv"><b>Looking for</b> <span id="dvLost">—</span></div>
       <div class="row" style="margin-top:10px">
         <label for="renameBox">Rename this device:</label>
         <input id="renameBox" size="26" maxlength="24" placeholder="e.g. Kitchen">
@@ -201,7 +202,7 @@ var NAMED_COMMANDS = [
   { mid: 0x0008, label: "Arrive from Vacation" }
 ];
 var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SET_WHOAMI:0xF03A,
-            SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063,
+            GET_LOST_CHILDREN:0xF064, REPLY_LOST_CHILDREN:0xF065, SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063,
             CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
 var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
@@ -383,6 +384,12 @@ function handleTap(src, dst, pan, rssi, payload){
       rec.abilities = decodeAbilities(rec.abilityCounts);
       rec.parent = (data[12] << 8) | data[13];
       rec.namedRespondMask = data[14] | (data[15] << 8); // Can-respond mask (Gary, Dec 11, 2026): bit N = app declares named command N.
+    } else if (mid === MID.REPLY_LOST_CHILDREN && data.length >= 1){
+      rec.lostChildren = [];
+      for (var li = 0; li < data[0] && 1 + li * 4 + 3 < data.length; li++){
+        rec.lostChildren.push({ addr: (data[1+li*4] << 8) | data[2+li*4],
+                                secs: (data[3+li*4] << 8) | data[4+li*4] });
+      }
     } else if (mid === MID.REPLY_WHOAMI){
       var name = "";
       for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
@@ -515,6 +522,7 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
   if (rec.abilities === null){  // First visit: ask who it is.
     sendMsg(a4(view.addr), buildPayload(MID.GET_IDENTITY, [3]));
   }
+  sendMsg(a4(view.addr), buildPayload(MID.GET_LOST_CHILDREN, []));  // Which children is it looking for? (Gary, Dec 14, 2026)
 });
 
 function renderDevice(){
@@ -525,6 +533,9 @@ function renderDevice(){
   document.getElementById("dvAbilities").textContent = rec.abilities !== null ? rec.abilities : "— (ask with a census)";
   document.getElementById("dvVersion").textContent = rec.version !== null ? rec.version + "  (YYMMDD##)" : "—";
   document.getElementById("dvParent").textContent = parentText(rec);
+  document.getElementById("dvLost").textContent = !rec.lostChildren ? "— (asking)" :
+    rec.lostChildren.length === 0 ? "no lost children" :
+    rec.lostChildren.map(function(l){ return a4(l.addr) + " (silent " + l.secs + "s)"; }).join(", ");
   // Inputs: live values heard from this device.
   var rows = [];
   var ai = abilityCount(rec, 1), di = abilityCount(rec, 2);

@@ -860,6 +860,7 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_GET_LOST_CHILDREN_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_CompletePreemieReset(void);
 uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
 uint8_t WHAT_FindChild(uint16_t _address);
@@ -1120,6 +1121,7 @@ void WHAT_begin(void)
       {REPLY_PROOF_03, &Rx_REPLY_PROOF_03},
       {REJECT_PROOF_03, &Rx_REJECT_PROOF_03},
       {Security_Breach_04, &Rx_Security_Breach_04},
+      {GET_LOST_CHILDREN_03, &Rx_GET_LOST_CHILDREN_03},
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
       {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
       {0xFFFF, &holdingFunction},
@@ -2480,6 +2482,31 @@ void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       Serial.println(F("SECURITY BREACH: hijack alert from my child - proof challenge armed"));
     }
   }
+}
+// LOST-CHILD QUERY (Gary, Dec 14, 2026): ask a unit which child
+// addresses it is looking for - the Amber has a name. Directed only.
+void Rx_GET_LOST_CHILDREN_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  (void)_index;
+  if (_WHAT_Rx_Packet.destination != mySourceAddress) return;
+  WHAT_Packet _tx;
+  uint8_t _p = WHAT_TxStart(_tx, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REPLY_LOST_CHILDREN_03, 4 + 4 * 10);
+  uint8_t _countAt = _p; _tx.payload[_p++] = 0;
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress == 0xFFFF) continue;
+    uint32_t _silent = millis() - gblNetwork.childLastHeard[_i];
+    if (_silent <= (uint32_t)WHAT_CHILD_LOST_MS && !gblNetwork.childUnproven[_i]) continue;
+    _tx.payload[_p++] = highByte(gblNetwork.children[_i].ChildAddress);
+    _tx.payload[_p++] = lowByte(gblNetwork.children[_i].ChildAddress);
+    uint16_t _secs = (uint16_t)min(_silent / 1000, (uint32_t)65535);
+    _tx.payload[_p++] = highByte(_secs);
+    _tx.payload[_p++] = lowByte(_secs);
+    _tx.payload[_countAt]++;
+    if (_tx.payload[_countAt] >= 10) break;
+  }
+  _tx.payload[0] = _p; _tx.payload[1] = _p - 1;
+  WHAT_TransmitPacket(_tx);
 }
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
