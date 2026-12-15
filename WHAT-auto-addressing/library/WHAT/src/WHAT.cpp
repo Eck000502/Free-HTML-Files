@@ -1194,7 +1194,7 @@ void Loop_WHAT(void)
 {
   // Replacement pairing expires: a vanished replacement must not leave
   // the parent wearing white/red forever (Dec 14, 2026 bench catch).
-  if (gblJoining.heardReplaceIntent && (millis() - gblJoining.heardReplaceIntentAt > 15000)) gblJoining.heardReplaceIntent = false;
+  if (gblJoining.heardReplaceIntent && (millis() - gblJoining.heardReplaceIntentAt > 45000)) gblJoining.heardReplaceIntent = false;
   _LinkDumpCheck();
   Mrf24j_Loop();  //Physical Layer 
 
@@ -3358,7 +3358,7 @@ void WHAT_StateCheck(void)
          // earshot, a replacement-intent preemie alternates WHITE/RED - the
          // same pairing pattern the lost child's parent shows - instead of
          // the steady WHITE of its blind search.
-         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_RED,/*Light Color 2 time*/ 100 );
+         _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_WHITE,/*Light Color 1 time*/ 100,/*LightColor2 */ WHAT_LIGHT_WHITE,/*Light Color 2 time*/ 100 );
        }
        else
        {
@@ -3639,8 +3639,15 @@ void WHAT_StateCheck(void)
                 // searches, press did nothing, second press minutes
                 // later worked. Ordinary preemies still wait out the
                 // window exactly as Nov 27 ruled.
-                if ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
-                    && !(gblMailbox.childLost && gblJoining.heardReplaceIntent))
+                // REPLACEMENT INDICATION (Gary, Dec 14, 2026): once a
+                // replacement is seen, NetAlert stops - members without
+                // the lost slot do not engage at all (replacement is
+                // private to the slot-owning parent), and a bridge
+                // window never NetAlerts for any preemie.
+                if (_bridgeWindowMode
+                    || (gblJoining.heardReplaceIntent && !gblMailbox.childLost)
+                    || ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
+                    && !(gblMailbox.childLost && gblJoining.heardReplaceIntent)))
                 {
                   #ifdef CHILD_MONITOR
                   Serial.println(F("join cooldown - ignoring"));
