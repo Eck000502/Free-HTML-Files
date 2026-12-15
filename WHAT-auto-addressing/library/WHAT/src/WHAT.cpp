@@ -3429,6 +3429,7 @@ void WHAT_StateCheck(void)
                   // with NETWORK_JOIN_COMPLETE_03 (see WHAT_CONFIRM_NEW_CHILD). If confirmation
                   // never comes, this device is still a preemie (identity FFFF, EEPROM untouched)
                   // and the abort path returns it to preemie search on its own.
+                  gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 = false;  // FIX (Dec 15, 2026): clear the confirm flag BEFORE the accept goes out, not in WHAT_PRE_CONFIRM_NEW_CHILD. The parent answers immediately, and its JOIN_COMPLETE can land before the next state pass - clearing the flag in PRE_CONFIRM wiped that genuine confirmation, the 1 s window timed out, and the replacement went back to searching while the parent had already committed it (guided Replace bench, Dec 15, 2026: correct JOIN_COMPLETE proof on the air, no proof reply ever, temp ID re-rolling). Rx_NETWORK_JOIN_COMPLETE_03 validates parent, address and proof over THIS attempt's latchkey/nonce, so a flag set after this point can only be this attempt's confirmation.
                   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
                   _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
                   _WHAT_Tx_Packet.pan_id = gblJoining.panID;
@@ -3494,7 +3495,7 @@ void WHAT_StateCheck(void)
            default_case = false;  // Used to verify that one of the cases executed.
           // BIRTH ANNOUNCEMENT (Nov 30, 2026): NETWORK_JOIN_COMPLETE_03 is registered permanently (see WHAT_begin), so no reusable-slot arming is needed here - the permanent callback validates the proof and sets the same flag this state waits on.
           gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
-           gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 = false;    // Clear the message flag so only new messages will be used.
+           // FIX (Dec 15, 2026): do NOT clear f_NETWORK_JOIN_COMPLETE_03 here - it was cleared before the ACCEPT was sent, and the parent's confirmation may already have arrived and set it. Clearing it here was the guided-Replace commit race.
         gblScratch.timer1 = millis() + 1000;  // FIX (Nov 24, 2026): was '<=' (a comparison, result discarded) - the confirm window never got set, so 'Join timed out' fired almost immediately.
         gblMailbox.networkState = WHAT_CONFIRM_NEW_CHILD;  //blip of red indication network was not joined.
 
@@ -3503,7 +3504,7 @@ void WHAT_StateCheck(void)
       if(gblMailbox.networkState == WHAT_CONFIRM_NEW_CHILD )//      case WHAT_CONFIRM_NEW_CHILD:
       {
            default_case = false;  // Used to verify that one of the cases executed.
-          if (gblScratch.timer1 <= millis()) //Wait a short time after permitted to join to get more proposed addresses.
+          if (!gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 && (gblScratch.timer1 <= millis())) //Wait a short time after permitted to join to get more proposed addresses. FIX (Dec 15, 2026): a confirmation already in hand wins over the timeout - it arrived inside the window even if this pass runs after it.
           {
             gblMailbox.networkState = WHAT_PRE_NETWORK_ABORT;  //blip of red indication network was not joined.
             #ifdef CHILD_MONITOR
@@ -4325,6 +4326,10 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         gblNetwork.children[_myChild_available_Index].LatchKeyValue = _Rx_Offered_Latchkey;  // STEP 1 (Nov 24, 2026): the 32-bit latchkey, parsed at +5..+8 above. (FIX history, Nov 24, 2026: the 16-bit value was once read at +4/+5, one field early.)
         gblNetwork.children[_myChild_available_Index].RelationshipType = _WHAT_Rx_Packet.payload[_index+9];  // STEP 1: the relation byte follows the 4-byte latchkey (+9). (Was +7 with the 2-byte latchkey.)
         gblNetwork.childLastHeard[_myChild_available_Index] = millis();  // PROPOSED (Nov 25, 2026): the new (or replacement) child starts its liveness clock at the commit - it has a full lost interval to be heard from.
+        // FIX (Dec 15, 2026): the join itself is the proof - clear any return-proof arming on this slot. Hearing the ACCEPT from the lost child's address armed childWasLost/childUnproven, so the parent proof-challenged the newborn at once, while it still held preemie identity 0xFFFF and had to drop a challenge addressed to its new address (guided Replace bench, Dec 15, 2026: REQUEST_PROOF to 0001, no reply possible, slot held Amber/unproven). Return proof is for a lost child heard again, not for a child this parent just admitted by button press.
+        gblNetwork.childWasLost[_myChild_available_Index] = false;
+        gblNetwork.childUnproven[_myChild_available_Index] = false;
+        gblNetwork.childProofNonce[_myChild_available_Index] = 0;
         if (_isReplaceCommit)
         { // PROPOSED (Nov 25, 2026): the lost record has been superseded - the address lives again under a fresh latchkey, and the replacement arming is spent.
           #ifdef CHILD_MONITOR
@@ -4354,6 +4359,12 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         Tx_JOIN_COMPLETE_03(gblNetwork.children[_myChild_available_Index].ChildAddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
 
           WHAT_StoreEEPROM();
+      }
+      else if ((_myChild_available_Index < ChildMaxIndex)
+        && (gblNetwork.children[_myChild_available_Index].ChildAddress == _WHAT_Rx_Packet.sourceaddress)
+        && (gblNetwork.children[_myChild_available_Index].LatchKeyValue == _Rx_Offered_Latchkey))
+      { // FIX (Dec 15, 2026): a repeated copy of an ACCEPT this parent already committed (the guided-Replace log showed the identical ACCEPT twice). The slot is occupied BY this child, under THIS latchkey - that is not a conflict. Re-send the directed JOIN_COMPLETE so a newborn that missed the first copy can still commit, instead of broadcasting ABANDON at it. A different latchkey at the same address still falls through to the abandon below.
+        Tx_JOIN_COMPLETE_03(_WHAT_Rx_Packet.sourceaddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
       }
       else
       {
