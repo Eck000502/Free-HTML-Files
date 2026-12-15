@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121201   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121501   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -64,6 +64,7 @@ static volatile bool _txBusy = false;      // A frame is in the radio.
 static uint32_t _txStartedAt = 0;          // millis() the current frame entered the radio (watchdog below).
 static volatile bool _txDone = false;      // transmit_done fired since last loop pass.
 static volatile bool _txFailed = false;    // transmit_failed fired since last loop pass.
+static bool _txWatchdogAdvanced = false;   // The watchdog already advanced past a frame whose callback never came; a late done/failed for it is consumed, not counted against the next packet.
 static uint8_t _txFailCount = 0;           // Consecutive failures of the head packet.
 static uint8_t _txFrame[1 + 9 + NUM_PAYLOAD_BYTES + 2];   // Length byte + 9-byte MAC header + payload + FCS space (hardware fills the FCS).
 static uint8_t _channel = 12;              // WHAT's working channel (the MRF driver sets 12 in its reset walk; here begin() sets it).
@@ -97,7 +98,19 @@ void Mrf24j_Loop(void)
 void Tx_What_Que(void)  // If more that one message is being send, this will send the next message once the previous message is gone.
 {
   // The previous frame's outcome, reported by callback since last pass.
-  if (_txDone)
+  if (_txWatchdogAdvanced && (_txDone || _txFailed))
+  {
+    // FIX (Dec 15, 2026): this callback belongs to the frame the
+    // watchdog already advanced past. Consume it - counting it here
+    // would advance past (or fail) the NEXT packet, which never had
+    // its outcome reported. If the callback never comes at all, the
+    // next frame's own outcome is the one consumed and the watchdog
+    // advances that packet after 100 ms: a delay, never a duplicate.
+    _txWatchdogAdvanced = false;
+    _txDone = false;
+    _txFailed = false;
+  }
+  else if (_txDone)
   {
     _txDone = false;
     _txFailCount = 0;
@@ -126,17 +139,26 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
   // by the done/failed callbacks. If one is ever missed, transmit wedges
   // forever while receive and the lamp keep working - the C6 sat green
   // NetAlive and radio-silent after an idle stretch. A frame's airtime is
-  // a few ms; busy past 100 ms is a wedge, not a transmission. Clear the
-  // flag, count it as a failure of the head packet (dropped after 50,
-  // same as CCA failures), and re-arm the receiver.
+  // a few ms; busy past 100 ms is a wedge, not a transmission.
+  // FIX (Dec 15, 2026): the watchdog used to clear busy and let the
+  // same head packet retransmit, up to 50 copies - a missed
+  // transmit_done put dozens of identical frames on the air (the
+  // Dec 15, 2026 proof flood: same challenge nonce over and over,
+  // answered every time, clogging every unit's queues). The frame
+  // almost certainly went out; only its callback was lost. Advance
+  // past it now - sent-or-dropped, never repeated. WHAT's own
+  // acknowledgement logic above the seam covers a frame that truly
+  // never left. A late callback for the advanced frame is consumed
+  // at the top of this function, not counted against the next packet.
   if (_txBusy && ((uint32_t)(millis() - _txStartedAt) > 100))
   {
     _txBusy = false;
-    if (++_txFailCount >= 50)
-    {
-      _txFailCount = 0;
-      gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
-    }
+    _txFailCount = 0;
+    _txWatchdogAdvanced = true;
+    gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
+    #ifdef TX_MONITOR
+    Serial.println(F("Tx watchdog: advanced past unreported frame"));
+    #endif
     esp_ieee802154_receive();
   }
   if (_txBusy) return;   // One frame in the radio at a time, like the MRF trigger bit.
