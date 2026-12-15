@@ -94,6 +94,17 @@
     </div>
 
     <div class="card">
+      <h2>Guided rituals</h2>
+      <div class="row"><button id="ritualReplaceBtn">Replace a lost unit</button>
+      <span class="hint">Walks you through replacement one step at a time, watching the network confirm each step.</span></div>
+      <div id="ritualPanel" style="display:none">
+        <div id="ritualStep" style="font-size:1.1em;margin:8px 0"></div>
+        <div id="ritualDetail" class="hint"></div>
+        <div class="row"><button id="ritualNextBtn">Next</button><button id="ritualCancelBtn">Cancel ritual</button></div>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Raw send</h2>
       <div class="row">
         <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
@@ -378,6 +389,7 @@ function handleTap(src, dst, pan, rssi, payload){
     var mid, data;
     if (_modern){ mid = (_b0 << 8) | payload[_idx + 2]; data = payload.slice(_idx + 3); }
     else { mid = _b0; data = payload.slice(_idx + 2, _idx + _blen); }
+    ritualObserve(mid, src, data);
     if (mid === MID.REPLY_ABILITIES && data.length >= 24){
       rec.version = data.slice(0, 4).map(b2).join("");
       rec.abilityCounts = decodeAbilityCounts(data.slice(4, 12));
@@ -566,6 +578,76 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
   view.output = parseInt(btn.getAttribute("data-output"), 10);
   show("output");
   askLinks(view.addr);
+});
+
+
+// ---- guided Replace ritual (Gary, Dec 15, 2026) -------------------------
+var ritual = null;
+function ritualShow(step, detail){
+  document.getElementById("ritualPanel").style.display = "";
+  document.getElementById("ritualStep").textContent = step;
+  document.getElementById("ritualDetail").textContent = detail || "";
+}
+function ritualStart(){
+  ritual = { stage: "find", parent: null, target: null, sawReplaceSearch: false, done: false };
+  ritualShow("Step 1: finding lost slots...", "Asking every known unit who it is looking for.");
+  nodes.forEach(function(rec){ if (rec.addr !== 0xFFFF) sendMsg(a4(rec.addr), buildPayload(MID.GET_LOST_CHILDREN, [])); });
+  setTimeout(ritualPickSlot, 2500);
+}
+function ritualPickSlot(){
+  if (!ritual || ritual.stage !== "find") return;
+  var lost = [];
+  nodes.forEach(function(rec){ (rec.lostChildren || []).forEach(function(l){ lost.push({ parent: rec.addr, target: l.addr, secs: l.secs }); }); });
+  if (!lost.length){ ritualShow("No lost slots found.", "Depower the unit to be replaced, wait for Amber (about 25s), then start again."); ritual.stage = "idle"; return; }
+  var first = lost[0];
+  ritual.parent = first.parent; ritual.target = first.target; ritual.stage = "spare";
+  ritualShow("Step 2: replace " + a4(first.target) + " (lost child of " + a4(first.parent) + ", silent " + first.secs + "s).",
+    (lost.length > 1 ? "Other lost slots also exist: " + lost.slice(1).map(function(l){ return a4(l.target); }).join(", ") + ". This ritual takes the first; replacement picks the first lost slot too. " : "") +
+    "Power the spare unit. If it is a network member, abandon it first (serial a). Then press Next.");
+}
+function ritualNext(){
+  if (!ritual) return;
+  if (ritual.stage === "spare"){
+    ritual.stage = "declare";
+    ritualShow("Step 3: declare replacement.", "On the spare's serial monitor press x. It should go solid white. Waiting to hear its replacement search...");
+  } else if (ritual.stage === "press"){
+    ritual.stage = "verify";
+    ritualShow("Step 5: verifying...", "Asking everyone who they are; watching for a unit at " + a4(ritual.target) + ".");
+    sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]));
+    setTimeout(ritualVerify, 4000);
+  } else if (ritual.stage === "idle" || ritual.stage === "done"){
+    ritualStart();
+  }
+}
+function ritualVerify(){
+  if (!ritual || ritual.stage !== "verify") return;
+  var rec = nodes.get(ritual.target);
+  var parent = nodes.get(ritual.parent);
+  sendMsg(a4(ritual.parent), buildPayload(MID.GET_LOST_CHILDREN, []));
+  setTimeout(function(){
+    var stillLost = parent && (parent.lostChildren || []).some(function(l){ return l.addr === ritual.target; });
+    if (rec && rec.lastSeen && Date.now() - rec.lastSeen < 15000 && !stillLost){
+      ritual.stage = "done";
+      ritualShow("Done: " + (rec.name || "unit") + " now holds " + a4(ritual.target) + ".",
+        "Score the lamps honestly: steady white on spare, red/white pairing on parent only, first press worked, solid green both sides, no NetAlert elsewhere. Anything else is a split result - tell Daneel.");
+    } else {
+      ritualShow("Not verified yet.", "No fresh unit at " + a4(ritual.target) + (stillLost ? " and parent still lists it lost" : "") + ". Wait, then press Next to verify again, or Cancel.");
+      ritual.stage = "press";
+    }
+  }, 1500);
+}
+function ritualObserve(mid, src, data){
+  if (!ritual) return;
+  if (ritual.stage === "declare" && mid === 0xF001 && data.length >= 3 && data[2] !== 0){
+    ritual.stage = "press";
+    ritualShow("Step 4: replacement heard. Press BOOT on " + a4(ritual.parent) + " once.",
+      "Parent should be red/white pairing, spare solid white, everyone else NetAlive. After pressing, wait for solid green on both, then press Next.");
+  }
+}
+document.getElementById("ritualReplaceBtn").addEventListener("click", ritualStart);
+document.getElementById("ritualNextBtn").addEventListener("click", ritualNext);
+document.getElementById("ritualCancelBtn").addEventListener("click", function(){
+  ritual = null; document.getElementById("ritualPanel").style.display = "none";
 });
 
 // ---- link table plumbing -------------------------------------------------------
