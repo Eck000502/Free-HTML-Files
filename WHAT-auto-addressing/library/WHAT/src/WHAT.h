@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121411   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
+#define WHAT_SOFTWARE_VERSION 26121501   // Active WHAT library. Join-confirm race: clear confirm flag before ACCEPT, not in PRE_CONFIRM; commit clears return-proof arming; duplicate ACCEPT re-sends JOIN_COMPLETE instead of ABANDON (Dec 15, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
