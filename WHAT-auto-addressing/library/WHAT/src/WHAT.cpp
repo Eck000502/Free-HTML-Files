@@ -2542,10 +2542,12 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // The attempt was outstanding but verified against no slot carrying the
   // address: reject THIS attempt (nonce + the exact proof that failed) and
   // clear the attempted nonces, so the next retry cycle re-challenges fresh.
-  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
-  {
-    if (gblNetwork.children[_i].ChildAddress == _WHAT_Rx_Packet.sourceaddress && gblNetwork.childProofNonce[_i] == _nonce) gblNetwork.childProofNonce[_i] = 0;
-  }
+  // Dec 14, 2026 bench: do NOT clear the nonce on reject - with a
+  // duplicate present, the invalid answer can arrive first and the
+  // valid answer to the SAME nonce right behind it. Clearing made
+  // the valid answer stale and looped challenge/reject (Amber the
+  // whole time). Keep the nonce; the valid answer clears the slot,
+  // or the retry timer re-challenges fresh.
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _pIndex = WHAT_TxStart(_WHAT_Tx_Packet, false, _WHAT_Rx_Packet.sourceaddress, mySourceAddress, REJECT_PROOF_03, 12);
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
