@@ -492,6 +492,18 @@ static void __attribute__((noinline)) _LinkLoadEEPROM(void)
       }
     }
   }
+  else if ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '3') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 2) == 3))
+  {
+    // Duplicate-define era (fixed Dec 14, 2026): the 32-entry L3
+    // table was stored at the legacy 0x74 location, overwriting
+    // whoami. Migrate its entries forward to 0x101; the name must
+    // be re-set once after this boot.
+    uint8_t _stored = EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 3);
+    if (_stored <= WHAT_LINK_MAX_ENTRIES)
+      _LinkReadEntries(WHAT_EEPROM_LINK_LEGACY_LOCATION + WHAT_LINK_HEADER_BYTES, min(_stored, _linkCount));
+    Serial.println(F("LinkTbl: migrated L3 table from legacy location"));
+    _persist = true;
+  }
   else if ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '2'))
   {
     // Legacy 16-entry table at 0x74 (pre-experiment). Migrate it;

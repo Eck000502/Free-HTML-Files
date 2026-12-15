@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121403   // Active WHAT library, promoted Dec 14, 2026. Production dials: monitors off, virtual abandon only.
+#define WHAT_SOFTWARE_VERSION 26121404   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -834,7 +834,12 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // library keeps it, so a table written by either build loads in the
 // other and the whoami block after it does not move. An app with a
 // bigger table places it elsewhere (see APP_LINK_* in the app).
-#define WHAT_EEPROM_LINK_LOCATION 0x74
+// NOTE: do NOT redefine WHAT_EEPROM_LINK_LOCATION here. The active
+// table location is 0x101 (top of this file); a second define to
+// 0x74 made APP_LINK_EEPROM_LOCATION expand to 0x74, so the
+// 32-entry table overwrote the whoami block at 0xE6 and renames
+// did not survive reboot (bench-found Dec 14, 2026).
+#define WHAT_EEPROM_LINK_RESERVED_LOCATION 0x74
 #define WHAT_EEPROM_LINK_RESERVED_BYTES 114
 
 // TOC Link IO
