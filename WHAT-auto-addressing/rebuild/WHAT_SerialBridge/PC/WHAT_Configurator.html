@@ -308,6 +308,11 @@ function outputKinds(rec){
   }
   for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: out.length, kind: "LED", label: "LED " + (l + 1) });
   for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: out.length, kind: "RGB", label: "RGB " + (r + 1) });
+  // Display endpoints (Gary, Dec 14, 2026): DISP count appends after
+  // RGB. A display is a configurable sink that may show input streams
+  // and output-state streams alike; the app renders meaning. A
+  // virtual button is a SOURCE, never an output endpoint.
+  for (var d = 0; d < abilityCount(rec, 10); d++) out.push({ idx: out.length, kind: "Display", label: "Display " + (d + 1) });
   if (!out.length){
     for (var u = 0; u < 3; u++) out.push({ idx: u, kind: "FET", label: "Output " + (u + 1) });
   }
@@ -758,7 +763,8 @@ var STREAM_COMPATIBILITY = {
   LED: ["analog", "pwm", "digital", "lights"],
   FET: ["analog", "pwm", "digital", "lights", "fet"],
   TRIAC: ["triac"],
-  RGB: ["color"]
+  RGB: ["color"],
+  Display: ["analog", "pwm", "digital", "lights", "color", "fet", "triac"]
 };
 function entryFor(entries, predicate){
   for (var i = 0; i < entries.length; i++) if (predicate(entries[i])) return entries[i];
@@ -805,7 +811,7 @@ function renderOutput(){
   // is HARD-GATED by the device app's declared can-respond mask (Gary,
   // Dec 11, 2026). Existing entries remain removable. Per Gary's annotated
   // list they bind to Digital, LED, and FET outputs.
-  var commandAllowed = ["Digital", "LED", "FET"].indexOf(mine.kind) >= 0;
+  var commandAllowed = ["Digital", "LED", "FET", "Display"].indexOf(mine.kind) >= 0;
   document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
     var existing = entryFor(entries, function(e){ return (e.flags & FLAG_VALUE) && e.command === c.mid; });
     var offPressed = existing && existing.value === 0;
