@@ -55,6 +55,8 @@
 // TOC    Another device is attempting to link to this (or another) device
 // TOC    Normal Adult operations
 // TOC Join cooldown
+// TOC Attempt binding (member side)
+// TOC Proof duplicate suppression
 // TOC Recieve MRF24J buffer
 // TOC Recieve raw MRF24J messages
 // TOC Indicate the network is alive
@@ -2259,9 +2261,30 @@ void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint1
 // ******************** Rx Messages
 // non-reusable message.  different functions when a preemie.
 // TOC Individual Recieve messages
+// TOC Attempt binding (member side)
+// ATTEMPT BINDING (Dec 15, 2026, guided Replace run two): heardTempID /
+// heardReplaceIntent are the member's binding to ONE join attempt. They
+// used to be overwritten by every search or alert heard, from anyone,
+// whenever - so a stale queued alert could roll the binding back to a
+// dead attempt and the press offered a lost slot to a temp ID the
+// replacement no longer held (offer echoed 9E71, replacement had moved
+// to ACF8, no ACCEPT was ever possible). Now: while an engagement is
+// live, a search carrying a DIFFERENT temp ID does not overwrite the
+// binding; an alert never rolls the binding back over a fresh search;
+// and the press path refuses a binding older than
+// WHAT_ATTEMPT_FRESH_MS (see WHAT_NEW_CHILD_REQ). A search carrying
+// the bound temp ID refreshes the stamp, as before.
 void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
    gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = true;
+   uint16_t _searchTempID = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
+   bool _searchReplace = ((_WHAT_Rx_Packet.payload[_index] >= 6) && (_WHAT_Rx_Packet.payload[_index + 5] != 0));
+   bool _engagementLive = (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ)
+                       || (gblMailbox.networkState == WHAT_NEW_CHILD_REQ)
+                       || (gblMailbox.networkState == WHAT_NEW_CHILD_ALLOWED)
+                       || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER)
+                       || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER);
+   bool _boundToOther = _engagementLive && (_searchTempID != gblJoining.heardTempID);
    // STEP 1 (Nov 24, 2026): cache the searching preemie's temp ID as the
    // HEARD temp ID, so this device's alert / propose / allow can bind
    // themselves to THIS join attempt, and so a searching preemie can run
@@ -2272,17 +2295,18 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    // network with this preemie). A preemie already waiting on an allow for
    // its own attempt must not have the heard ID overwritten by a third
    // device's search.
-   if ((mySourceAddress < 0xFFFF) || (gblMailbox.networkState == WHAT_PREEMIE_NETWORK_SEARCH))
+   if (((mySourceAddress < 0xFFFF) && !_boundToOther) || (gblMailbox.networkState == WHAT_PREEMIE_NETWORK_SEARCH))
    {
-     gblJoining.heardTempID = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
+     gblJoining.heardTempID = _searchTempID;
+     if (mySourceAddress < 0xFFFF) gblJoining.heardTempIDAt = millis();
    }
    // PROPOSED (Nov 25, 2026): a member also latches the search's replacement
    // flag (the trailing flags byte, present when the block length is 6 or
    // more; older searches have no such byte and read as ordinary). Only the
    // member holding a lost record acts on it, and only with its own button.
-   if (mySourceAddress < 0xFFFF)
+   if ((mySourceAddress < 0xFFFF) && !_boundToOther)
    {
-     gblJoining.heardReplaceIntent = ((_WHAT_Rx_Packet.payload[_index] >= 6) && (_WHAT_Rx_Packet.payload[_index + 5] != 0));
+     gblJoining.heardReplaceIntent = _searchReplace;
      if (gblJoining.heardReplaceIntent) gblJoining.heardReplaceIntentAt = millis();
    }
       #ifdef DX_ONLY
@@ -2413,10 +2437,28 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // WHAT_NET_ALIVE, so a member busy in a join engagement silently dropped
 // its parent's challenges and was re-challenged until the engagement
 // drained. Removed - the source checks below are the gate.)
+// TOC Proof duplicate suppression
 void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
   uint32_t _nonce = WHAT_PayloadGet32(_WHAT_Rx_Packet.payload, _index + 3);
+  // PROOF DUPLICATE SUPPRESSION (Dec 15, 2026): the same challenge
+  // (same source, same nonce) answered inside the retry window is a
+  // duplicate copy on the air, not a new challenge - the proof
+  // engines always re-challenge with a FRESH nonce after
+  // WHAT_PROOF_RETRY_MS. Answering every copy fed the Dec 15, 2026
+  // proof flood (same nonce dozens of times). The stamp refreshes on
+  // each suppressed copy, so a train of duplicates stays suppressed
+  // until it stops; a fresh nonce is never suppressed.
+  static uint16_t _proofDupSource = 0xFFFF;
+  static uint32_t _proofDupNonce = 0;
+  static uint32_t _proofDupAt = 0;
+  if ((_WHAT_Rx_Packet.sourceaddress == _proofDupSource) && (_nonce == _proofDupNonce)
+      && ((uint32_t)(millis() - _proofDupAt) < (uint32_t)WHAT_PROOF_RETRY_MS))
+  {
+    _proofDupAt = millis();
+    return;
+  }
   uint32_t _key;
   bool _fromParent = (_WHAT_Rx_Packet.sourceaddress == gblNetwork.parentAddress);
   if (_fromParent)
@@ -2438,6 +2480,9 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, _nonce); _pIndex += 4;
   WHAT_PayloadPut32(_WHAT_Tx_Packet.payload, _pIndex, WHAT_Mix32(_key, _nonce, (((uint32_t)gblNetwork.panID) << 16) | mySourceAddress)); _pIndex += 4;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
+  _proofDupSource = _WHAT_Rx_Packet.sourceaddress;   // PROOF DUPLICATE SUPPRESSION (Dec 15, 2026): remember what was answered.
+  _proofDupNonce = _nonce;
+  _proofDupAt = millis();
   if (_fromParent)
   { // Only answers to my parent are recorded: proofLastNonce validates my parent's rejections, and a child's challenge must not overwrite the attempt my parent may still be judging.
     gblNetwork.proofLastNonce = _nonce;
@@ -2772,7 +2817,19 @@ void WHAT_MonState(void)
 {
   uint8_t _s = (uint8_t) gblMailbox.networkState;
   Serial.print(_s); Serial.print(F(" "));
-  if (_s < 35) { Serial.println((const __FlashStringHelper*) pgm_read_word(&WHAT_STATE_NAMES[_s])); }
+  // FIX (Dec 15, 2026): pgm_read_word reads 16 bits - right on AVR, where
+  // pointers are 16-bit, but on ESP32-C6 it truncated the state-name
+  // pointer to its low half and the first CHILD_MONITOR print faulted
+  // (load access fault, MTVAL a truncated address, bench Dec 15, 2026).
+  // ESP32 flash is memory-mapped, so the table reads directly there.
+  if (_s < 35)
+  {
+    #if defined(__AVR__)
+    Serial.println((const __FlashStringHelper*) pgm_read_word(&WHAT_STATE_NAMES[_s]));
+    #else
+    Serial.println((const __FlashStringHelper*) WHAT_STATE_NAMES[_s]);
+    #endif
+  }
   else { Serial.println(); }
 }
 
@@ -3087,7 +3144,16 @@ void WHAT_StateCheck(void)
 
            gblRxFlags.f_NETWORK_ALERT_PREEMIE_03 = false;   // Clear the message reception flag.
             gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false;    // Clear the message reception flag.
-            gblJoining.tempID = (uint16_t)WHAT_Random32();  // STEP 1 (Nov 24, 2026): a fresh temp ID for this join attempt - it rides in every search broadcast and must be echoed by the allow, the offers, and the accept.
+            // ATTEMPT IDENTITY (Dec 15, 2026): a replace-ready preemie
+            // keeps its temp ID across search cycles (SEEN_WAIT timeout
+            // included) until it joins, founds, or is abandoned - the
+            // slot-owning parent's binding must stay valid across the
+            // operator's press timing, and re-rolling every cycle is
+            // what let a lagging binding offer to a dead attempt
+            // (guided Replace run two). An ordinary preemie still
+            // draws a fresh temp ID per attempt, as Nov 24, 2026.
+            if (!gblJoining.replaceIntent || (gblJoining.tempID == 0xFFFF))
+              gblJoining.tempID = (uint16_t)WHAT_Random32();  // STEP 1 (Nov 24, 2026): a fresh temp ID for this join attempt - it rides in every search broadcast and must be echoed by the allow, the offers, and the accept.
             gbl_t_flash = millis();
             gblMailbox.networkState = WHAT_PREEMIE_NETWORK_SEARCH;  // request joining any network that might be availble.
 
@@ -3807,7 +3873,27 @@ void WHAT_StateCheck(void)
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode) // Button is active high. Window mode: a bridge never button-allows.
+        // ATTEMPT BINDING (Dec 15, 2026): the press acts only on a
+        // fresh binding - a search heard within WHAT_ATTEMPT_FRESH_MS.
+        // Offering to a stale temp ID is offering to a dead attempt:
+        // the allow is ignored, no ACCEPT comes, and the operator
+        // reads it as a failed press. Refuse, say so once per press,
+        // and let the next search (a replacement now keeps its temp
+        // ID across cycles) refresh the binding for a fresh press.
+        // An allow heard from another member is not gated here: that
+        // member pressed on its own fresh binding, and the allow's
+        // temp echo already matched ours in the receiver.
+        bool _attemptFresh = (gblJoining.heardTempIDAt != 0)
+                          && ((uint32_t)(millis() - gblJoining.heardTempIDAt) <= (uint32_t)WHAT_ATTEMPT_FRESH_MS);
+        static bool _stalePressPrinted = false;
+        if (gblMailbox.networkButton == LOW) _stalePressPrinted = false;
+        if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && !_attemptFresh && !_stalePressPrinted)
+        {
+          _stalePressPrinted = true;
+          Serial.print(F("press ignored: attempt binding stale, heard temp "));
+          Serial.println(gblJoining.heardTempID, HEX);
+        }
+         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh) // Button is active high. Window mode: a bridge never button-allows.
          {
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
             _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -3836,7 +3922,7 @@ void WHAT_StateCheck(void)
          // from another member can never give away my lost slot), and the
          // button press above has already broadcast the allow the preemie
          // needs in order to accept at all.
-         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && (WHAT_IndicatedLostChild() != 0xFF))
+         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh && (WHAT_IndicatedLostChild() != 0xFF))
          {
              gblJoining.replaceOffer = true;
              gblJoining.replaceSlot = WHAT_IndicatedLostChild();
@@ -3845,7 +3931,7 @@ void WHAT_StateCheck(void)
              #endif
              gblMailbox.networkState = WHAT_PRE_NEW_CHILD_OFFER; //
          }
-         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode))
+         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh))
          {
            // if THIS device or another device allowed a child to join, change to that state.
            gblJoining.replaceOffer = false;  // PROPOSED (Nov 25, 2026): an ordinary offer attempt - make sure no stale replacement arming survives into it.
@@ -4159,7 +4245,27 @@ void Rx_NETWORK_ALERT_PREEMIE_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // must never be overwritten by an alert about somebody else.)
   if (mySourceAddress < 0xFFFF)
   {
-    gblJoining.heardTempID = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
+    uint16_t _alertTempID = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
+    // ATTEMPT BINDING (Dec 15, 2026): an alert is secondhand news and
+    // can arrive stale from a queue. It may teach the binding only
+    // when there is no fresh search binding to protect - never roll
+    // heardTempID back over a search heard inside the freshness
+    // window, and never during a live engagement bound to a
+    // different attempt. Same-temp alerts change nothing (and do not
+    // refresh the stamp: only the preemie's own search proves the
+    // attempt is still alive).
+    bool _engagementLive = (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ)
+                        || (gblMailbox.networkState == WHAT_NEW_CHILD_REQ)
+                        || (gblMailbox.networkState == WHAT_NEW_CHILD_ALLOWED)
+                        || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER)
+                        || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER);
+    bool _freshBinding = (gblJoining.heardTempIDAt != 0)
+                      && ((uint32_t)(millis() - gblJoining.heardTempIDAt) <= (uint32_t)WHAT_ATTEMPT_FRESH_MS);
+    if ((_alertTempID != gblJoining.heardTempID) && !_freshBinding && !_engagementLive)
+    {
+      gblJoining.heardTempID = _alertTempID;
+      gblJoining.heardTempIDAt = millis();
+    }
   }
 }
 
@@ -4184,13 +4290,34 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   uint16_t _allowTempID = ((_WHAT_Rx_Packet.payload[_index + 4] * 0x100) + _WHAT_Rx_Packet.payload[_index + 5]);
   if (mySourceAddress >= 0xFFFF)
   { // Preemie: the allow must be for MY attempt, and it names my network.
-    if (_allowTempID != gblJoining.tempID) { return; }
+    if (_allowTempID != gblJoining.tempID)
+    { // TARGETED PRINT (Dec 15, 2026): name the ignore - this line is
+      // the difference between a dead attempt and a lost frame.
+      static uint32_t _allowIgnorePrintAt = 0;
+      if ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000)
+      {
+        _allowIgnorePrintAt = millis();
+        Serial.print(F("allow ignored: temp ")); Serial.print(_allowTempID, HEX);
+        Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
+      }
+      return;
+    }
     gblJoining.panID = _WHAT_Rx_Packet.pan_id;  //Only accepting PANID from the PANID that sent the allowance indication.
   }
   else
   { // Member: the allow must belong to the search I heard. Which network
     // is not in question - it is mine - so gblJoining.panID stays untouched.
-    if (_allowTempID != gblJoining.heardTempID) { return; }
+    if (_allowTempID != gblJoining.heardTempID)
+    { // TARGETED PRINT (Dec 15, 2026): as above, member side.
+      static uint32_t _allowIgnorePrintAt = 0;
+      if ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000)
+      {
+        _allowIgnorePrintAt = millis();
+        Serial.print(F("allow ignored: temp ")); Serial.print(_allowTempID, HEX);
+        Serial.print(F(" != heard ")); Serial.println(gblJoining.heardTempID, HEX);
+      }
+      return;
+    }
   }
   gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = true;       // While a new network is forming, requests existing network to claim its PANID
     #ifdef CHILD_MONITOR
@@ -4223,7 +4350,33 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // and the lost record stayed lost. Ordinary offers are ignored outright
   // below; no flagged offer means no join this attempt.
   bool _isReplaceOffer = ((_WHAT_Rx_Packet.payload[_index] >= 8) && (_WHAT_Rx_Packet.payload[_index + 7] != 0));
-  if (gblJoining.replaceIntent && !_isReplaceOffer) return;
+  // TARGETED PRINTS (Dec 15, 2026): an ignored offer says why, rate
+  // limited so duplicate copies cannot flood the log. Preemie side
+  // only - a member's tempID is stale scratch, not an attempt.
+  static uint32_t _offerIgnorePrintAt = 0;
+  bool _offerPrintDue = (mySourceAddress >= 0xFFFF)
+                     && ((uint32_t)(millis() - _offerIgnorePrintAt) >= 5000);
+  if (gblJoining.replaceIntent && !_isReplaceOffer)
+  {
+    if (_offerPrintDue) { _offerIgnorePrintAt = millis(); Serial.println(F("offer ignored: unflagged (replace-ready)")); }
+    return;
+  }
+  if ((mySourceAddress >= 0xFFFF) && !_tempMatches)
+  {
+    if (_offerPrintDue)
+    {
+      _offerIgnorePrintAt = millis();
+      Serial.print(F("offer ignored: temp "));
+      Serial.print(((_WHAT_Rx_Packet.payload[_index + 5] * 0x100) + (_WHAT_Rx_Packet.payload[_index + 6])), HEX);
+      Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
+    }
+    return;
+  }
+  if ((mySourceAddress >= 0xFFFF) && (gblJoining.panID != _WHAT_Rx_Packet.pan_id))
+  {
+    if (_offerPrintDue) { _offerIgnorePrintAt = millis(); Serial.println(F("offer ignored: PAN mismatch")); }
+    return;
+  }
   if (gblJoining.replaceIntent && _isReplaceOffer && _tempMatches && !gblJoining.replaceOfferReceived)
     { // Take the replacement offer.
       if( gblJoining.panID == _WHAT_Rx_Packet.pan_id)  //Only accepting PANID from the PANID that sent the allowance indication.
