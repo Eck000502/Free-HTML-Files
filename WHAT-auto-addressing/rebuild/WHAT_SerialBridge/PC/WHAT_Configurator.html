@@ -827,7 +827,11 @@ function renderOutput(){
   // filtered to families this output can represent.
   var allowedFamilies = STREAM_COMPATIBILITY[mine.kind] || [];
   var allStreams = catalogStreams();
-  var rows = allStreams.filter(function(stream){ return allowedFamilies.indexOf(stream.family) >= 0; });
+  // Same-device streams are NOT configurator candidates (Gary, Dec 14,
+  // 2026): a unit controlling itself is an app-side connection, not a
+  // network link - lumped with RGB not controlling itself. Existing
+  // same-device entries still show above and remain removable.
+  var rows = allStreams.filter(function(stream){ return stream.src !== view.addr && allowedFamilies.indexOf(stream.family) >= 0; });
   var hidden = allStreams.length - rows.length;
   document.getElementById("addLinkList").innerHTML = rows.length ? rows.map(function(r, i){
     var existing = entryFor(entries, function(e){
@@ -853,7 +857,7 @@ function renderOutput(){
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
-    "Temperature, time, schedule, replies, and network/security messages are not configurator candidates.";
+    "Same-device streams are app-side connections, not configurator candidates. Temperature, time, schedule, replies, and network/security messages are not candidates either.";
 }
 function writeBinding(existing, source, command, channel, flags, value, successText){
   var rec = nodeRec(view.addr);
