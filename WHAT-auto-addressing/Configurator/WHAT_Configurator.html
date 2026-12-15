@@ -118,7 +118,7 @@
     <div class="card">
       <h2>Raw traffic</h2>
       <div class="row">
-        <button id="copyLogBtn">Copy log</button>
+        <button id="copyLogBtn">Copy log</button> <label><input type="checkbox" id="logFilter" checked> Hide color/PWM flood</label>
         <span class="hint">Copies everything currently in the log, even while it is scrolling too fast to select.</span>
       </div>
       <div id="logHead">TAP src  dst  PAN  rssi payload</div>
@@ -455,6 +455,8 @@ function handleLine(line){
 // ---- raw log ---------------------------------------------------------------
 var logEl = document.getElementById("log");
 function logLine(text, cls){
+  var f = document.getElementById("logFilter");
+  if (f && f.checked && /: (06 05 89|0D 04 A0)/.test(text)) return;
   var d = document.createElement("div");
   if (cls) d.className = cls;
   d.textContent = text;
