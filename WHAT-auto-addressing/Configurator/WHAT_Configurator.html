@@ -640,8 +640,8 @@ function ritualObserve(mid, src, data){
   if (!ritual) return;
   if (ritual.stage === "declare" && mid === 0xF001 && data.length >= 3 && data[2] !== 0){
     ritual.stage = "press";
-    ritualShow("Step 4: replacement heard. Press BOOT on " + a4(ritual.parent) + " once.",
-      "Parent should be red/white pairing, spare solid white, everyone else NetAlive. After pressing, wait for solid green on both, then press Next.");
+    ritualShow("Step 4: replacement heard. Wait for red/white on " + a4(ritual.parent) + ", then press its BOOT once.",
+      "Wait for the parent to show red/white pairing (it may NetAlert briefly first - that is a known wart). Spare solid white, everyone else NetAlive. Then press BOOT once. After pressing, wait for solid green on both, then press Next.");
   }
 }
 document.getElementById("ritualReplaceBtn").addEventListener("click", ritualStart);
