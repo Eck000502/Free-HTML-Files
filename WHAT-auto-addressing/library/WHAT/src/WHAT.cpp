@@ -83,6 +83,7 @@
 // TOC Join completion and commit-on-confirm
 // TOC Birth announcement
 // TOC Birth relay check
+// TOC Confirm reject prints and late accept
 // TOC Join completion transmit
 // TOC Proof: parent challenges a returning child
 // TOC Proof: answer a challenge, self-resign on rejection
@@ -4420,10 +4421,15 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       // device heard - a mismatched temp ID means a different preemie's
       // attempt (or a spoof), and this accept is not acted on.
       if (_Rx_TempID != gblJoining.heardTempID)
-      {
-        #ifdef CHILD_MONITOR
-          Serial.println(F("accept: temp ID mismatch - not added"));
-        #endif
+      { // TARGETED PRINT (Dec 15, 2026): unconditional but rate-limited -
+        // a temp mismatch at the parent is a dead attempt, name it.
+        static uint32_t _acceptMismatchPrintAt = 0;
+        if ((uint32_t)(millis() - _acceptMismatchPrintAt) >= 5000)
+        {
+          _acceptMismatchPrintAt = millis();
+          Serial.print(F("accept ignored: temp ")); Serial.print(_Rx_TempID, HEX);
+          Serial.print(F(" != heard ")); Serial.println(gblJoining.heardTempID, HEX);
+        }
         return;
       }
       gblRxFlags.f_ACCEPT_PARENT_06 = true;   // Indicate that this message was recieved.
@@ -4517,6 +4523,21 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
         && (gblNetwork.children[_myChild_available_Index].ChildAddress == _WHAT_Rx_Packet.sourceaddress)
         && (gblNetwork.children[_myChild_available_Index].LatchKeyValue == _Rx_Offered_Latchkey))
       { // FIX (Dec 15, 2026): a repeated copy of an ACCEPT this parent already committed (the guided-Replace log showed the identical ACCEPT twice). The slot is occupied BY this child, under THIS latchkey - that is not a conflict. Re-send the directed JOIN_COMPLETE so a newborn that missed the first copy can still commit, instead of broadcasting ABANDON at it. A different latchkey at the same address still falls through to the abandon below.
+        // TARGETED PRINT (Dec 15, 2026): name the duplicate - repeated
+        // ACCEPT copies were unexplained in the Replace log.
+        static uint32_t _dupAcceptPrintAt = 0;
+        if ((uint32_t)(millis() - _dupAcceptPrintAt) >= 5000)
+        {
+          _dupAcceptPrintAt = millis();
+          Serial.print(F("duplicate accept from ")); Serial.println(_WHAT_Rx_Packet.sourceaddress, HEX);
+        }
+        // Refresh the birth hand-off scratch from THIS copy before arming
+        // the offer state, so a re-engagement birth cannot emit a proof
+        // computed over stale scratch (Dec 15, 2026).
+        gblScratch.u16_1 = _WHAT_Rx_Packet.sourceaddress;
+        gblScratch.u32_1 = _Rx_Offered_Latchkey;
+        gblScratch.u32_2 = _Rx_Confirm_Nonce;
+        gblRxFlags.f_ACCEPT_PARENT_06 = true;
         Tx_JOIN_COMPLETE_03(_WHAT_Rx_Packet.sourceaddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
       }
       else
@@ -4628,10 +4649,56 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // gblJoining here - the identity is committed only after this check passes.
   uint32_t _Expected_Proof = WHAT_Mix32(myLatchKeyNumber, gblJoining.confirmNonce, (((uint32_t)gblJoining.panID) << 16) | gblJoining.sourceAddress);
 
+  // TOC Confirm reject prints and late accept
   if((_WHAT_Rx_Packet.sourceaddress == gblJoining.parent ) && (_Rx_ChildAddress == gblJoining.sourceAddress) && (_Rx_Proof == _Expected_Proof))
   {
-   gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 = true;   // Preeemie accepted a proposed parent 
-
+   gblRxFlags.f_NETWORK_JOIN_COMPLETE_03 = true;   // Preeemie accepted a proposed parent
+   // LATE ACCEPT (Dec 15, 2026, Gary): a validated JOIN_COMPLETE is
+   // bound to this attempt by the proof over this attempt's latchkey
+   // and nonce - the receiver gates, and the 1 s confirm window is
+   // not a security boundary. If the window already expired and this
+   // device fell back to searching with the same attempt fields, the
+   // confirmation still commits: re-enter CONFIRM and let its commit
+   // block run. Window expiry stops being fatal. A copy replayed
+   // against a NEW attempt fails the proof gate above (fresh nonce),
+   // so this cannot resurrect a superseded attempt.
+   if ((mySourceAddress >= 0xFFFF)
+       && (gblMailbox.networkState != WHAT_CONFIRM_NEW_CHILD)
+       && (gblMailbox.networkState != WHAT_PRE_CONFIRM_NEW_CHILD)
+       && (gblMailbox.networkState != WHAT_NEW_CHILD_CONFIRMED))
+   {
+     Serial.println(F("join complete late-accepted"));
+     gblScratch.timer1 = millis() + 1000;
+     gblMailbox.networkState = WHAT_CONFIRM_NEW_CHILD;
+   }
+  }
+  else if ((mySourceAddress >= 0xFFFF) && (gblJoining.sourceAddress < 0xFFFF)
+           && ((_Rx_ChildAddress == gblJoining.sourceAddress) || (_WHAT_Rx_Packet.sourceaddress == gblJoining.parent)))
+  { // TARGETED PRINT (Dec 15, 2026): this copy was plausibly meant for
+    // my attempt (child or parent matches) but a gate failed - name
+    // which, received vs expected. Never the latchkey; the proof is a
+    // hash and safe to show. Rate-limited; other units' births (neither
+    // field mine) stay silent.
+    static uint32_t _confirmRejectPrintAt = 0;
+    if ((uint32_t)(millis() - _confirmRejectPrintAt) >= 5000)
+    {
+      _confirmRejectPrintAt = millis();
+      if (_WHAT_Rx_Packet.sourceaddress != gblJoining.parent)
+      {
+        Serial.print(F("join complete rejected: parent ")); Serial.print(_WHAT_Rx_Packet.sourceaddress, HEX);
+        Serial.print(F(" != expected ")); Serial.println(gblJoining.parent, HEX);
+      }
+      else if (_Rx_ChildAddress != gblJoining.sourceAddress)
+      {
+        Serial.print(F("join complete rejected: child ")); Serial.print(_Rx_ChildAddress, HEX);
+        Serial.print(F(" != expected ")); Serial.println(gblJoining.sourceAddress, HEX);
+      }
+      else
+      {
+        Serial.print(F("join complete rejected: proof ")); Serial.print(_Rx_Proof, HEX);
+        Serial.print(F(" != expected ")); Serial.println(_Expected_Proof, HEX);
+      }
+    }
   }
 
 }
