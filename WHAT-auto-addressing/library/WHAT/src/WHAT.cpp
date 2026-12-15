@@ -1191,6 +1191,9 @@ void WHAT_begin(void)
 // TOC LOOP
 void Loop_WHAT(void)
 {
+  // Replacement pairing expires: a vanished replacement must not leave
+  // the parent wearing white/red forever (Dec 14, 2026 bench catch).
+  if (gblJoining.heardReplaceIntent && (millis() - gblJoining.heardReplaceIntentAt > 15000)) gblJoining.heardReplaceIntent = false;
   _LinkDumpCheck();
   Mrf24j_Loop();  //Physical Layer 
 
@@ -2233,6 +2236,7 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    if (mySourceAddress < 0xFFFF)
    {
      gblJoining.heardReplaceIntent = ((_WHAT_Rx_Packet.payload[_index] >= 6) && (_WHAT_Rx_Packet.payload[_index + 5] != 0));
+     if (gblJoining.heardReplaceIntent) gblJoining.heardReplaceIntentAt = millis();
    }
       #ifdef DX_ONLY
         Serial.println(F("gblRxFlags.f_REQUEST_JOIN_NETWORK_03"));

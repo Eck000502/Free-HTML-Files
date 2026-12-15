@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26121405   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
+#define WHAT_SOFTWARE_VERSION 26121406   // Active WHAT library. Fix duplicate link-location define overwriting whoami (Dec 14, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -442,7 +442,8 @@ struct WHAT_Joining
   unsigned long lastBirthAt = 0;    // BIRTH ANNOUNCEMENT: when that relay was sent (millis()).
   uint32_t successLampUntil = 0;    // SUCCESS INDICATION (Gary, Dec 10, 2026): millis() deadline for the solid-green success hold, latched at the join commit on both sides and enforced inside _Control_Net_Light so no state pattern can paint over it. The state-machine-only version never showed on the bench.
   bool replaceIntent = false;       // PROPOSED (Nov 25, 2026): PREEMIE side - this device powered on with its network button held, so its searches carry the replacement flag and its light shows WHITE. Cleared when it joins a network or founds one.
-  bool heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): MEMBER side - the searching preemie whose attempt is in flight declared replacement intent (latched by Rx_REQUEST_JOIN_NETWORK_03 from the search's flags byte).
+  bool heardReplaceIntent = false;
+  uint32_t heardReplaceIntentAt = 0;  // millis() of last replacement search heard; pairing lamp expires if the replacement vanishes (bench catch Dec 14, 2026: COM5 stayed white/red with spare+COM8 both off).  // PROPOSED (Nov 25, 2026): MEMBER side - the searching preemie whose attempt is in flight declared replacement intent (latched by Rx_REQUEST_JOIN_NETWORK_03 from the search's flags byte).
   bool replaceOffer = false;        // PROPOSED (Nov 25, 2026): MEMBER side - the offer currently being made is a replacement offer for the lost child in replaceSlot, not an ordinary fill / trunk offer.
   uint8_t replaceSlot = 0xFF;       // PROPOSED (Nov 25, 2026): MEMBER side - the child-table slot whose lost record a replacement offer would supersede at commit.
   bool replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): PREEMIE side - a replacement offer has been taken (it outranks ordinary offers, which are then ignored for this attempt).
