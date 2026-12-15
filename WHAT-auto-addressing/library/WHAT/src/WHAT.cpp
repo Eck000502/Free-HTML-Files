@@ -859,6 +859,7 @@ void Rx_REPLY_ABANDON_CONFIRM_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_CompletePreemieReset(void);
 uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
 uint8_t WHAT_FindChild(uint16_t _address);
@@ -1118,6 +1119,7 @@ void WHAT_begin(void)
       {REQUEST_PROOF_03, &Rx_REQUEST_PROOF_03},
       {REPLY_PROOF_03, &Rx_REPLY_PROOF_03},
       {REJECT_PROOF_03, &Rx_REJECT_PROOF_03},
+      {Security_Breach_04, &Rx_Security_Breach_04},
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
       {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
       {0xFFFF, &holdingFunction},
@@ -2457,6 +2459,28 @@ void Rx_REQUEST_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // is simply back - its record was never touched. If an outstanding attempt
 // verifies against no slot, the attempt is rejected by name
 // (REJECT_PROOF_03) and the slot stays unproven - still counted lost.
+// FRAUD slice 2 (Gary, Dec 14, 2026): a hijack alert from one of my
+// children means that address is duplicated. Arm the existing proof
+// challenge engine for that slot: the valid child proves the current
+// latchkey and clears; the duplicate/original fails, is rejected by
+// name, and an honest unit resigns to preemie on its own. A nefarious
+// unit that ignores rejection is slices 3-4 (signed abandon-address,
+// private re-address under latchkey, security key).
+void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_WHAT_Rx_Packet.payload[_index + 3] != SB_HIJACK) return;
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    if (gblNetwork.children[_i].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+    if (!gblNetwork.childUnproven[_i])
+    {
+      gblNetwork.childUnproven[_i] = true;
+      gblNetwork.childProofNonce[_i] = 0;
+      gblNetwork.childProofSentAt[_i] = 0;
+      Serial.println(F("SECURITY BREACH: hijack alert from my child - proof challenge armed"));
+    }
+  }
+}
 void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   if (_WHAT_Rx_Packet.destination != mySourceAddress) return;   // Directed only.
