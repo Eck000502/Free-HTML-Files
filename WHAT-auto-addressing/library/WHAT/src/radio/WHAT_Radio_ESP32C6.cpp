@@ -1,10 +1,11 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121501   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121502   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Initialize the C6 radio
 // TOC C6 radio loop
 // TOC Transmit Message from buffer
+// TOC TX failure handling
 // TOC Recieve C6 buffer
 // TOC Set the PAN ID to the C6 radio
 // TOC Get the PAN ID from the C6 radio
@@ -42,8 +43,10 @@
 //   - The MRF queue advances when the trigger bit clears; here the sent
 //     index advances in Mrf24j_Loop() after transmit_done. A CCA-busy
 //     failure leaves the packet queued and it retries next pass - the
-//     channel being busy is transient. A packet that fails 50 times is
-//     dropped so one stuck frame cannot wedge the queue (the MRF path
+//     channel being busy is transient; any other failure is
+//     sent-or-dropped, never repeated (Dec 15, 2026). A packet that
+//     fails CCA-busy 50 times is dropped so one stuck frame cannot
+//     wedge the queue (the MRF path
 //     is fire-and-forget; WHAT's own acknowledgement logic above the
 //     seam is what makes delivery reliable, on either radio).
 //   - Promiscuous receive, no hardware ACK: WHAT's natural posture, and
@@ -64,8 +67,14 @@ static volatile bool _txBusy = false;      // A frame is in the radio.
 static uint32_t _txStartedAt = 0;          // millis() the current frame entered the radio (watchdog below).
 static volatile bool _txDone = false;      // transmit_done fired since last loop pass.
 static volatile bool _txFailed = false;    // transmit_failed fired since last loop pass.
-static bool _txWatchdogAdvanced = false;   // The watchdog already advanced past a frame whose callback never came; a late done/failed for it is consumed, not counted against the next packet.
-static uint8_t _txFailCount = 0;           // Consecutive failures of the head packet.
+static volatile uint8_t _txDoneSeq = 0;    // Sequence byte of the frame transmit_done reported (TX FAILURE HANDLING, Dec 15, 2026: frame identity, so a late callback cannot clear busy / advance the queue for a different frame).
+static volatile uint8_t _txFailedSeq = 0;  // Sequence byte of the frame transmit_failed reported.
+static volatile uint8_t _txFailedError = 0; // esp_ieee802154_tx_error_t transmit_failed reported - captured, never discarded (Dec 15, 2026).
+static uint8_t _txSeqNext = 0;             // Next 802.15.4 sequence byte; incremented per frame handed to the radio (was always 0).
+static uint8_t _txAwaitingSeq = 0;         // Sequence byte of the frame whose outcome the queue is waiting on.
+static bool _txAwaiting = false;           // A frame was handed to the radio and its outcome has not been consumed yet.
+static uint8_t _txFailCount = 0;           // Consecutive CCA-busy failures of the head packet.
+static uint32_t _txPrintAt = 0;            // Rate limit for the unconditional TX failure prints.
 static uint8_t _txFrame[1 + 9 + NUM_PAYLOAD_BYTES + 2];   // Length byte + 9-byte MAC header + payload + FCS space (hardware fills the FCS).
 static uint8_t _channel = 12;              // WHAT's working channel (the MRF driver sets 12 in its reset walk; here begin() sets it).
 
@@ -98,40 +107,84 @@ void Mrf24j_Loop(void)
 void Tx_What_Que(void)  // If more that one message is being send, this will send the next message once the previous message is gone.
 {
   // The previous frame's outcome, reported by callback since last pass.
-  if (_txWatchdogAdvanced && (_txDone || _txFailed))
+  // TOC TX failure handling
+  // TX FAILURE HANDLING (Dec 15, 2026 census flood hunt): two repeat
+  // paths remained after the watchdog fix - (1) transmit_failed retry
+  // ignored the error code, so a frame that radiated and then reported
+  // failure retransmitted up to 50 copies; (2) bare done/failed bools
+  // had no frame identity, so a late callback could clear busy for the
+  // frame now in the radio and advance txSentIndex past txPendIndex,
+  // airing stale ring slots until the index lapped back. Now: retry
+  // only CCA-busy (frame provably never sent), any other failure is
+  // sent-or-dropped; completions must name the awaiting frame's
+  // sequence byte; and no advance ever passes txPendIndex.
+  if (_txDone || _txFailed)
   {
-    // FIX (Dec 15, 2026): this callback belongs to the frame the
-    // watchdog already advanced past. Consume it - counting it here
-    // would advance past (or fail) the NEXT packet, which never had
-    // its outcome reported. If the callback never comes at all, the
-    // next frame's own outcome is the one consumed and the watchdog
-    // advances that packet after 100 ms: a delay, never a duplicate.
-    _txWatchdogAdvanced = false;
+    bool _failed = _txFailed;
+    uint8_t _seq = _failed ? _txFailedSeq : _txDoneSeq;
+    uint8_t _error = _txFailedError;
     _txDone = false;
     _txFailed = false;
-  }
-  else if (_txDone)
-  {
-    _txDone = false;
-    _txFailCount = 0;
-    gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
-    #ifdef TX_MONITOR
-    Serial.print(F("Tx "));Serial.println(gblQueues.txSentIndex);
-    #endif
-  }
-  else if (_txFailed)
-  {
-    _txFailed = false;
-    // CCA-busy (or a coexist/abort rejection): the packet stays at the
-    // head of the queue and retries below. Only a packet that fails
-    // over and over is dropped, so the queue cannot wedge on it.
-    if (++_txFailCount >= 50)
+    if (!_txAwaiting || (_seq != _txAwaitingSeq))
     {
-      _txFailCount = 0;
-      gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
-      #ifdef TX_MONITOR
-      Serial.println(F("Tx dropped after 50 failures"));
-      #endif
+      // Spurious/late callback (e.g. for a frame the watchdog already
+      // advanced past): consume it, advance nothing, touch no busy flag
+      // belonging to a frame now in the radio.
+      if ((uint32_t)(millis() - _txPrintAt) >= 5000)
+      {
+        _txPrintAt = millis();
+        Serial.print(F("Tx spurious callback seq ")); Serial.print(_seq);
+        Serial.print(F(" ignored (awaiting ")); Serial.print(_txAwaiting ? _txAwaitingSeq : -1); Serial.println(F(")"));
+      }
+    }
+    else
+    {
+      _txAwaiting = false;
+      _txBusy = false;
+      if (!_failed)
+      {
+        _txFailCount = 0;
+        if (gblQueues.txSentIndex != gblQueues.txPendIndex)
+        { gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0; }
+        #ifdef TX_MONITOR
+        Serial.print(F("Tx "));Serial.println(gblQueues.txSentIndex);
+        #endif
+      }
+      else if (_error == ESP_IEEE802154_TX_ERR_CCA_BUSY)
+      {
+        // Channel busy: the frame never radiated, so it stays at the
+        // head and retries below. Only a packet that fails over and
+        // over is dropped, so the queue cannot wedge on it.
+        if (++_txFailCount >= 50)
+        {
+          if ((uint32_t)(millis() - _txPrintAt) >= 5000)
+          {
+            _txPrintAt = millis();
+            Serial.println(F("Tx dropped after 50 CCA-busy failures"));
+          }
+          _txFailCount = 0;
+          if (gblQueues.txSentIndex != gblQueues.txPendIndex)
+          { gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0; }
+        }
+      }
+      else
+      {
+        // Any other failure may have radiated before reporting - never
+        // repeat it. Sent-or-dropped, same philosophy as the watchdog;
+        // WHAT's acknowledgement logic above the seam covers a frame
+        // that truly never left.
+        if ((uint32_t)(millis() - _txPrintAt) >= 5000)
+        {
+          _txPrintAt = millis();
+          Serial.print(F("Tx failed error ")); Serial.print(_error);
+          Serial.print(F(" seq ")); Serial.print(_seq);
+          Serial.print(F(" after ")); Serial.print(_txFailCount);
+          Serial.println(F(" CCA retries - advanced, not repeated"));
+        }
+        _txFailCount = 0;
+        if (gblQueues.txSentIndex != gblQueues.txPendIndex)
+        { gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0; }
+      }
     }
   }
 
@@ -148,17 +201,21 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
   // almost certainly went out; only its callback was lost. Advance
   // past it now - sent-or-dropped, never repeated. WHAT's own
   // acknowledgement logic above the seam covers a frame that truly
-  // never left. A late callback for the advanced frame is consumed
-  // at the top of this function, not counted against the next packet.
+  // never left. A late callback for the advanced frame carries its
+  // sequence byte and is consumed as spurious above, not counted
+  // against the next packet; the advance never passes txPendIndex.
   if (_txBusy && ((uint32_t)(millis() - _txStartedAt) > 100))
   {
     _txBusy = false;
+    _txAwaiting = false;
     _txFailCount = 0;
-    _txWatchdogAdvanced = true;
-    gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0;
-    #ifdef TX_MONITOR
-    Serial.println(F("Tx watchdog: advanced past unreported frame"));
-    #endif
+    if (gblQueues.txSentIndex != gblQueues.txPendIndex)
+    { gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0; }
+    if ((uint32_t)(millis() - _txPrintAt) >= 5000)
+    {
+      _txPrintAt = millis();
+      Serial.println(F("Tx watchdog: advanced past unreported frame"));
+    }
     esp_ieee802154_receive();
   }
   if (_txBusy) return;   // One frame in the radio at a time, like the MRF trigger bit.
@@ -173,7 +230,7 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
   _txFrame[0] = 9 + _payloadSize + 2;       // MAC header (9) + payload + FCS (2).
   _txFrame[1] = lowByte(_pkt.frame_control);
   _txFrame[2] = highByte(_pkt.frame_control);
-  _txFrame[3] = _pkt.sequence_number;
+  _txFrame[3] = _txSeqNext;   // Sequence byte increments per transmit attempt - the callbacks name the frame they complete (Dec 15, 2026).
   _txFrame[4] = lowByte(_pkt.pan_id);
   _txFrame[5] = highByte(_pkt.pan_id);
   _txFrame[6] = lowByte(_pkt.destination);
@@ -187,6 +244,9 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
   if (esp_ieee802154_transmit(_txFrame, true) == ESP_OK)   // true = CCA before transmit (the MRF does CSMA-CA in hardware too).
   {
     _txBusy = true;
+    _txAwaiting = true;
+    _txAwaitingSeq = _txSeqNext;
+    _txSeqNext++;
     _txStartedAt = millis();
   }
   // On ESP_FAIL (radio momentarily in a state that refuses) the packet
@@ -305,17 +365,20 @@ extern "C" void IRAM_ATTR esp_ieee802154_receive_done(uint8_t *frame, esp_ieee80
 
 extern "C" void IRAM_ATTR esp_ieee802154_transmit_done(const uint8_t *frame, const uint8_t *ack, esp_ieee802154_frame_info_t *ack_frame_info)
 {
-  (void)frame; (void)ack_frame_info;
+  (void)ack_frame_info;
   if (ack != NULL)
     esp_ieee802154_receive_handle_done(ack);   // WHAT never requests a MAC ACK, so ack should always be NULL - hand it back if one ever shows up.
-  _txBusy = false;
+  // Name the completed frame; Mrf24j_Loop() decides whether it is the
+  // awaiting one. Busy is cleared there, not here, so a late callback
+  // cannot clear busy for a different frame now in the radio.
+  _txDoneSeq = (frame != NULL) ? frame[3] : 0;
   _txDone = true;
 }
 
 extern "C" void IRAM_ATTR esp_ieee802154_transmit_failed(const uint8_t *frame, esp_ieee802154_tx_error_t error)
 {
-  (void)frame; (void)error;
-  _txBusy = false;
+  _txFailedSeq = (frame != NULL) ? frame[3] : 0;
+  _txFailedError = (uint8_t)error;   // Captured, never discarded: CCA-busy retries, anything else is sent-or-dropped (Dec 15, 2026).
   _txFailed = true;
 }
 
