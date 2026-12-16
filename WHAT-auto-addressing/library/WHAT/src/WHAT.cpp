@@ -62,6 +62,7 @@
 // TOC Proof duplicate suppression
 // TOC Recieve MRF24J buffer
 // TOC Recieve raw MRF24J messages
+// TOC Retransmit (repeat only if children)
 // TOC Indicate the network is alive
 // TOC Per-child liveness (PROPOSED, Nov 25, 2026)
 // TOC Liveness heartbeat (STEP 1, Nov 24, 2026)
@@ -824,6 +825,7 @@ uint8_t WHAT_IndicatedLostChild(void);
 void WHAT_begin(void);
 void Loop_WHAT(void);
 void RX_WHAT (void);
+void WHAT_RepeatCheck(void);
 void WHAT_PayloadHandler(void);
 void  WHATHouseKeeping(void);
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
@@ -1311,6 +1313,7 @@ void RX_WHAT (void)
       gblNetwork.parentLastHeardAt = millis();
     }
 
+    WHAT_RepeatCheck();  // RETRANSMIT (Dec 16, 2026): repeat for my subtree / toward my parent before local handling; directed-to-descendant packets never reach the payload handler, so the repeat decision lives here.
 // TOC Identify the message type and act accordingly
     switch (gblQueues.rxPacket.frame_control & 0x07)
     {
@@ -1415,6 +1418,140 @@ void RX_WHAT (void)
     }
   }// End if a message has arrived
 }// End Function
+
+
+// TOC Retransmit (repeat only if children)
+// RETRANSMIT (Gary, Dec 16, 2026): the chain bench showed a leaf
+// parent could join a far preemie directly, but nothing crossed a
+// hop - founder allow, link confirmation, census ask/reply and data
+// all died at the first unit out of direct range. The only relay in
+// the library was the birth announcement. Gary's rule (Dec 15, 2026,
+// kept): repeat ONLY if this device currently has children - a leaf
+// repeats nothing. The child check is LIVE (scan the child records
+// every packet): gblNetwork.hasChildren is set once at startup and
+// goes stale the moment a child joins or leaves, so it gates nothing
+// here (it is refreshed below only so it stops lying to readers).
+//
+// What repeats: one verbatim re-air of the heard packet, original
+// source, destination, PAN and payload preserved - information stays
+// broadcast and the receiver still gates on its own link table /
+// directed registry; a repeat grants no authority the original did
+// not carry. Classes: MAC (alert, allow, propose/offer, accept,
+// proof challenge/reply/reject, abandon + confirm, forget, identity
+// get/reply, set-whoami, claim-check ack, link request/accept/
+// remove/reject, set/get/reply link entry, lost-children, security
+// breach), heartbeat, and legacy broadcast data (color/PWM/analog/
+// digital/lights/FET/triac/named commands). Two exclusions:
+// REQUEST_JOIN_NETWORK_03 (a preemie search: the alert it triggers
+// repeats instead, so the search itself never floods past the unit
+// that heard it) and NETWORK_JOIN_COMPLETE_03 (the birth relay
+// already carries it down subtrees with its own dedupe; a second
+// generic repeat would double it).
+//
+// Direction gate (the 2020 scheme at the top of this file, made
+// real): a broadcast repeats if its source is my ancestor (coming
+// down toward my children) or inside my subtree (going up); a
+// directed packet repeats if its destination is inside my subtree
+// (down) or its source is (up) - never if it is addressed to me,
+// never my own traffic, never as a preemie, never off-PAN. Sibling
+// and cousin traffic is not repeated into my subtree.
+//
+// Loop control: a hash ring (source+destination+PAN+payload) of
+// packets this device has repeated inside WHAT_REPEAT_DEDUPE_MS.
+// A repeat heard back from a child, or the same packet arriving by
+// two paths, is not repeated again inside the window. Identical
+// legitimate re-sends inside the window (a second census ask, a
+// steady analog value) are likewise not re-repeated - the far side
+// already holds that exact information; after the window they
+// repeat again. No rolling counters yet (Gary, Dec 15-16, 2026:
+// they belong in the library, as their own slice), so identical
+// payloads are indistinguishable from copies - this window is the
+// honest limit of that.
+#define WHAT_REPEAT_DEDUPE_MS 2000
+#define WHAT_REPEAT_RING 24
+static uint32_t _st_RepeatHash[WHAT_REPEAT_RING];
+static uint32_t _st_RepeatAt[WHAT_REPEAT_RING];
+static uint8_t _st_RepeatIndex = 0;
+// Address lineage: a child's address is its parent's with the next
+// path nibble filled (0000 -> 0001 -> 0011 -> 0111 -> 1111, then
+// the trunk seam 1000). Zeroing the HIGHEST filled nibble walks
+// 0111 -> 0011 -> 0001 -> 0000, so _ancestor is on _address's
+// parent chain. The founder (0000) is ancestor to the whole
+// network, trunk seams included. (WHAT_SourceInChildSubtree zeroes
+// from the ones nibble up and misses depth past two - liveness
+// still uses it; the repeat gate uses this walk instead.)
+static bool WHAT_IsAncestor(uint16_t _ancestor, uint16_t _address)
+{
+  if (_ancestor == 0xFFFF || _address == 0xFFFF) return false;
+  if (_ancestor == 0) return _address != 0;
+  if ((_ancestor & 0x0FFF) == 0) return ((_address & 0xF000) == _ancestor) && (_address != _ancestor);  // Trunk root: its whole trunk is below it (the seam walk below cannot cross 0111 -> 1000).
+  uint16_t _a = _address;
+  for (uint8_t _step = 0; _step < 4; _step++)
+  {
+    if (_a & 0xF000) _a &= 0x0FFF;
+    else if (_a & 0x0F00) _a &= 0xF0FF;
+    else if (_a & 0x00F0) _a &= 0xFF0F;
+    else if (_a & 0x000F) _a &= 0xFFF0;
+    else break;
+    if (_a == _ancestor) return true;
+    if (_a == 0) break;
+  }
+  return false;
+}
+static bool WHAT_InMySubtree(uint16_t _address)
+{
+  if (_address == 0xFFFF) return false;
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+  {
+    uint16_t _child = gblNetwork.children[_i].ChildAddress;
+    if (_child == 0xFFFF) continue;
+    if ((_address == _child) || WHAT_IsAncestor(_child, _address)) return true;
+  }
+  return false;
+}
+void WHAT_RepeatCheck(void)
+{
+  WHAT_Packet &_pkt = gblQueues.rxPacket;
+  if (mySourceAddress == 0xFFFF) return;              // A preemie repeats nothing.
+  if (_pkt.pan_id != gblNetwork.panID) return;        // Off-PAN (incl. preemie searches on FFFF).
+  if (_pkt.sourceaddress == mySourceAddress) return;  // My own traffic, heard back.
+  if (_pkt.destination == mySourceAddress) return;    // Addressed to me: handled, not forwarded.
+  uint8_t _fc = _pkt.frame_control & 0x07;
+  if ((_fc != MASK_FC_DATA) && (_fc != MASK_FC_MAC_CMD)) return;
+  // Live child check (Gary's rule): no children, no repeat.
+  bool _hasChildren = false;
+  for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
+    if (gblNetwork.children[_i].ChildAddress != 0xFFFF) _hasChildren = true;
+  gblNetwork.hasChildren = _hasChildren;  // Keep the flag honest; the scan above is the gate.
+  if (!_hasChildren) return;
+  // First MID decides the class; the packet repeats whole or not at all.
+  uint8_t _len = _pkt.payload[0];
+  if ((_len < 2) || (_len > NUM_PAYLOAD_BYTES)) return;
+  uint16_t _mid = _pkt.payload[2];  // payload[1]=block length, payload[2]=first MID byte (legacy) / MID high byte (modern).
+  if (_mid > 0xEF)
+  {
+    if (_len < 4) return;
+    _mid = (_mid << 8) | _pkt.payload[3];
+    if ((_mid == REQUEST_JOIN_NETWORK_03) || (_mid == NETWORK_JOIN_COMPLETE_03)) return;
+  }
+  // Direction gate.
+  bool _repeat;
+  if (_pkt.destination == GLOBAL_DESTINATION)
+    _repeat = WHAT_IsAncestor(_pkt.sourceaddress, mySourceAddress) || WHAT_InMySubtree(_pkt.sourceaddress);
+  else
+    _repeat = WHAT_InMySubtree(_pkt.destination) || WHAT_InMySubtree(_pkt.sourceaddress);
+  if (!_repeat) return;
+  // Dedupe ring.
+  uint32_t _h = WHAT_Mix32(0x52455054UL, ((uint32_t)_pkt.sourceaddress << 16) | _pkt.destination, _pkt.pan_id);
+  for (uint8_t _i = 0; _i < _len; _i++) _h = WHAT_Mix32(_h, _pkt.payload[_i], _i);
+  uint32_t _now = millis();
+  for (uint8_t _i = 0; _i < WHAT_REPEAT_RING; _i++)
+    if ((_st_RepeatHash[_i] == _h) && ((_now - _st_RepeatAt[_i]) < WHAT_REPEAT_DEDUPE_MS)) return;
+  _st_RepeatHash[_st_RepeatIndex] = _h;
+  _st_RepeatAt[_st_RepeatIndex] = _now;
+  _st_RepeatIndex = (_st_RepeatIndex + 1) % WHAT_REPEAT_RING;
+  WHAT_TransmitPacket(_pkt);  // Verbatim: original source preserved.
+}
 
 // FRAUD DETECTION slice 1 (Gary, Dec 14, 2026): a device that sees a
 // message it did not send, wearing its own source address, alerts the
