@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121206
+#define WHAT_NETWORK_VERSION 26121506
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -28,6 +28,8 @@
 // TOC EEPROM Storage
 // TOC EEPROM retrieval
 // TOC Identity handlers
+// TOC Census duplicate suppression
+// TOC Press refusal print
 // TOC Set identity panel
 // TOC Boot squawk (whoami and abilities at power-on)
 // TOC Wireless squawk (member power-up identity broadcast)
@@ -1877,6 +1879,29 @@ void Rx_GET_IDENTITY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   uint8_t _selector = _WHAT_Rx_Packet.payload[_index + 3] & 0x03;  // Known parts only, for now.
   if (_selector == 0) return;  // Nothing asked, nothing owed.
   bool _broadcast = (_WHAT_Rx_Packet.destination >= 0xFFFF);
+// TOC Census duplicate suppression
+  // CENSUS DUPLICATE SUPPRESSION (Dec 15, 2026): mirror the proof
+  // suppression - a repeat BROADCAST ask from the same asker with the
+  // same selector inside 2 s refreshes the stamp and does not re-arm
+  // a fresh reply pair, so a repeated request cannot amplify into
+  // dozens of replies. Directed asks are exempt: the configurator
+  // asking one unit twice on purpose still gets two answers. The ask
+  // stays broadcast information; the receiver decides.
+  if (_broadcast)
+  {
+    static uint16_t _lastAsker = 0xFFFF;
+    static uint8_t _lastSelector = 0;
+    static uint32_t _lastAskAt = 0;
+    if ((_WHAT_Rx_Packet.sourceaddress == _lastAsker) && (_selector == _lastSelector)
+        && (_lastAskAt != 0) && ((uint32_t)(millis() - _lastAskAt) < 2000))
+    {
+      _lastAskAt = millis();
+      return;
+    }
+    _lastAsker = _WHAT_Rx_Packet.sourceaddress;
+    _lastSelector = _selector;
+    _lastAskAt = millis();
+  }
   gblIdentity.replyTo = _WHAT_Rx_Packet.sourceaddress;
   gblIdentity.replySelector = _selector;
   gblIdentity.replyNextAt = millis() + (_broadcast ? (uint32_t)(mySourceAddress % 16) * LINK_DUMP_JITTER_MS : 0);
@@ -3774,6 +3799,32 @@ void WHAT_StateCheck(void)
             // what the bench press did (peers blinked green, nothing
             // else happened). The held button is then sampled in
             // WHAT_NEW_CHILD_REQ as the arming press.
+// TOC Press refusal print
+            // PRESS REFUSAL PRINT (Dec 15, 2026): a press in NET_ALIVE
+            // that cannot engage a replacement used to be silent, and
+            // three different gates looked identical from outside.
+            // Name the gate on the press edge, rate-limited: whether a
+            // child is lost here, whether replacement intent was
+            // heard, and how old the attempt binding is.
+            {
+              static bool _pressWasHigh = false;
+              static uint32_t _pressPrintAt = 0;
+              bool _pressHigh = (gblMailbox.networkButton == HIGH);
+              if (_pressHigh && !_pressWasHigh
+                  && !(gblMailbox.childLost && gblJoining.heardReplaceIntent)
+                  && ((uint32_t)(millis() - _pressPrintAt) >= 5000))
+              {
+                _pressPrintAt = millis();
+                Serial.print(F("press in NET_ALIVE, no replacement engagement: childLost "));
+                Serial.print(gblMailbox.childLost ? 1 : 0);
+                Serial.print(F(" replaceIntent "));
+                Serial.print(gblJoining.heardReplaceIntent ? 1 : 0);
+                Serial.print(F(" bindingAgeMs "));
+                if (gblJoining.heardTempIDAt == 0) Serial.println(F("none"));
+                else Serial.println((uint32_t)(millis() - gblJoining.heardTempIDAt));
+              }
+              _pressWasHigh = _pressHigh;
+            }
             if ((gblMailbox.networkButton == HIGH) && gblMailbox.childLost && gblJoining.heardReplaceIntent)
             {
                 gblJoining.joinCooldownUntil = 0;
