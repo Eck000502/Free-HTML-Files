@@ -105,6 +105,17 @@
     </div>
 
     <div class="card">
+      <h2>Virtual Output</h2>
+      <div class="hint" style="margin-bottom:8px">A software information endpoint in this page, broadcasting from the bridge address.
+      Bind a real output to it in Add Link (source: Virtual Output — bridge), then start it and watch the output follow.
+      Parents with children repeat it across hops, so it doubles as the range/relay test instrument.
+      Starting, sending, stepping, and playing require Changes ON; Stop always works. Broadcasts stop on page reload.</div>
+      <div class="row"><button id="voStopAll" class="remove" style="display:none">Stop all virtual outputs</button>
+      <span class="hint bad" id="voAirtime"></span></div>
+      <div id="virtualOutputs"></div>
+    </div>
+
+    <div class="card">
       <h2>Raw send</h2>
       <div class="row">
         <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
@@ -261,9 +272,9 @@ function requireChanges(){
 }
 
 // ---- sending ------------------------------------------------------------
-function sendMsg(dstHex, payloadBytes){
+function sendMsg(dstHex, payloadBytes, label){
   var hex = payloadBytes.map(b2).join(" ");
-  logLine(">> SEND " + dstHex + " " + hex, "sent");
+  logLine(">> SEND" + (label ? " " + label : "") + " " + dstHex + " " + hex, "sent");
   return fetch("/send", { method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ dst: dstHex, payload: hex }) })
     .then(function(r){ return r.json().then(function(j){ return { status: r.status, j: j }; }); })
@@ -876,6 +887,20 @@ function declaredStreams(rec){
 }
 function catalogStreams(){
   var catalog = new Map();
+  // Virtual Output streams (Dec 16, 2026): declared candidates sourced
+  // at the bridge address once it has been heard, so an output can be
+  // bound before the first virtual broadcast.
+  var bridgeAddr = (typeof virtualBridgeAddr === "function") ? virtualBridgeAddr() : null;
+  if (bridgeAddr !== null && typeof virtualOutputs !== "undefined"){
+    virtualOutputs.forEach(function(vo){
+      if (vo.family === "named") return;
+      var command = virtualCommand(vo);
+      catalog.set(bridgeAddr + ":virtual:" + vo.idx, { src: bridgeAddr, command: command,
+        channel: vo.channel, family: streamFamily(command),
+        label: "Virtual Output " + (vo.idx + 1) + " — " + streamLabel(command, vo.channel),
+        evidence: "Declared", detail: "Virtual Output — bridge", heardAt: 0 });
+    });
+  }
   nodes.forEach(function(rec){
     declaredStreams(rec).forEach(function(stream, key){ catalog.set(rec.addr + ":" + key, stream); });
     rec.streams.forEach(function(stream, key){
@@ -1051,6 +1076,263 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
     commandLabel(mid) + " → " + valueLabel(val) + " on this output");
 });
 
+// ---- Virtual Output (Gary, Dec 16, 2026) ---------------------------------
+// A software information endpoint in the configurator: broadcasts a
+// chosen stream from the bridge address at a set rate, value set /
+// stepped / sequenced through a state list. Receivers gate on their
+// link tables exactly as for a physical source - bind a real output
+// to it in Add Link (source = bridge, labeled Virtual Output).
+// Doubles as the range/relay test instrument. Broadcasts never
+// persist across page/server restart; settings are fresh each load.
+var VIRTUAL_MAX = 4;
+var VIRTUAL_FAMILIES = [
+  { id: "color", label: "Color Light", base: 0x89 },
+  { id: "pwm", label: "Analog/PWM percent", base: 0xA0 },
+  { id: "digital", label: "Digital Input bits", base: 0x78 },
+  { id: "lights", label: "Lights bits", base: 0x81 },
+  { id: "fet", label: "FET bits (output state)", base: 0x90 },
+  { id: "triac", label: "Triac bits (output state)", base: 0x98 },
+  { id: "named", label: "Named command", base: 0x00 }
+];
+var VIRTUAL_COLORS = { black:"#000000", white:"#ffffff", red:"#ff0000", green:"#00ff00",
+  blue:"#0000ff", yellow:"#ffff00", cyan:"#00ffff", magenta:"#ff00ff", orange:"#ff8000" };
+var virtualOutputs = [];
+function virtualBridgeAddr(){
+  var found = null;
+  nodes.forEach(function(rec){ if (rec.name && /bridge/i.test(rec.name)) found = rec.addr; });
+  return found;
+}
+function virtualCommand(vo){
+  if (vo.family === "named") return vo.namedMid;
+  var fam = VIRTUAL_FAMILIES.filter(function(f){ return f.id === vo.family; })[0];
+  if (vo.family === "pwm") return 0xA0;
+  return fam.base + Math.floor((vo.channel - 1) / 8);
+}
+function virtualRgb565(hex){
+  var n = parseInt(String(hex).replace("#", ""), 16);
+  if (isNaN(n)) n = 0xFFFFFF;
+  var r = (n >> 16) & 0xFF, g = (n >> 8) & 0xFF, b = n & 0xFF;
+  return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+}
+function virtualPayload(vo){
+  var mid = virtualCommand(vo), bit = 1 << ((vo.channel - 1) % 8);
+  if (vo.family === "color"){
+    var c = virtualRgb565(vo.color);
+    // Receiver reads value little-endian: payload mask, low, high.
+    return [6, 5, mid, bit, c & 0xFF, (c >> 8) & 0xFF];
+  }
+  if (vo.family === "pwm") return [5, 4, mid, vo.channel, Math.max(0, Math.min(100, Math.round(vo.percent)))];
+  if (vo.family === "named"){
+    if (mid === 0x05 || mid === 0x06) return [4, 3, mid, Math.max(0, Math.min(255, Math.round(vo.percent)))];
+    return [3, 2, mid];
+  }
+  return [5, 4, mid, bit, vo.on ? bit : 0];
+}
+function virtualValueText(vo){
+  if (vo.family === "color") return vo.color + " (RGB565 0x" + ("000" + virtualRgb565(vo.color).toString(16)).slice(-4).toUpperCase() + ")";
+  if (vo.family === "pwm") return Math.round(vo.percent) + "%";
+  if (vo.family === "named") return commandLabel(vo.namedMid) + ((vo.namedMid === 0x05 || vo.namedMid === 0x06) ? " X=" + Math.round(vo.percent) : "");
+  return vo.on ? "On" : "Off";
+}
+function virtualStatus(vo){
+  var el = document.getElementById("voStatus" + vo.idx);
+  if (!el) return;
+  var bridge = virtualBridgeAddr();
+  el.textContent = (vo.timer ? "Broadcasting " : "Ready: ") +
+    (COMMAND_NAMES[virtualCommand(vo)] || a4(virtualCommand(vo))) +
+    (vo.family === "named" ? "" : " ch" + vo.channel) + " = " + virtualValueText(vo) +
+    (vo.timer ? " every " + (vo.mode === "list" ? vo.dwellMs : vo.rateMs) + " ms" : "") +
+    ", " + vo.sent + " sent" + (vo.lastAt ? ", last " + new Date(vo.lastAt).toLocaleTimeString() : "") +
+    " · source bridge" + (bridge === null ? " (address not heard yet - census)" : " " + a4(bridge));
+  document.getElementById("voStopAll").style.display =
+    virtualOutputs.some(function(v){ return !!v.timer; }) ? "" : "none";
+  var per100 = virtualOutputs.reduce(function(sum, v){
+    return sum + (v.timer ? 100 / (v.mode === "list" ? v.dwellMs : v.rateMs) : 0);
+  }, 0);
+  document.getElementById("voAirtime").textContent = per100 > 1 ?
+    "Warning: virtual outputs total about " + per100.toFixed(1) + " packets per 100 ms - heavy airtime." : "";
+}
+function virtualSend(vo){
+  sendMsg("FFFF", virtualPayload(vo), "VIRTUAL");
+  vo.sent++; vo.lastAt = Date.now(); virtualStatus(vo);
+}
+function virtualConfirmNamed(vo){
+  if (vo.family !== "named") return true;
+  return window.confirm("Broadcast " + commandLabel(vo.namedMid) + " to the whole network?");
+}
+function virtualApplyStep(vo, delta){
+  if (vo.family === "pwm" || vo.family === "named"){
+    vo.percent += delta;
+    if (vo.autoMode === "wrap") vo.percent = ((vo.percent % 101) + 101) % 101;
+    else if (vo.autoMode === "bounce"){
+      if (vo.percent > 100){ vo.percent = 200 - vo.percent; vo.stepDir = -1; }
+      if (vo.percent < 0){ vo.percent = -vo.percent; vo.stepDir = 1; }
+    } else vo.percent = Math.max(0, Math.min(100, vo.percent));
+  } else if (vo.family === "color"){
+    var names = Object.keys(VIRTUAL_COLORS);
+    var cur = names.filter(function(n){ return VIRTUAL_COLORS[n] === vo.color.toLowerCase(); })[0];
+    var i = cur ? names.indexOf(cur) : 0;
+    i = ((i + (delta > 0 ? 1 : -1)) % names.length + names.length) % names.length;
+    vo.color = VIRTUAL_COLORS[names[i]];
+  } else vo.on = !vo.on;
+  virtualSyncInputs(vo); virtualStatus(vo);
+}
+function virtualParseStates(vo){
+  return vo.statesText.split(",").map(function(s){ return s.trim(); }).filter(Boolean).map(function(s){
+    var low = s.toLowerCase();
+    if (vo.family === "color"){
+      if (VIRTUAL_COLORS[low]) return VIRTUAL_COLORS[low];
+      if (/^#?[0-9a-f]{6}$/.test(low)) return low.charAt(0) === "#" ? low : "#" + low;
+      return null;
+    }
+    if (vo.family === "named"){
+      var byLabel = NAMED_COMMANDS.filter(function(c){ return c.label.toLowerCase() === low; })[0];
+      if (byLabel) return byLabel.mid;
+      var n = parseInt(s, 10); return isNaN(n) ? null : n;
+    }
+    if (vo.family === "pwm"){ var p = parseFloat(s); return isNaN(p) ? null : Math.max(0, Math.min(100, p)); }
+    if (["on", "1", "true", "yes"].indexOf(low) >= 0) return true;
+    if (["off", "0", "false", "no"].indexOf(low) >= 0) return false;
+    return null;
+  }).filter(function(v){ return v !== null; });
+}
+function virtualApplyState(vo, v){
+  if (vo.family === "color") vo.color = v;
+  else if (vo.family === "named") vo.namedMid = v;
+  else if (vo.family === "pwm") vo.percent = v;
+  else vo.on = v;
+  virtualSyncInputs(vo);
+}
+function virtualStop(vo){
+  if (vo.timer){ clearInterval(vo.timer); vo.timer = null; }
+  vo.mode = null; virtualStatus(vo);
+}
+function virtualStopAll(){ virtualOutputs.forEach(virtualStop); }
+function virtualStart(vo, mode){
+  if (!requireChanges()) return;
+  if (!virtualConfirmNamed(vo)) return;
+  virtualStop(vo);
+  vo.mode = mode;
+  if (mode === "list"){
+    vo.states = virtualParseStates(vo);
+    if (!vo.states.length){ showMsg("Virtual Output " + (vo.idx + 1) + ": no usable states in the list.", true); vo.mode = null; return; }
+    vo.stateIdx = 0;
+    virtualApplyState(vo, vo.states[0]); virtualSend(vo);
+    vo.timer = setInterval(function(){
+      vo.stateIdx++;
+      if (vo.stateIdx >= vo.states.length){
+        if (!vo.loop){ virtualStop(vo); showMsg("Virtual Output " + (vo.idx + 1) + " list finished."); return; }
+        vo.stateIdx = 0;
+      }
+      virtualApplyState(vo, vo.states[vo.stateIdx]); virtualSend(vo);
+    }, vo.dwellMs);
+  } else {
+    if (!vo.rateMs){ showMsg("Pick a rate, or use Send once.", true); vo.mode = null; return; }
+    virtualSend(vo);
+    vo.timer = setInterval(function(){
+      if (vo.autoMode !== "off"){
+        virtualApplyStep(vo, vo.stepInc * (vo.autoMode === "bounce" ? vo.stepDir : 1));
+        if (vo.autoMode === "stop" && (vo.percent <= 0 || vo.percent >= 100) &&
+            (vo.family === "pwm" || vo.family === "named")){
+          virtualSend(vo); virtualStop(vo); return;
+        }
+      }
+      virtualSend(vo);
+    }, vo.rateMs);
+  }
+  virtualStatus(vo);
+}
+function virtualSyncInputs(vo){
+  var q = function(id){ return document.getElementById(id + vo.idx); };
+  if (!q("voFamily")) return;
+  q("voFamily").value = vo.family; q("voChannel").value = vo.channel;
+  q("voColor").value = vo.color; q("voPercent").value = vo.percent;
+  q("voPercentNum").value = Math.round(vo.percent); q("voOn").value = vo.on ? "1" : "0";
+  q("voNamed").value = vo.namedMid;
+  q("voColorWrap").style.display = vo.family === "color" ? "" : "none";
+  q("voPercentWrap").style.display = (vo.family === "pwm" || vo.family === "named") ? "" : "none";
+  q("voOnWrap").style.display = ["digital", "lights", "fet", "triac"].indexOf(vo.family) >= 0 ? "" : "none";
+  q("voNamedWrap").style.display = vo.family === "named" ? "" : "none";
+  q("voChannelWrap").style.display = vo.family === "named" ? "none" : "";
+}
+function virtualReadInputs(vo){
+  var q = function(id){ return document.getElementById(id + vo.idx); };
+  vo.family = q("voFamily").value; vo.channel = parseInt(q("voChannel").value, 10) || 1;
+  vo.color = q("voColor").value; vo.percent = parseFloat(q("voPercentNum").value) || 0;
+  vo.on = q("voOn").value === "1"; vo.namedMid = parseInt(q("voNamed").value, 10) || 0;
+  vo.rateMs = parseInt(q("voRate").value, 10) || 0;
+  vo.autoMode = q("voAuto").value; vo.stepInc = parseFloat(q("voStepInc").value) || 10;
+  vo.statesText = q("voStates").value; vo.dwellMs = Math.max(250, (parseFloat(q("voDwell").value) || 2) * 1000);
+  vo.loop = q("voLoop").checked;
+  virtualSyncInputs(vo); virtualStatus(vo);
+}
+function virtualBuild(){
+  var host = document.getElementById("virtualOutputs");
+  if (!host) return;
+  var html = "";
+  for (var i = 0; i < VIRTUAL_MAX; i++){
+    virtualOutputs.push({ idx: i, family: i === 0 ? "color" : "pwm", channel: 1, color: "#ff0000",
+      percent: 50, on: true, namedMid: 0, rateMs: 1000, autoMode: "off", stepInc: 10, stepDir: 1,
+      statesText: i === 0 ? "red, green, blue, white" : "0, 25, 50, 75, 100",
+      dwellMs: 2000, loop: true, timer: null, mode: null, sent: 0, lastAt: 0, states: [], stateIdx: 0 });
+    html += '<div class="card" style="background:#fbfbf9"><h2>Virtual Output ' + (i + 1) + '</h2>' +
+      '<div class="row"><label>Stream <select id="voFamily' + i + '">' +
+        VIRTUAL_FAMILIES.map(function(f){ return '<option value="' + f.id + '">' + f.label + '</option>'; }).join("") + '</select></label>' +
+      '<label id="voChannelWrap' + i + '">Channel <select id="voChannel' + i + '">' +
+        [1,2,3,4,5,6,7,8].map(function(c){ return '<option>' + c + '</option>'; }).join("") + '</select></label>' +
+      '<label id="voColorWrap' + i + '">Color <input type="color" id="voColor' + i + '" value="#ff0000"></label>' +
+      '<span id="voPercentWrap' + i + '"><label>Value <input type="range" id="voPercent' + i + '" min="0" max="100" value="50"></label> ' +
+        '<input type="number" id="voPercentNum' + i + '" min="0" max="100" value="50" size="4">%</span>' +
+      '<label id="voOnWrap' + i + '">State <select id="voOn' + i + '"><option value="1">On</option><option value="0">Off</option></select></label>' +
+      '<label id="voNamedWrap' + i + '">Command <select id="voNamed' + i + '">' +
+        NAMED_COMMANDS.map(function(c){ return '<option value="' + c.mid + '">' + esc(c.label) + '</option>'; }).join("") + '</select></label></div>' +
+      '<div class="row"><label>Rate <select id="voRate' + i + '">' +
+        '<option value="0">send once only</option><option value="250">every 250 ms</option>' +
+        '<option value="500">every 500 ms</option><option value="1000" selected>every 1 s</option>' +
+        '<option value="2000">every 2 s</option><option value="5000">every 5 s</option>' +
+        '<option value="10000">every 10 s</option></select></label>' +
+      '<button class="small" data-change="1" id="voSend' + i + '">Send once</button>' +
+      '<button class="small" data-change="1" id="voStart' + i + '">Start</button>' +
+      '<button class="small secondary" id="voStop' + i + '">Stop</button></div>' +
+      '<div class="row"><span class="hint">Step</span>' +
+        [-10,-1,1,10].map(function(d){ return '<button class="small secondary" data-change="1" id="voStep' + i + '_' + d + '">' + (d > 0 ? "+" : "") + d + '</button>'; }).join("") +
+      '<label>auto-step <select id="voAuto' + i + '"><option value="off">off</option><option value="wrap">wrap</option>' +
+        '<option value="bounce">bounce</option><option value="stop">stop at ends</option></select></label>' +
+      '<label>by <input type="number" id="voStepInc' + i + '" value="10" size="4"></label></div>' +
+      '<div class="row"><label>States <input id="voStates' + i + '" size="34"></label>' +
+      '<label>dwell <input type="number" id="voDwell' + i + '" value="2" min="0.25" step="0.25" size="4"> s</label>' +
+      '<label><input type="checkbox" id="voLoop' + i + '" checked> loop</label>' +
+      '<button class="small" data-change="1" id="voPlay' + i + '">Play list</button></div>' +
+      '<div class="hint" id="voStatus' + i + '"></div></div>';
+  }
+  host.innerHTML = html;
+  virtualOutputs.forEach(function(vo){
+    var q = function(id){ return document.getElementById(id + vo.idx); };
+    q("voStates").value = vo.statesText;
+    ["voFamily","voChannel","voColor","voOn","voNamed","voRate","voAuto","voStepInc","voStates","voDwell","voLoop"]
+      .forEach(function(id){ q(id).addEventListener("change", function(){ virtualReadInputs(vo); }); });
+    q("voPercent").addEventListener("input", function(){ q("voPercentNum").value = this.value; virtualReadInputs(vo); });
+    q("voPercentNum").addEventListener("change", function(){ virtualReadInputs(vo); });
+    q("voSend").addEventListener("click", function(){
+      virtualReadInputs(vo);
+      if (!requireChanges() || !virtualConfirmNamed(vo)) return;
+      virtualSend(vo);
+    });
+    q("voStart").addEventListener("click", function(){ virtualReadInputs(vo); virtualStart(vo, "rate"); });
+    q("voPlay").addEventListener("click", function(){ virtualReadInputs(vo); virtualStart(vo, "list"); });
+    q("voStop").addEventListener("click", function(){ virtualStop(vo); });
+    [-10,-1,1,10].forEach(function(d){
+      document.getElementById("voStep" + vo.idx + "_" + d).addEventListener("click", function(){
+        virtualReadInputs(vo);
+        if (!requireChanges()) return;
+        virtualApplyStep(vo, d);
+      });
+    });
+    virtualSyncInputs(vo); virtualStatus(vo);
+  });
+  document.getElementById("voStopAll").addEventListener("click", virtualStopAll);
+}
+
 // ---- actions ------------------------------------------------------------------
 document.getElementById("censusBtn").addEventListener("click", function(){
   sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
@@ -1115,6 +1397,7 @@ document.getElementById("outBackBtn").addEventListener("click", function(){ show
 
 document.getElementById("changeEnableBtn").addEventListener("click", function(){
   changesEnabled = !changesEnabled;
+  if (!changesEnabled) virtualStopAll();  // Turning changes off stops virtual broadcasts.
   showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. The page is view-only.");
   updateChangeGate();
 });
@@ -1163,6 +1446,7 @@ function pollStatus(){
     else { el.textContent = "not connected"; el.className = "bad"; }
   }).catch(function(){});
 }
+virtualBuild();
 pollStatus();
 setInterval(pollStatus, 5000);
 setInterval(requestRender, 2000);
