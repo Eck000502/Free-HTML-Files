@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121506
+#define WHAT_NETWORK_VERSION 26121507
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -57,6 +57,7 @@
 // TOC    Another device is attempting to link to this (or another) device
 // TOC    Normal Adult operations
 // TOC Join cooldown
+// TOC Cooldown breathing green
 // TOC Attempt binding (member side)
 // TOC Proof duplicate suppression
 // TOC Recieve MRF24J buffer
@@ -2246,8 +2247,10 @@ void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint1
   if (millis() < gblJoining.successLampUntil)
   {
     gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
+    gblMailbox.networkStateBrightness = 255;
     return;
   }
+  gblMailbox.networkStateBrightness = 255; // Only cooldown breathing dims the lamp.
   // Consolidates all of the flash timers into one subroutine.
   //static double gbl_t_flash = millis();
   static uint8_t _st_last_LC1 = WHAT_LIGHT_OFF;
@@ -3864,6 +3867,14 @@ void WHAT_StateCheck(void)
            else if (gblMailbox.childLost)     // PROPOSED (Nov 25, 2026): a lost child outranks the alive blink - blink YELLOW (the Amber alert, Gary Nov 28, 2026; RED until Nov 29, 2026) on the parent that lost one, until the child returns and proves itself or a replacement takes its place. Indication only: no button act follows from it.
            {
            _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
+           }
+           else if (gblJoining.joinCooldownUntil > millis())     // COOLDOWN BREATHING (Gary, Dec 16, 2026): join cooldown used to wear a blue/green blink organics read as NetAlert, yet a press then fails silently. Now slow breathing dim green - alive, waiting, not ready to change. Triangle 3 s, brightness 24..160, never off, never blue.
+           {
+           // TOC Cooldown breathing green
+           uint16_t _breathPhase = (uint16_t)(millis() % 3000);
+           uint16_t _breathTri = (_breathPhase < 1500) ? _breathPhase : (3000 - _breathPhase);
+           gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
+           gblMailbox.networkStateBrightness = (uint8_t)(24 + ((_breathTri * 136) / 1500));
            }
            else if(f_gbl_t_NetworkAlive )     // Other nodes seen within the alive timeout - blink GREEN
            {
