@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26121403   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26121601   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -219,22 +219,25 @@ void loop() {
 void Loop_Network_Light(void)
 {
   static uint8_t _st_lastNetworkStateColor = WHAT_LIGHT_OFF;
+  static uint8_t _st_lastNetworkStateBrightness = 255;
   // The mailbox button is fed ONLY by the temporary virtual
   // button (abandon ritual); there is no physical network button.
   // Window mode in the library is the second lock on the same
   // door: even a virtual press can never found or net-allow.
   gblMailbox.networkButton = gblVirtualButtonDown;
-  if (_st_lastNetworkStateColor != gblMailbox.networkStateColor)
+  if ((_st_lastNetworkStateColor != gblMailbox.networkStateColor) || (_st_lastNetworkStateBrightness != gblMailbox.networkStateBrightness))
   {
     _st_lastNetworkStateColor = gblMailbox.networkStateColor;
+    _st_lastNetworkStateBrightness = gblMailbox.networkStateBrightness;
+    uint8_t _lamp = (uint16_t)LAMP_LEVEL * gblMailbox.networkStateBrightness / 255;
     switch (gblMailbox.networkStateColor)
     {
       case WHAT_LIGHT_OFF:    rgbLedWrite(RGB_LED_PIN, 0, 0, 0); break;
-      case WHAT_LIGHT_RED:    rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, 0, 0); break;
-      case WHAT_LIGHT_GREEN:  rgbLedWrite(RGB_LED_PIN, 0, LAMP_LEVEL, 0); break;
-      case WHAT_LIGHT_BLUE:   rgbLedWrite(RGB_LED_PIN, 0, 0, LAMP_LEVEL); break;
-      case WHAT_LIGHT_WHITE:  rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, LAMP_LEVEL); break;
-      case WHAT_LIGHT_YELLOW: rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, (YELLOW_GREEN_PERCENT * LAMP_LEVEL) / 100, 0); break;   // Amber: red full, green 40%.
+      case WHAT_LIGHT_RED:    rgbLedWrite(RGB_LED_PIN, _lamp, 0, 0); break;
+      case WHAT_LIGHT_GREEN:  rgbLedWrite(RGB_LED_PIN, 0, _lamp, 0); break;
+      case WHAT_LIGHT_BLUE:   rgbLedWrite(RGB_LED_PIN, 0, 0, _lamp); break;
+      case WHAT_LIGHT_WHITE:  rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * _lamp) / 100, _lamp, _lamp); break;
+      case WHAT_LIGHT_YELLOW: rgbLedWrite(RGB_LED_PIN, _lamp, (YELLOW_GREEN_PERCENT * _lamp) / 100, 0); break;   // Amber: red full, green 40%.
       default:
         Serial.print(F("Invalid Light State : 0x")); Serial.println(gblMailbox.networkStateColor, HEX);
         gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
