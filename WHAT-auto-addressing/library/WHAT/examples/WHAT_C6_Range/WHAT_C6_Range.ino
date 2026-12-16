@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121403   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121601   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -584,11 +584,14 @@ void Loop_VirtualButton(void)
 void Loop_Network_Button_Light(void)
 {
   static uint8_t _LastNetworkStateColor = WHAT_LIGHT_OFF;
+  static uint8_t _LastNetworkStateBrightness = 255;
   gblMailbox.networkButton = (!digitalRead(b_BUTTON_PIN)) || gblVirtualButtonDown;   // Button is active LOW; virtual button ORs in (temporary).
 
-  if(_LastNetworkStateColor != gblMailbox.networkStateColor )
+  if((_LastNetworkStateColor != gblMailbox.networkStateColor) || (_LastNetworkStateBrightness != gblMailbox.networkStateBrightness))
   {
     _LastNetworkStateColor = gblMailbox.networkStateColor;
+    _LastNetworkStateBrightness = gblMailbox.networkStateBrightness;
+    uint8_t _lamp = (uint16_t)LAMP_LEVEL * gblMailbox.networkStateBrightness / 255; // Cooldown breathing dims through mailbox brightness.
     // C6 PORT: the lamp is the onboard WS2812, driven by rgbLedWrite.
     // Same color meanings as the Nano's discrete RGB, but the Amber
     // mix is recalibrated for the WS2812 (see YELLOW_GREEN_PERCENT);
@@ -599,19 +602,19 @@ void Loop_Network_Button_Light(void)
         rgbLedWrite(RGB_LED_PIN, 0, 0, 0);
         break;
       case WHAT_LIGHT_RED:
-        rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, 0, 0);
+        rgbLedWrite(RGB_LED_PIN, _lamp, 0, 0);
         break;
       case WHAT_LIGHT_GREEN:
-        rgbLedWrite(RGB_LED_PIN, 0, LAMP_LEVEL, 0);
+        rgbLedWrite(RGB_LED_PIN, 0, _lamp, 0);
         break;
       case WHAT_LIGHT_BLUE:
-        rgbLedWrite(RGB_LED_PIN, 0, 0, LAMP_LEVEL);
+        rgbLedWrite(RGB_LED_PIN, 0, 0, _lamp);
         break;
       case WHAT_LIGHT_WHITE:
-        rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * LAMP_LEVEL) / 100, LAMP_LEVEL, LAMP_LEVEL);
+        rgbLedWrite(RGB_LED_PIN, (WHITE_RED_PERCENT * _lamp) / 100, _lamp, _lamp);
         break;
       case WHAT_LIGHT_YELLOW:
-        rgbLedWrite(RGB_LED_PIN, LAMP_LEVEL, (YELLOW_GREEN_PERCENT * LAMP_LEVEL) / 100, 0);   // Amber: red full, green 40% (Dec 12, 2026 WS2812 recalibration).
+        rgbLedWrite(RGB_LED_PIN, _lamp, (YELLOW_GREEN_PERCENT * _lamp) / 100, 0);   // Amber: red full, green 40% (Dec 12, 2026 WS2812 recalibration).
         break;
       default:
         Serial.print("Invalid Light State : 0x");Serial.println(gblMailbox.networkStateColor,HEX);
