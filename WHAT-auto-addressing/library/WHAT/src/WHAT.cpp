@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121507
+#define WHAT_NETWORK_VERSION 26121508
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -2299,9 +2299,13 @@ void _Control_Net_Light(/*LightColor1*/ uint8_t LC1,/*Light Color 1 time*/ uint1
 // replacement no longer held (offer echoed 9E71, replacement had moved
 // to ACF8, no ACCEPT was ever possible). Now: while an engagement is
 // live, a search carrying a DIFFERENT temp ID does not overwrite the
-// binding; an alert never rolls the binding back over a fresh search;
-// and the press path refuses a binding older than
-// WHAT_ATTEMPT_FRESH_MS (see WHAT_NEW_CHILD_REQ). A search carrying
+// binding; an alert never rolls the binding back over a fresh search.
+// FRESHNESS = ENGAGEMENT LIVE (Gary, Dec 16, 2026): the press path
+// trusts the bound temp ID for the whole NetAlert engagement, not
+// just WHAT_ATTEMPT_FRESH_MS after the last search - an alerted
+// preemie stops searching and sits quiet, so its stamp never
+// refreshes and a 10 s gate refused presses the lamp still promised.
+// A search carrying
 // the bound temp ID refreshes the stamp, as before.
 void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
@@ -3868,13 +3872,13 @@ void WHAT_StateCheck(void)
            {
            _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_YELLOW,/*Light Color 1 time*/ 500,/*LightColor2 */ WHAT_LIGHT_OFF,/*Light Color 2 time*/ 500 );
            }
-           else if (gblJoining.joinCooldownUntil > millis())     // COOLDOWN BREATHING (Gary, Dec 16, 2026): join cooldown used to wear a blue/green blink organics read as NetAlert, yet a press then fails silently. Now slow breathing dim green - alive, waiting, not ready to change. Triangle 3 s, brightness 24..160, never off, never blue.
+           else if (gblJoining.joinCooldownUntil > millis())     // COOLDOWN BREATHING (Gary, Dec 16, 2026): join cooldown used to wear a blue/green blink organics read as NetAlert, yet a press then fails silently. Now slow breathing dim green - alive, waiting, not ready to change. Triangle 3 s, brightness 0..160, all the way off for a moment at the trough (Gary, Dec 16, 2026: deeper), never blue.
            {
            // TOC Cooldown breathing green
            uint16_t _breathPhase = (uint16_t)(millis() % 3000);
            uint16_t _breathTri = (_breathPhase < 1500) ? _breathPhase : (3000 - _breathPhase);
            gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-           gblMailbox.networkStateBrightness = (uint8_t)(24 + ((_breathTri * 136) / 1500));
+           gblMailbox.networkStateBrightness = (uint8_t)((_breathTri * 160) / 1500);
            }
            else if(f_gbl_t_NetworkAlive )     // Other nodes seen within the alive timeout - blink GREEN
            {
@@ -3936,24 +3940,30 @@ void WHAT_StateCheck(void)
         }
         //Serial.print(F("gblMailbox.networkState: WHAT_NEW_CHILD_REQ ")); Serial.println(gblMailbox.networkState);
         //gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
-        // ATTEMPT BINDING (Dec 15, 2026): the press acts only on a
-        // fresh binding - a search heard within WHAT_ATTEMPT_FRESH_MS.
-        // Offering to a stale temp ID is offering to a dead attempt:
-        // the allow is ignored, no ACCEPT comes, and the operator
-        // reads it as a failed press. Refuse, say so once per press,
-        // and let the next search (a replacement now keeps its temp
-        // ID across cycles) refresh the binding for a fresh press.
-        // An allow heard from another member is not gated here: that
-        // member pressed on its own fresh binding, and the allow's
-        // temp echo already matched ours in the receiver.
-        bool _attemptFresh = (gblJoining.heardTempIDAt != 0)
-                          && ((uint32_t)(millis() - gblJoining.heardTempIDAt) <= (uint32_t)WHAT_ATTEMPT_FRESH_MS);
+        // FRESHNESS = ENGAGEMENT LIVE (Gary, Dec 16, 2026): this state
+        // IS the live engagement, so the bound temp ID is the attempt
+        // for the whole NetAlert window (60 s), however long ago the
+        // search was heard. The Dec 15 gate also demanded a search
+        // within WHAT_ATTEMPT_FRESH_MS, but an alerted preemie stops
+        // searching and sits quiet in SEEN_WAIT, so the stamp never
+        // refreshed and presses after ~10 s were refused stale while
+        // the lamp still promised a press window. The stale-binding
+        // failure that gate guarded against - a binding rolled back
+        // to a dead attempt - is prevented by the engagement binding
+        // itself: a different temp ID cannot overwrite it, and an
+        // alert never rolls it back. Allowing a temp ID nobody holds
+        // anymore is harmless: no ACCEPT comes, the offer times out.
+        // Security unchanged: allow still needs a physical press and
+        // echoes the bound temp ID. An allow heard from another
+        // member is not gated here either: its temp echo already
+        // matched ours in the receiver.
+        bool _attemptFresh = (gblJoining.heardTempIDAt != 0);
         static bool _stalePressPrinted = false;
         if (gblMailbox.networkButton == LOW) _stalePressPrinted = false;
         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && !_attemptFresh && !_stalePressPrinted)
         {
           _stalePressPrinted = true;
-          Serial.print(F("press ignored: attempt binding stale, heard temp "));
+          Serial.print(F("press ignored: no attempt binding, heard temp "));
           Serial.println(gblJoining.heardTempID, HEX);
         }
          if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh) // Button is active high. Window mode: a bridge never button-allows.
