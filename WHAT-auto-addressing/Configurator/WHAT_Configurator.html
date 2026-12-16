@@ -605,7 +605,7 @@ function ritualPickSlot(){
   ritual.parent = first.parent; ritual.target = first.target; ritual.stage = "spare";
   ritualShow("Step 2: replace " + a4(first.target) + " (lost child of " + a4(first.parent) + ", silent " + first.secs + "s).",
     (lost.length > 1 ? "Other lost slots also exist: " + lost.slice(1).map(function(l){ return a4(l.target); }).join(", ") + ". This ritual takes the first; replacement picks the first lost slot too. " : "") +
-    "Open a serial monitor on the spare unit COM port first (115200 baud) - you will need it to press x. Then power the spare. If it is a network member, abandon it first (serial a). Then press Next.");
+    "Open a serial monitor on the spare unit COM port first (115200 baud) - you will need it to press x. Then power the spare. The spare must NOT be the lost unit itself - abandoning that unit erases the lost slot you are replacing into. If the spare is a network member, abandon it first (serial a). Then press Next.");
 }
 function ritualNext(){
   if (!ritual) return;
