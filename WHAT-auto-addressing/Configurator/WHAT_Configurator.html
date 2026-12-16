@@ -610,8 +610,16 @@ function ritualPickSlot(){
 function ritualNext(){
   if (!ritual) return;
   if (ritual.stage === "spare"){
+    // The spare may already have declared (x pressed before Next) and
+    // then gone quiet in SEEN_WAIT, so no further search will arrive
+    // to trip the hook. A latched flagged search counts.
+    if (ritual.sawReplaceSearch){ ritualAdvanceToPress(); return; }
     ritual.stage = "declare";
-    ritualShow("Step 3: declare replacement.", "On the spare's serial monitor press x. It should go solid white. Waiting to hear its replacement search...");
+    ritualShow("Step 3: declare replacement.", "On the spare's serial monitor press x. It should go solid white. Waiting to hear its replacement search... If it is already solid white and the parent is red/white, press Next.");
+  } else if (ritual.stage === "declare"){
+    // Manual override: operator can see solid white / red-white even
+    // if the search was missed on the wire.
+    ritualAdvanceToPress();
   } else if (ritual.stage === "press"){
     ritual.stage = "verify";
     ritualShow("Step 5: verifying...", "Asking everyone who they are; watching for a unit at " + a4(ritual.target) + ".");
@@ -638,12 +646,22 @@ function ritualVerify(){
     }
   }, 1500);
 }
+function ritualAdvanceToPress(){
+  ritual.stage = "press";
+  ritualShow("Step 4: replacement heard. Wait for red/white on " + a4(ritual.parent) + ", then press its BOOT once.",
+    "Wait for the parent to show red/white pairing (it may NetAlert briefly first - that is a known wart). Spare solid white, everyone else NetAlive. Then press BOOT once. After pressing, wait for solid green on both, then press Next.");
+}
 function ritualObserve(mid, src, data){
   if (!ritual) return;
-  if (ritual.stage === "declare" && mid === 0xF001 && data.length >= 3 && data[2] !== 0){
-    ritual.stage = "press";
-    ritualShow("Step 4: replacement heard. Wait for red/white on " + a4(ritual.parent) + ", then press its BOOT once.",
-      "Wait for the parent to show red/white pairing (it may NetAlert briefly first - that is a known wart). Spare solid white, everyone else NetAlive. Then press BOOT once. After pressing, wait for solid green on both, then press Next.");
+  // Join search payload 07 06 F0 01 tempHi tempLo flag: the block
+  // parser hands data = [tempHi, tempLo, flag], so data[2] is the
+  // replace flag. Latch it at ANY ritual stage: x may be pressed
+  // before Next, and a replace-ready preemie in SEEN_WAIT stops
+  // searching, so waiting for a fresh search in "declare" can wait
+  // forever (Dec 15, 2026 run 1: replacement committed, guide stuck).
+  if (mid === 0xF001 && data.length >= 3 && data[2] !== 0){
+    ritual.sawReplaceSearch = true;
+    if (ritual.stage === "declare") ritualAdvanceToPress();
   }
 }
 document.getElementById("ritualReplaceBtn").addEventListener("click", ritualStart);
