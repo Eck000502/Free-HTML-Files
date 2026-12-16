@@ -1448,13 +1448,22 @@ void RX_WHAT (void)
 // already carries it down subtrees with its own dedupe; a second
 // generic repeat would double it).
 //
-// Direction gate (the 2020 scheme at the top of this file, made
-// real): a broadcast repeats if its source is my ancestor (coming
-// down toward my children) or inside my subtree (going up); a
-// directed packet repeats if its destination is inside my subtree
-// (down) or its source is (up) - never if it is addressed to me,
-// never my own traffic, never as a preemie, never off-PAN. Sibling
-// and cousin traffic is not repeated into my subtree.
+// Direction gate (widened Dec 16, 2026, Gary's ruling after the
+// bridge-sibling hole: the bridge is a sibling branch to a middle
+// parent, so lineage-gated broadcasts from it - census asks, and
+// the configurator's Virtual Output - never crossed the hop, even
+// after the founder repeated them, because a repeat preserves the
+// original source): a BROADCAST repeats if this device has
+// children (live check above) and the dedupe ring has not seen it
+// inside the window - no ancestor/subtree source gate. Information
+// is broadcast; a parent is a range extender for the whole
+// network's information, not just its lineage, and the receiver
+// still gates on its own link table. A DIRECTED packet keeps the
+// stricter rule: it repeats only if its destination is inside my
+// subtree (down) or its source is (up), so private config/proof
+// traffic does not flood sideways into branches that cannot use
+// it. Never if addressed to me, never my own traffic, never as a
+// preemie, never off-PAN.
 //
 // Loop control: a hash ring (source+destination+PAN+payload) of
 // packets this device has repeated inside WHAT_REPEAT_DEDUPE_MS.
@@ -1534,10 +1543,11 @@ void WHAT_RepeatCheck(void)
     _mid = (_mid << 8) | _pkt.payload[3];
     if ((_mid == REQUEST_JOIN_NETWORK_03) || (_mid == NETWORK_JOIN_COMPLETE_03)) return;
   }
-  // Direction gate.
+  // Direction gate: broadcast = children + dedupe only (above and
+  // below); directed = subtree-gated, unchanged.
   bool _repeat;
   if (_pkt.destination == GLOBAL_DESTINATION)
-    _repeat = WHAT_IsAncestor(_pkt.sourceaddress, mySourceAddress) || WHAT_InMySubtree(_pkt.sourceaddress);
+    _repeat = true;
   else
     _repeat = WHAT_InMySubtree(_pkt.destination) || WHAT_InMySubtree(_pkt.sourceaddress);
   if (!_repeat) return;
