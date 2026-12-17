@@ -57,6 +57,8 @@
 // TOC    Another device is attempting to link to this (or another) device
 // TOC    Normal Adult operations
 // TOC Join cooldown
+// TOC Allow-engage offers
+// TOC Repeat delay (CSMA)
 // TOC Cooldown breathing green
 // TOC Attempt binding (member side)
 // TOC Proof duplicate suppression
@@ -827,6 +829,7 @@ void WHAT_begin(void);
 void Loop_WHAT(void);
 void RX_WHAT (void);
 void WHAT_RepeatCheck(void);
+void WHAT_RepeatDelayCheck(void);
 void WHAT_CounterLoad(void);
 void WHAT_PayloadHandler(void);
 void  WHATHouseKeeping(void);
@@ -1227,6 +1230,7 @@ void Loop_WHAT(void)
   // pacing run in the app loop now (App_LinkDispatch /
   // App_LinkDumpCheck in RemoteControl), right after Loop_WHAT().
   WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
+  WHAT_RepeatDelayCheck();  // CSMA repeat delay (Dec 17, 2026): air due repeats.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
   // SUCCESS INDICATION (Gary, Dec 10, 2026): enforce the green hold at
   // the tail of the base loop, after every state pattern has had its
@@ -1486,6 +1490,22 @@ void RX_WHAT (void)
 static uint32_t _st_RepeatHash[WHAT_REPEAT_RING];
 static uint32_t _st_RepeatAt[WHAT_REPEAT_RING];
 static uint8_t _st_RepeatIndex = 0;
+// TOC Repeat delay (CSMA)
+// REPEAT DELAY (Gary, Dec 17, 2026): every parent hearing the same
+// broadcast used to re-air in the same instant - a deterministic
+// collision point at ~5% airtime. Repeats now wait 0-8 ms derived
+// from repeater address + packet hash, so parents hearing one frame
+// separate. Information stays broadcast; only timing changes.
+#define WHAT_REPEAT_DELAY_SLOTS 8
+static WHAT_Packet _st_RepeatQueue[WHAT_REPEAT_DELAY_SLOTS];
+static uint32_t _st_RepeatDue[WHAT_REPEAT_DELAY_SLOTS];
+static bool _st_RepeatQueued[WHAT_REPEAT_DELAY_SLOTS];
+void WHAT_RepeatDelayCheck(void)
+{
+  for (uint8_t _i = 0; _i < WHAT_REPEAT_DELAY_SLOTS; _i++)
+    if (_st_RepeatQueued[_i] && ((int32_t)(millis() - _st_RepeatDue[_i]) >= 0))
+    { _st_RepeatQueued[_i] = false; WHAT_TransmitPacket(_st_RepeatQueue[_i]); }
+}
 // Address lineage: a child's address is its parent's with the next
 // path nibble filled (0000 -> 0001 -> 0011 -> 0111 -> 1111, then
 // the trunk seam 1000). Zeroing the HIGHEST filled nibble walks
@@ -1565,7 +1585,11 @@ void WHAT_RepeatCheck(void)
   _st_RepeatHash[_st_RepeatIndex] = _h;
   _st_RepeatAt[_st_RepeatIndex] = _now;
   _st_RepeatIndex = (_st_RepeatIndex + 1) % WHAT_REPEAT_RING;
-  WHAT_TransmitPacket(_pkt);  // Verbatim: original source preserved.
+  uint8_t _delayMs = (uint8_t)(((_h >> 8) + ((uint32_t)mySourceAddress * 3UL)) % 9UL);  // 0-8 ms, address+hash (Dec 17, 2026).
+  for (uint8_t _i = 0; _i < WHAT_REPEAT_DELAY_SLOTS; _i++)
+    if (!_st_RepeatQueued[_i])
+    { _st_RepeatQueue[_i] = _pkt; _st_RepeatDue[_i] = _now + _delayMs; _st_RepeatQueued[_i] = true; return; }
+  WHAT_TransmitPacket(_pkt);  // Delay queue full: verbatim now, original source preserved.
 }
 
 // TOC Rolling counter (16-bit freshness)
@@ -4139,6 +4163,29 @@ void WHAT_StateCheck(void)
        // with THIS device's button while it asks - the replacement path in
        // WHAT_NEW_CHILD_REQ. A record therefore can never be freed by a
        // button press during a power outage, which is the point.
+// TOC Allow-engage offers
+            // ALLOW-ENGAGE (Gary, Dec 17, 2026): any press initiates
+            // offers from ALL members, preemie keeps lowest (founder
+            // fills first). A member that missed the search (collision)
+            // used to sit in NET_ALIVE while alert/allow repeated past
+            // it, so only the presser offered - bench: COM10 took
+            // COM9's 0021 instead of founder 0002. A heard allow now
+            // engages NET_ALIVE directly into the offer state; the
+            // allow flag stays set so WHAT_NEW_CHILD_REQ acts on it
+            // this same pass. Bridge window never engages; replacement
+            // stays private to the slot owner (heardReplaceIntent
+            // blocks); cooldown yields to a human press elsewhere,
+            // exactly as the search gate already ruled.
+            if (gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 && !_bridgeWindowMode
+                && !gblJoining.heardReplaceIntent)
+            {
+                gblJoining.joinCooldownUntil = 0;
+                gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY;
+                gblMailbox.networkState = WHAT_NEW_CHILD_REQ;
+                #ifdef CHILD_MONITOR
+                WHAT_MonState();
+                #endif
+            }
             // PRESS-TO-ENGAGE REPLACEMENT (Gary, Dec 10, 2026): while the
             // pairing lamp shows (lost child + replacement intent heard),
             // a press on THIS parent engages the replacement at once -
@@ -4721,15 +4768,30 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   { // Member: the allow must belong to the search I heard. Which network
     // is not in question - it is mine - so gblJoining.panID stays untouched.
     if (_allowTempID != gblJoining.heardTempID)
-    { // TARGETED PRINT (Dec 15, 2026): as above, member side.
+    {
+      // ALLOW-ENGAGE BIND (Gary, Dec 17, 2026): missed the search?
+      // The allow echoes the attempt temp ID - bind it here so this
+      // member can offer too (lowest wins). Only from NET_ALIVE (a
+      // live engagement bound to another attempt is never stolen),
+      // never a bridge window, never over a latched replacement
+      // intent (replacement is private to the slot owner).
+      if ((gblMailbox.networkState == WHAT_NET_ALIVE) && !_bridgeWindowMode
+          && !gblJoining.heardReplaceIntent)
+      {
+        gblJoining.heardTempID = _allowTempID;
+        gblJoining.heardTempIDAt = millis();
+      }
+      else
+      { // TARGETED PRINT (Dec 15, 2026): as above, member side.
       static uint32_t _allowIgnorePrintAt = 0;
       if ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000)
       {
         _allowIgnorePrintAt = millis();
         Serial.print(F("allow ignored: temp ")); Serial.print(_allowTempID, HEX);
         Serial.print(F(" != heard ")); Serial.println(gblJoining.heardTempID, HEX);
+        }
+        return;
       }
-      return;
     }
   }
   gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = true;       // While a new network is forming, requests existing network to claim its PANID
