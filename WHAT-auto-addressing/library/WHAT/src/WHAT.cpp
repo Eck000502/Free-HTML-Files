@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121508
+#define WHAT_NETWORK_VERSION 26121701
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -63,6 +63,7 @@
 // TOC Recieve MRF24J buffer
 // TOC Recieve raw MRF24J messages
 // TOC Retransmit (repeat only if children)
+// TOC Rolling counter (16-bit freshness)
 // TOC Indicate the network is alive
 // TOC Per-child liveness (PROPOSED, Nov 25, 2026)
 // TOC Liveness heartbeat (STEP 1, Nov 24, 2026)
@@ -826,6 +827,7 @@ void WHAT_begin(void);
 void Loop_WHAT(void);
 void RX_WHAT (void);
 void WHAT_RepeatCheck(void);
+void WHAT_CounterLoad(void);
 void WHAT_PayloadHandler(void);
 void  WHATHouseKeeping(void);
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
@@ -1096,6 +1098,7 @@ void WHAT_begin(void)
   EEPROM.begin(512);   // ESP32 EEPROM emulation must be sized before first use (WHAT's map ends near 0x11C; 512 covers it). AVR needs no begin.
   #endif
   WHAT_EEPROM();  // restore any WHAT parameters from EEPROM (Source address/PANID, etc...)
+  WHAT_CounterLoad();  // ROLLING COUNTER: reserve this boot's counter epoch before any transmit.
 
   gblMailbox.networkState = WHAT_STARTUP;
   #ifdef CHILD_VERBOSE
@@ -1436,17 +1439,21 @@ void RX_WHAT (void)
 // source, destination, PAN and payload preserved - information stays
 // broadcast and the receiver still gates on its own link table /
 // directed registry; a repeat grants no authority the original did
-// not carry. Classes: MAC (alert, allow, propose/offer, accept,
+// not carry. Classes: MAC (alert, allow, accept,
 // proof challenge/reply/reject, abandon + confirm, forget, identity
 // get/reply, set-whoami, claim-check ack, link request/accept/
 // remove/reject, set/get/reply link entry, lost-children, security
 // breach), heartbeat, and legacy broadcast data (color/PWM/analog/
-// digital/lights/FET/triac/named commands). Two exclusions:
+// digital/lights/FET/triac/named commands). Three exclusions:
 // REQUEST_JOIN_NETWORK_03 (a preemie search: the alert it triggers
 // repeats instead, so the search itself never floods past the unit
 // that heard it) and NETWORK_JOIN_COMPLETE_03 (the birth relay
 // already carries it down subtrees with its own dedupe; a second
-// generic repeat would double it).
+// generic repeat would double it), and PROPOSE_CHILD_NUMBER_05
+// (child offers never repeat - Gary's Dec 8, 2026 hard rule,
+// restored Dec 17: a preemie must hear its parent directly, so
+// it can never choose a parent it cannot reach; allow/alert
+// still repeat to wake the network, the nearby member offers).
 //
 // Direction gate (widened Dec 16, 2026, Gary's ruling after the
 // bridge-sibling hole: the bridge is a sibling branch to a middle
@@ -1468,14 +1475,12 @@ void RX_WHAT (void)
 // Loop control: a hash ring (source+destination+PAN+payload) of
 // packets this device has repeated inside WHAT_REPEAT_DEDUPE_MS.
 // A repeat heard back from a child, or the same packet arriving by
-// two paths, is not repeated again inside the window. Identical
-// legitimate re-sends inside the window (a second census ask, a
-// steady analog value) are likewise not re-repeated - the far side
-// already holds that exact information; after the window they
-// repeat again. No rolling counters yet (Gary, Dec 15-16, 2026:
-// they belong in the library, as their own slice), so identical
-// payloads are indistinguishable from copies - this window is the
-// honest limit of that.
+// two paths, is not repeated again inside the window. Since
+// Dec 17, 2026 originated packets carry a 16-bit rolling counter
+// block (below), so an identical legitimate re-send hashes
+// differently from a copy and repeats; only true copies (same
+// counter) dedupe. Packets too full for the counter block
+// (abilities/whoami at max length) keep the old limit.
 #define WHAT_REPEAT_DEDUPE_MS 2000
 #define WHAT_REPEAT_RING 24
 static uint32_t _st_RepeatHash[WHAT_REPEAT_RING];
@@ -1541,7 +1546,7 @@ void WHAT_RepeatCheck(void)
   {
     if (_len < 4) return;
     _mid = (_mid << 8) | _pkt.payload[3];
-    if ((_mid == REQUEST_JOIN_NETWORK_03) || (_mid == NETWORK_JOIN_COMPLETE_03)) return;
+    if ((_mid == REQUEST_JOIN_NETWORK_03) || (_mid == NETWORK_JOIN_COMPLETE_03) || (_mid == PROPOSE_CHILD_NUMBER_05)) return;  // Offers never repeat (Gary Dec 8 hard rule): a preemie must hear its parent directly.
   }
   // Direction gate: broadcast = children + dedupe only (above and
   // below); directed = subtree-gated, unchanged.
@@ -1561,6 +1566,192 @@ void WHAT_RepeatCheck(void)
   _st_RepeatAt[_st_RepeatIndex] = _now;
   _st_RepeatIndex = (_st_RepeatIndex + 1) % WHAT_REPEAT_RING;
   WHAT_TransmitPacket(_pkt);  // Verbatim: original source preserved.
+}
+
+// TOC Rolling counter (16-bit freshness)
+// ROLLING COUNTER (Gary, Dec 17, 2026 - priority 3, built with the
+// offer-repeat exclusion): slim 16-bit counter, minimally invasive.
+// Wire format: the ORIGINATOR appends one trailing block
+//   [5][0xF0][0x66][counter lo][counter hi]
+// (ROLLING_COUNTER_03) to its packet in WHAT_TransmitPacket, when
+// the packet fits in NUM_PAYLOAD_BYTES with 5 bytes to spare.
+// Repeaters re-air verbatim, so the counter is the originator's,
+// never the repeater's. Packets too full to carry it (abilities at
+// 28 bytes, a max-length whoami) go without - they are identity,
+// not actuation, and census dedupe already covers them. Older
+// builds ignore the unknown trailing block (payload loop advances
+// by block length), so mixed networks degrade to no-freshness,
+// never to breakage. Information stays broadcast; the counter
+// grants no authority, it only names this sending of it.
+//
+// Persistence/boot/wrap: writing EEPROM per packet would wear it
+// and stall on ESP32 commit, so boot reserves an EPOCH: the stored
+// base is advanced by WHAT_COUNTER_EPOCH (1024) and written back
+// once, and this boot counts up from the old base. A reboot can
+// therefore never re-issue a counter a receiver already saw (the
+// new boot starts above every counter the old boot could have
+// used, provided it sent fewer than an epoch of packets; crossing
+// the epoch boundary mid-boot reserves the next epoch the same
+// way). Wrap is plain 16-bit: freshness compares signed difference,
+// so 0 after 65535 is +1, fresh. First boot (no magic/checksum)
+// seeds from the random pool and stores the next epoch.
+// EEPROM block at 0x1F0: 'C','1', base lo, base hi, xor checksum -
+// past the 32-entry link table (0x101 + 8 + 32*7 = 0x1E9), inside
+// the 512-byte ESP32 emulation and Nano EEPROM alike. An app that
+// relocates/grows its link table past 0x1F0 must move this too.
+#define WHAT_COUNTER_EEPROM_LOCATION 0x1F0
+#define WHAT_COUNTER_EPOCH 1024
+#define WHAT_COUNTER_BLOCK_BYTES 5
+static uint16_t _st_CounterNext = 0;      // Next counter to issue.
+static uint16_t _st_CounterEpochEnd = 0;  // First counter NOT in the reserved epoch.
+static bool _st_CounterLoaded = false;
+static void WHAT_CounterStoreEpoch(uint16_t _nextBase)
+{
+  EEPROM.write(WHAT_COUNTER_EEPROM_LOCATION, 'C');
+  EEPROM.write(WHAT_COUNTER_EEPROM_LOCATION + 1, '1');
+  EEPROM.write(WHAT_COUNTER_EEPROM_LOCATION + 2, lowByte(_nextBase));
+  EEPROM.write(WHAT_COUNTER_EEPROM_LOCATION + 3, highByte(_nextBase));
+  EEPROM.write(WHAT_COUNTER_EEPROM_LOCATION + 4,
+               (uint8_t)('C' ^ '1' ^ lowByte(_nextBase) ^ highByte(_nextBase)));
+  WHAT_EEPROM_Commit();
+}
+void WHAT_CounterLoad(void)
+{
+  uint16_t _base;
+  uint8_t _lo = EEPROM.read(WHAT_COUNTER_EEPROM_LOCATION + 2);
+  uint8_t _hi = EEPROM.read(WHAT_COUNTER_EEPROM_LOCATION + 3);
+  if ((EEPROM.read(WHAT_COUNTER_EEPROM_LOCATION) == 'C') &&
+      (EEPROM.read(WHAT_COUNTER_EEPROM_LOCATION + 1) == '1') &&
+      (EEPROM.read(WHAT_COUNTER_EEPROM_LOCATION + 4) == (uint8_t)('C' ^ '1' ^ _lo ^ _hi)))
+    _base = _lo | (_hi << 8);
+  else
+    _base = (uint16_t)WHAT_Random32();  // First boot: random seed, stored below.
+  _st_CounterNext = _base;
+  _st_CounterEpochEnd = _base + WHAT_COUNTER_EPOCH;
+  WHAT_CounterStoreEpoch(_st_CounterEpochEnd);  // Reserve: next boot starts above this epoch.
+  _st_CounterLoaded = true;
+}
+static uint16_t WHAT_CounterIssue(void)
+{
+  if (!_st_CounterLoaded) WHAT_CounterLoad();  // Transmit before begin: still never re-issue.
+  if (_st_CounterNext == _st_CounterEpochEnd)
+  { // Epoch exhausted mid-boot: reserve the next one before issuing.
+    _st_CounterEpochEnd = _st_CounterNext + WHAT_COUNTER_EPOCH;
+    WHAT_CounterStoreEpoch(_st_CounterEpochEnd);
+  }
+  return _st_CounterNext++;
+}
+// Scan a payload's blocks for the counter block. Returns true and
+// the counter when present; false when absent or malformed.
+static bool WHAT_CounterOf(WHAT_Packet &_pkt, uint16_t &_counter)
+{
+  uint8_t _len = _pkt.payload[0];
+  if ((_len < 2) || (_len > NUM_PAYLOAD_BYTES)) return false;
+  uint8_t _index = 1;
+  while (_index < _len)
+  {
+    uint8_t _block = _pkt.payload[_index];
+    if ((_block < 2) || ((_index + _block) > _len)) return false;  // Malformed: no counter claim.
+    if ((_block == WHAT_COUNTER_BLOCK_BYTES) && (_pkt.payload[_index + 1] == highByte(ROLLING_COUNTER_03)) &&
+        (_pkt.payload[_index + 2] == lowByte(ROLLING_COUNTER_03)))
+    {
+      _counter = _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8);
+      return true;
+    }
+    _index += _block;
+  }
+  return false;
+}
+// Append the counter block to a packet THIS device originates.
+// Repeats (source is not me) and preemie traffic (source 0xFFFF)
+// pass through untouched, as do packets with no room or already
+// carrying a counter. Called before Tx-history hashing, so the
+// fraud ring names this exact sending: an identical color value
+// sent again hashes differently, and a duplicate wearing my
+// address can no longer hide inside my own history by matching
+// values (the Dec 14 identical-payload limitation).
+static void WHAT_CounterStamp(WHAT_Packet &_pkt)
+{
+  if ((mySourceAddress == 0xFFFF) || (_pkt.sourceaddress != mySourceAddress)) return;
+  uint8_t _len = _pkt.payload[0];
+  if ((_len < 2) || ((_len + WHAT_COUNTER_BLOCK_BYTES) > NUM_PAYLOAD_BYTES)) return;
+  uint16_t _existing;
+  if (WHAT_CounterOf(_pkt, _existing)) return;  // Already stamped (or malformed): leave it.
+  // Verify the block walk lands exactly on _len before appending,
+  // so a hand-built packet with a wrong total is never extended.
+  uint8_t _index = 1;
+  while (_index < _len)
+  {
+    uint8_t _block = _pkt.payload[_index];
+    if ((_block < 2) || ((_index + _block) > _len)) return;
+    _index += _block;
+  }
+  if (_index != _len) return;
+  uint16_t _counter = WHAT_CounterIssue();
+  _pkt.payload[_len] = WHAT_COUNTER_BLOCK_BYTES;
+  _pkt.payload[_len + 1] = highByte(ROLLING_COUNTER_03);
+  _pkt.payload[_len + 2] = lowByte(ROLLING_COUNTER_03);
+  _pkt.payload[_len + 3] = lowByte(_counter);
+  _pkt.payload[_len + 4] = highByte(_counter);
+  _pkt.payload[0] = _len + WHAT_COUNTER_BLOCK_BYTES;
+}
+// Receiver freshness. Per-source last counter seen (16 sources,
+// oldest evicted). Exact duplicate (same source, same counter as
+// last processed) is a copy - direct + repeated path, or a replay -
+// and is not processed twice, for every class. Older-than-last
+// (signed difference < 0) is stale/replayed and is suppressed only
+// where last-write-wins makes that safe and useful: legacy
+// broadcast data/named commands, directed config, identity ask,
+// and link ritual. Nonce/temp/proof-bound MAC (join, proof,
+// abandon) is never stale-suppressed: its own binding is the
+// freshness, and a duplicate-address fight must not let one
+// claimant's high counter silence the other's proof reply.
+// No counter block (old build, full packet, preemie) = processed
+// as before. Liveness stamps and repeat already happened in
+// RX_WHAT; this gate sits in the payload handler, after fraud
+// detection, so a hijack alert still fires on a replayed copy.
+#define WHAT_COUNTER_SOURCES 16
+static uint16_t _st_CounterSource[WHAT_COUNTER_SOURCES] = {0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF};
+static uint16_t _st_CounterLast[WHAT_COUNTER_SOURCES];
+static uint32_t _st_CounterSeenAt[WHAT_COUNTER_SOURCES];
+static bool WHAT_CounterFresh(WHAT_Packet &_pkt)
+{
+  uint16_t _counter;
+  if (!WHAT_CounterOf(_pkt, _counter)) return true;
+  if ((_pkt.sourceaddress == 0xFFFF) || (_pkt.sourceaddress == mySourceAddress)) return true;
+  uint8_t _slot = 0xFF;
+  uint8_t _oldest = 0;
+  for (uint8_t _i = 0; _i < WHAT_COUNTER_SOURCES; _i++)
+  {
+    if (_st_CounterSource[_i] == _pkt.sourceaddress) { _slot = _i; break; }
+    if (_st_CounterSeenAt[_i] < _st_CounterSeenAt[_oldest]) _oldest = _i;
+  }
+  if (_slot == 0xFF)
+  { // First counter heard from this source: accept and remember.
+    _slot = _oldest;
+    _st_CounterSource[_slot] = _pkt.sourceaddress;
+    _st_CounterLast[_slot] = _counter;
+    _st_CounterSeenAt[_slot] = millis();
+    return true;
+  }
+  int16_t _diff = (int16_t)(_counter - _st_CounterLast[_slot]);
+  if (_diff == 0) return false;  // Copy/replay of the last processed sending.
+  if (_diff < 0)
+  {
+    uint16_t _mid = _pkt.payload[2];
+    if (_mid > 0xEF) _mid = (_mid << 8) | _pkt.payload[3];
+    bool _staleSuppress = (_mid < 0xF000) ||  // Legacy data + named commands.
+      (_mid == SET_LINK_ENTRY_03) || (_mid == GET_LINK_ENTRY_03) ||
+      (_mid == SET_WHOAMI_03) || (_mid == GET_IDENTITY_03) ||
+      (_mid == GET_LOST_CHILDREN_03) || (_mid == REQUEST_FULL_LINK_03) ||
+      (_mid == ACCEPT_FULL_LINK_03) || (_mid == REMOVE_FULL_LINK_03) ||
+      (_mid == REJECT_FULL_LINK_03);
+    if (_staleSuppress) return false;
+    return true;  // Nonce-bound MAC: let its own binding judge; do not move last backwards.
+  }
+  _st_CounterLast[_slot] = _counter;
+  _st_CounterSeenAt[_slot] = millis();
+  return true;
 }
 
 // FRAUD DETECTION slice 1 (Gary, Dec 14, 2026): a device that sees a
@@ -1610,6 +1801,7 @@ void WHAT_PayloadHandler(void)
         WHAT_TransmitPacket(_alert);
       }
     }
+    if (!WHAT_CounterFresh(gblQueues.rxPacket)) return;  // ROLLING COUNTER: copy/stale replay - liveness and repeat already counted it.
     //Serial.print("Rx payload size:");Serial.println(_length);
     uint8_t _index = 1;
     while (_index < (_length - 1))
@@ -1832,6 +2024,7 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
   // The per-device jitter (from the low nibble of the source address) keeps a
   // fleet of quiet devices from synchronizing their heartbeats into collisions.
   gbl_t_NextHeartbeat = millis() + WHAT_HEARTBEAT_INTERVAL_MS + ((_WHAT_Tx_Packet.sourceaddress & 0x0F) * 173) % 1000;
+  WHAT_CounterStamp(_WHAT_Tx_Packet);  // ROLLING COUNTER: stamp originated packets before hashing/queueing; repeats pass through verbatim.
   if (_WHAT_Tx_Packet.sourceaddress == mySourceAddress)
   {
     _st_TxHistory[_st_TxHistoryIndex] = WHAT_PacketHash(_WHAT_Tx_Packet);
