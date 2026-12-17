@@ -57,6 +57,8 @@
   .badge { display: inline-block; border: 1px solid #ccc; border-radius: 999px; padding: 0 7px; margin-left: 6px; color: #666; font-size: 12px; font-weight: 600; vertical-align: 1px; }
   .badge.heard { color: #1c7a1c; border-color: #a9cdb0; background: #eef7ef; }
   .stream-meta { color: #666; font-size: 13px; margin-top: 2px; }
+  .vbtn { background:#fff; color:#1a1a1a; border:2px solid #bbb; min-width:130px; min-height:64px; font-size:17px; font-weight:600; }
+  .vbtn.active { background:#1c7a1c; border-color:#1c7a1c; color:#fff; }
 </style>
 </head>
 <body>
@@ -68,9 +70,10 @@
     Unit: <span id="unitStatus" class="bad">checking…</span> &nbsp;•&nbsp;
     Live feed: <span id="feedStatus" class="bad">connecting…</span>
     <div class="row" style="margin-top:10px">
-      <button id="changeEnableBtn" class="change-off" aria-pressed="false">Changes: OFF</button>
+      <button id="navMainBtn">Main</button>
+      <button id="navSettingsBtn" class="secondary">Settings</button>
+      <button id="navTrafficBtn" class="secondary">Traffic</button>
       <button id="showQrBtn" class="secondary">Show QR code</button>
-      <span class="hint">Changes start disabled every time the page loads. Turn them on only when you mean to rename a device, edit links, clear data, or send raw messages.</span>
     </div>
     <div id="qrPanel" style="display:none">
       <div class="hint">Point another device's camera at this code to open WHAT Configurator on the home network.</div>
@@ -82,6 +85,12 @@
 
   <!-- ======================= MAIN: the device list ======================= -->
   <div id="viewMain">
+    <div class="card" id="virtualButtonsCard">
+      <h2>Virtual Buttons</h2>
+      <div class="row" id="virtualButtons"></div>
+      <div class="hint" id="virtualButtonsEmpty">No virtual buttons configured. Open Settings to configure one.</div>
+    </div>
+
     <div class="card">
       <h2>Devices on the network <span class="hint">(click to configure)</span></h2>
       <div class="row">
@@ -93,17 +102,17 @@
       <div class="hint" id="nodeEmpty">Nothing heard yet.</div>
     </div>
 
-    <div class="card">
-      <h2>Guided rituals</h2>
-      <div class="row"><button id="ritualReplaceBtn">Replace a lost unit</button>
-      <span class="hint">Walks you through replacement one step at a time, watching the network confirm each step.</span></div>
-      <div id="ritualPanel" style="display:none">
-        <div id="ritualStep" style="font-size:1.1em;margin:8px 0"></div>
-        <div id="ritualDetail" class="hint"></div>
-        <div class="row"><button id="ritualNextBtn">Next</button><button id="ritualCancelBtn">Cancel ritual</button></div>
-      </div>
-    </div>
+  </div>
 
+  <div id="viewSettings" style="display:none">
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="row"><button class="changeEnableBtn change-off" aria-pressed="false">Changes: OFF</button>
+      <span class="hint">Changes start disabled every load. Enable here or on Traffic to configure buttons, rename devices, edit links, clear data, or send raw messages.</span></div>
+      <h2>Virtual Buttons</h2>
+      <div class="hint">Only configured buttons show on Main. Name and configured state are saved in this browser.</div>
+      <div id="virtualButtonSettings"></div>
+    </div>
     <div class="card">
       <h2>Virtual Output</h2>
       <div class="hint" style="margin-bottom:8px">A software information endpoint in this page, broadcasting from the bridge address.
@@ -115,8 +124,28 @@
       <div id="virtualOutputs"></div>
     </div>
 
+  </div>
+
+  <div id="viewTraffic" style="display:none">
     <div class="card">
-      <h2>Raw send</h2>
+      <h2>Traffic</h2>
+      <div class="row"><button class="changeEnableBtn change-off" aria-pressed="false">Changes: OFF</button>
+      <button id="censusBtnTraffic">Census — ask everyone who they are</button>
+      <button id="clearBtnTraffic" data-change="1">Clear page data</button></div>
+    </div>
+    <div class="card">
+      <h2>Replacement Guide</h2>
+      <div class="row"><button id="ritualReplaceBtn">Replace a lost unit</button>
+      <span class="hint">Walks you through replacement one step at a time, watching the network confirm each step.</span></div>
+      <div id="ritualPanel" style="display:none">
+        <div id="ritualStep" style="font-size:1.1em;margin:8px 0"></div>
+        <div id="ritualDetail" class="hint"></div>
+        <div class="row"><button id="ritualNextBtn">Next</button><button id="ritualCancelBtn">Cancel ritual</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Send</h2>
       <div class="row">
         <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
         <label>Payload <input id="rawPayload" class="mono" size="52" placeholder="05 04 F0 34 03"></label>
@@ -258,16 +287,17 @@ function showMsg(text, isErr){
 // reading, log copying, and QR display remain available while OFF.
 var changesEnabled = false;
 function updateChangeGate(){
-  var btn = document.getElementById("changeEnableBtn");
-  btn.textContent = changesEnabled ? "Changes: ON" : "Changes: OFF";
-  btn.className = changesEnabled ? "change-on" : "change-off";
-  btn.setAttribute("aria-pressed", changesEnabled ? "true" : "false");
+  document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
+    btn.textContent = changesEnabled ? "Changes: ON" : "Changes: OFF";
+    btn.className = "changeEnableBtn " + (changesEnabled ? "change-on" : "change-off");
+    btn.setAttribute("aria-pressed", changesEnabled ? "true" : "false");
+  });
   document.querySelectorAll("button[data-change]").forEach(function(b){ b.disabled = !changesEnabled; });
   render();
 }
 function requireChanges(){
   if (changesEnabled) return true;
-  showMsg("Changes are OFF. Press Changes: OFF to enable editing first.", true);
+  showMsg("Changes are OFF. Enable Changes on Settings or Traffic first.", true);
   return false;
 }
 
@@ -503,6 +533,8 @@ var tempUnit = "F";
 function show(name){
   view.name = name;
   document.getElementById("viewMain").style.display = name === "main" ? "" : "none";
+  document.getElementById("viewSettings").style.display = name === "settings" ? "" : "none";
+  document.getElementById("viewTraffic").style.display = name === "traffic" ? "" : "none";
   document.getElementById("viewDevice").style.display = name === "device" ? "" : "none";
   document.getElementById("viewOutput").style.display = name === "output" ? "" : "none";
   render();
@@ -1148,6 +1180,7 @@ function virtualStatus(vo){
     (vo.timer ? " every " + (vo.mode === "list" ? vo.dwellMs : vo.rateMs) + " ms" : "") +
     ", " + vo.sent + " sent" + (vo.lastAt ? ", last " + new Date(vo.lastAt).toLocaleTimeString() : "") +
     " · source bridge" + (bridge === null ? " (address not heard yet - census)" : " " + a4(bridge));
+  if (typeof renderVirtualButtons === "function") renderVirtualButtons();
   document.getElementById("voStopAll").style.display =
     virtualOutputs.some(function(v){ return !!v.timer; }) ? "" : "none";
   var per100 = virtualOutputs.reduce(function(sum, v){
@@ -1337,11 +1370,62 @@ function virtualBuild(){
   document.getElementById("voStopAll").addEventListener("click", virtualStopAll);
 }
 
+
+// ---- Virtual Buttons on Main (Gary, Dec 17, 2026) ----------------------
+// Configured in Settings; only configured buttons show on Main.
+// Green = active (broadcasting), white = inactive. Press toggles.
+var virtualButtonCfg = [];
+try { virtualButtonCfg = JSON.parse(localStorage.getItem("whatVirtualButtons") || "[]"); } catch(e){ virtualButtonCfg = []; }
+function vbCfg(i){
+  if (!virtualButtonCfg[i]) virtualButtonCfg[i] = { name: "Button " + (i + 1), configured: false };
+  if (!virtualButtonCfg[i].name) virtualButtonCfg[i].name = "Button " + (i + 1);
+  return virtualButtonCfg[i];
+}
+function vbSave(){ try { localStorage.setItem("whatVirtualButtons", JSON.stringify(virtualButtonCfg)); } catch(e){} }
+function renderVirtualButtons(){
+  var host = document.getElementById("virtualButtons"); if (!host) return;
+  var any = false; host.innerHTML = "";
+  virtualOutputs.forEach(function(vo){
+    var cfg = vbCfg(vo.idx); if (!cfg.configured) return; any = true;
+    var b = document.createElement("button");
+    b.className = "vbtn" + (vo.timer ? " active" : "");
+    b.textContent = cfg.name; b.setAttribute("aria-pressed", vo.timer ? "true" : "false");
+    b.addEventListener("click", function(){
+      virtualReadInputs(vo);
+      if (vo.timer){ virtualStop(vo); return; }
+      // Main-page button is a user endpoint: press works without Changes,
+      // named commands still confirm whole-network broadcast.
+      if (!vo.rateMs){ if (virtualConfirmNamed(vo)) virtualSend(vo); }
+      else { var was = changesEnabled; changesEnabled = true;
+        virtualStart(vo, "rate"); changesEnabled = was; updateChangeGate(); }
+      renderVirtualButtons();
+    });
+    host.appendChild(b);
+  });
+  document.getElementById("virtualButtonsEmpty").style.display = any ? "none" : "";
+  var sh = document.getElementById("virtualButtonSettings");
+  if (sh && !sh.children.length){
+    virtualOutputs.forEach(function(vo){
+      var cfg = vbCfg(vo.idx), row = document.createElement("div"); row.className = "row";
+      row.innerHTML = '<label><input type="checkbox" id="vbCfg' + vo.idx + '"> Configured</label>' +
+        '<label>Name <input id="vbName' + vo.idx + '" maxlength="24" size="18"></label>' +
+        '<span class="hint">Virtual Output ' + (vo.idx + 1) + ' below</span>';
+      sh.appendChild(row);
+      var cb = row.querySelector("#vbCfg" + vo.idx), nm = row.querySelector("#vbName" + vo.idx);
+      cb.checked = !!cfg.configured; nm.value = cfg.name;
+      cb.addEventListener("change", function(){ cfg.configured = cb.checked; vbSave(); renderVirtualButtons(); });
+      nm.addEventListener("change", function(){ cfg.name = nm.value.trim() || ("Button " + (vo.idx + 1)); nm.value = cfg.name; vbSave(); renderVirtualButtons(); });
+    });
+  }
+}
+
 // ---- actions ------------------------------------------------------------------
 document.getElementById("censusBtn").addEventListener("click", function(){
   sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
     .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
 });
+document.getElementById("censusBtnTraffic").addEventListener("click", function(){ document.getElementById("censusBtn").click(); });
+document.getElementById("clearBtnTraffic").addEventListener("click", function(){ document.getElementById("clearBtn").click(); });
 document.getElementById("copyLogBtn").addEventListener("click", function(){
   var text = logEl.innerText;
   function done(){ showMsg("Log copied — " + logEl.children.length + " lines on the clipboard."); }
@@ -1362,8 +1446,8 @@ document.getElementById("clearBtn").addEventListener("click", function(){
   if (!requireChanges()) return;
   nodes.clear();
   logEl.innerHTML = "";
-  view.name = "main"; view.addr = null;
-  show("main");
+  var backTo = view.name === "traffic" ? "traffic" : "main"; view.name = backTo; view.addr = null;
+  show(backTo);
   render();
   fetch("/clear", { method: "POST" })
     .then(function(){ showMsg("Page cleared — device list, traffic log, and the server's replay memory are empty."); })
@@ -1399,12 +1483,17 @@ document.getElementById("outHomeBtn").addEventListener("click", function(){ show
 document.getElementById("devBackBtn").addEventListener("click", function(){ show("main"); });
 document.getElementById("outBackBtn").addEventListener("click", function(){ show("device"); });
 
-document.getElementById("changeEnableBtn").addEventListener("click", function(){
-  changesEnabled = !changesEnabled;
-  if (!changesEnabled) virtualStopAll();  // Turning changes off stops virtual broadcasts.
-  showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. The page is view-only.");
-  updateChangeGate();
+document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    changesEnabled = !changesEnabled;
+    if (!changesEnabled) virtualStopAll();
+    showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. The page is view-only.");
+    updateChangeGate();
+  });
 });
+document.getElementById("navMainBtn").addEventListener("click", function(){ show("main"); });
+document.getElementById("navSettingsBtn").addEventListener("click", function(){ show("settings"); });
+document.getElementById("navTrafficBtn").addEventListener("click", function(){ show("traffic"); });
 document.getElementById("showQrBtn").addEventListener("click", function(){
   var panel = document.getElementById("qrPanel");
   var showing = panel.style.display !== "none";
@@ -1450,7 +1539,7 @@ function pollStatus(){
     else { el.textContent = "not connected"; el.className = "bad"; }
   }).catch(function(){});
 }
-virtualBuild();
+virtualBuild(); renderVirtualButtons();
 pollStatus();
 setInterval(pollStatus, 5000);
 setInterval(requestRender, 2000);

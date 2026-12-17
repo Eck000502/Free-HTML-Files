@@ -1,5 +1,7 @@
 # WHAT Configurator — PC side
 
+Lives under the WHAT_C6_SerialBridge example so it ships with the WHAT library. Shortcuts at the repository root and WHAT-auto-addressing root point to `dist\WHAT_Configurator.exe` after building.
+
 ## Summary
 
 The computer interface for a WHAT network, in three dumb pieces:
