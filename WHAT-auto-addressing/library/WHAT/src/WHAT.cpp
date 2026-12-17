@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121701
+#define WHAT_NETWORK_VERSION 26121703
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -66,6 +66,7 @@
 // TOC Recieve raw MRF24J messages
 // TOC Retransmit (repeat only if children)
 // TOC Rolling counter (16-bit freshness)
+// TOC Security key and Adoption Announcement
 // TOC Indicate the network is alive
 // TOC Per-child liveness (PROPOSED, Nov 25, 2026)
 // TOC Liveness heartbeat (STEP 1, Nov 24, 2026)
@@ -624,9 +625,11 @@ bool WHAT_LinkFillFromPeer(uint16_t _peer)
 // TOC Link match callback
 // Scan ENTIRE table, last change wins. Value uint16_t (RGB565 color,
 // percent, tmptr 1degC fine). Toggle flag delivers TARGET state.
+extern uint16_t _st_AliasOld; extern uint16_t _st_AliasNew; extern uint32_t _st_AliasUntil;
 static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, bool _always)
 {
   if ((_linkCount == 0) || (gblNetwork.panID == 0xFFFF)) return;   // Preemie: no app traffic.
+  if ((_source == _st_AliasOld) && ((int32_t)(millis() - _st_AliasUntil) < 0)) _source = _st_AliasNew;  // Adoption alias-listen.
   _linkScanning = true;
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
@@ -831,6 +834,16 @@ void RX_WHAT (void);
 void WHAT_RepeatCheck(void);
 void WHAT_RepeatDelayCheck(void);
 void WHAT_CounterLoad(void);
+void WHAT_SecurityLoad(void);
+void WHAT_SecurityHouseKeeping(void);
+void WHAT_SecurityOnBirth(uint16_t _child);
+bool WHAT_SecurityAllowValid(WHAT_Packet &_pkt, uint8_t _index, uint16_t _temp);
+void WHAT_SecurityAppendAllow(WHAT_Packet &_pkt, uint16_t _temp);
+void Rx_SECURITY_KEY_GIVE_03(WHAT_Packet _pkt, uint8_t _index);
+void Rx_ADOPTION_ANNOUNCE_03(WHAT_Packet _pkt, uint8_t _index);
+void Rx_ABANDON_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index);
+void Rx_PRIVATE_READDRESS_03(WHAT_Packet _pkt, uint8_t _index);
+void WHAT_SecurityEvictChild(uint8_t _slot);
 void WHAT_PayloadHandler(void);
 void  WHATHouseKeeping(void);
 uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , uint8_t));
@@ -1101,6 +1114,7 @@ void WHAT_begin(void)
   EEPROM.begin(512);   // ESP32 EEPROM emulation must be sized before first use (WHAT's map ends near 0x11C; 512 covers it). AVR needs no begin.
   #endif
   WHAT_EEPROM();  // restore any WHAT parameters from EEPROM (Source address/PANID, etc...)
+  WHAT_SecurityLoad();
   WHAT_CounterLoad();  // ROLLING COUNTER: reserve this boot's counter epoch before any transmit.
 
   gblMailbox.networkState = WHAT_STARTUP;
@@ -1150,6 +1164,10 @@ void WHAT_begin(void)
       {GET_LINK_ENTRY_03, &Rx_GET_LINK_ENTRY_03},
       {REPLY_LINK_ENTRY_03, &Rx_REPLY_LINK_ENTRY_03},
       {FORGET_ADDRESS_03, &Rx_FORGET_ADDRESS_03},
+      {SECURITY_KEY_GIVE_03, &Rx_SECURITY_KEY_GIVE_03},
+      {ADOPTION_ANNOUNCE_03, &Rx_ADOPTION_ANNOUNCE_03},
+      {ABANDON_ADDRESS_03, &Rx_ABANDON_ADDRESS_03},
+      {PRIVATE_READDRESS_03, &Rx_PRIVATE_READDRESS_03},
       {GET_IDENTITY_03, &Rx_GET_IDENTITY_03},
       {SET_WHOAMI_03, &Rx_SET_WHOAMI_03},
     };
@@ -1778,6 +1796,187 @@ static bool WHAT_CounterFresh(WHAT_Packet &_pkt)
   return true;
 }
 
+
+// TOC Security key and Adoption Announcement
+// SECURITY KEY + ADOPTION (Gary, Dec 17, 2026 - priority 4):
+// Founder-kept 32-bit network key + 16-bit epoch, rotated on every
+// birth heard/parented by founder, distributed parent->child wrapped
+// under each latchkey (never clear), forwarded down the tree.
+// Signed allow / abandon-address / adoption verify epoch+proof and
+// fail closed when this unit holds a key. Private re-address wraps
+// new address + fresh latchkey under the valid child's old latchkey;
+// Adoption Announcement carries old->new/new parent/epoch/proof only,
+// never a latchkey. Keep-address adoption is not originated here:
+// that needs old-parent signed release (unbuilt, see report).
+// EEPROM 0x1F5: 'S','1', epoch lo/hi, key 4B, xor - past counter
+// block 0x1F0..0x1F4, inside 512B. Mix32 is the only crypto (32-bit
+// key/proof: deterrent + authority naming, not strong secrecy).
+#define WHAT_SECURITY_EEPROM_LOCATION 0x1F5
+static uint32_t _st_SecurityKey = 0;
+static uint16_t _st_SecurityEpoch = 0;
+static bool _st_SecurityHave = false;
+static uint32_t _st_SecurityDistributeAt = 0;
+static uint16_t _st_SecurityLastBirth = 0xFFFF;
+static uint32_t _st_SecurityLastBirthAt = 0;
+uint16_t _st_AliasOld = 0xFFFF; uint16_t _st_AliasNew = 0xFFFF; uint32_t _st_AliasUntil = 0;
+static bool _st_HijackSlot[ChildMaxIndex];
+static void WHAT_SecurityStore(void){
+ uint8_t x='S'^'1'^lowByte(_st_SecurityEpoch)^highByte(_st_SecurityEpoch);
+ EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION,'S'); EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION+1,'1');
+ EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION+2,lowByte(_st_SecurityEpoch)); EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION+3,highByte(_st_SecurityEpoch));
+ for(uint8_t i=0;i<4;i++){uint8_t b=(_st_SecurityKey>>(8*i))&0xFF; x^=b; EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION+4+i,b);}
+ EEPROM.write(WHAT_SECURITY_EEPROM_LOCATION+8,x); WHAT_EEPROM_Commit();
+}
+void WHAT_SecurityLoad(void){
+ uint8_t x='S'^'1'; uint16_t ep=0; uint32_t k=0;
+ for(uint8_t i=0;i<6;i++){uint8_t b=EEPROM.read(WHAT_SECURITY_EEPROM_LOCATION+2+i); x^=b; if(i<2)ep|=((uint16_t)b<<(8*i)); else k|=((uint32_t)b<<(8*(i-2)));}
+ if((EEPROM.read(WHAT_SECURITY_EEPROM_LOCATION)=='S')&&(EEPROM.read(WHAT_SECURITY_EEPROM_LOCATION+1)=='1')&&(EEPROM.read(WHAT_SECURITY_EEPROM_LOCATION+8)==x)&&(k!=0)){
+  _st_SecurityKey=k; _st_SecurityEpoch=ep; _st_SecurityHave=true;
+ }
+ if((mySourceAddress==0)&&!_st_SecurityHave){_st_SecurityKey=WHAT_Random32(); if(!_st_SecurityKey)_st_SecurityKey=1; _st_SecurityEpoch=1; _st_SecurityHave=true; WHAT_SecurityStore();}
+ if(_st_SecurityHave) _st_SecurityDistributeAt=millis()+2000;
+}
+static uint32_t WHAT_SecuritySign(uint32_t a,uint32_t b){return WHAT_Mix32(_st_SecurityKey,a,b^(((uint32_t)gblNetwork.panID<<16)|_st_SecurityEpoch));}
+static void WHAT_SecurityGiveTo(uint16_t child,uint32_t latch){
+ if(!_st_SecurityHave||child==0xFFFF)return;
+ uint32_t wrapped=_st_SecurityKey^WHAT_Mix32(latch,((uint32_t)_st_SecurityEpoch<<16)|child,gblNetwork.panID);
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,child,mySourceAddress,SECURITY_KEY_GIVE_03,14);
+ tx.payload[p++]=highByte(_st_SecurityEpoch); tx.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(tx.payload,p,wrapped); p+=4;
+ WHAT_PayloadPut32(tx.payload,p,WHAT_Mix32(latch,wrapped,((uint32_t)_st_SecurityEpoch<<16)|child)); p+=4;
+ WHAT_TransmitPacket(tx);
+}
+static void WHAT_SecurityDistribute(void){
+ if(!_st_SecurityHave)return;
+ for(uint8_t i=1;i<ChildMaxIndex;i++) if(gblNetwork.children[i].ChildAddress!=0xFFFF)
+  WHAT_SecurityGiveTo(gblNetwork.children[i].ChildAddress,gblNetwork.children[i].LatchKeyValue);
+}
+void WHAT_SecurityHouseKeeping(void){
+ if(_st_SecurityDistributeAt&&((int32_t)(millis()-_st_SecurityDistributeAt)>=0)){_st_SecurityDistributeAt=0; WHAT_SecurityDistribute();}
+}
+void WHAT_SecurityOnBirth(uint16_t child){
+ if(mySourceAddress!=0)return;
+ if((child==_st_SecurityLastBirth)&&((millis()-_st_SecurityLastBirthAt)<10000))return;
+ _st_SecurityLastBirth=child; _st_SecurityLastBirthAt=millis();
+ _st_SecurityKey=WHAT_Random32(); if(!_st_SecurityKey)_st_SecurityKey=1;
+ _st_SecurityEpoch++; if(!_st_SecurityEpoch)_st_SecurityEpoch=1;
+ _st_SecurityHave=true; WHAT_SecurityStore();
+ _st_SecurityDistributeAt=millis()+1500;
+ Serial.print(F("security key rotated epoch ")); Serial.println(_st_SecurityEpoch);
+}
+void Rx_SECURITY_KEY_GIVE_03(WHAT_Packet _pkt,uint8_t _index){
+ if((_pkt.destination!=mySourceAddress)||(_pkt.sourceaddress!=gblNetwork.parentAddress))return;
+ uint16_t ep=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ uint32_t wrapped=WHAT_PayloadGet32(_pkt.payload,_index+5);
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+9);
+ if(proof!=WHAT_Mix32(myLatchKeyNumber,wrapped,((uint32_t)ep<<16)|mySourceAddress))return;
+ if(_st_SecurityHave&&((int16_t)(ep-_st_SecurityEpoch)<0))return;
+ uint32_t k=wrapped^WHAT_Mix32(myLatchKeyNumber,((uint32_t)ep<<16)|mySourceAddress,gblNetwork.panID);
+ if(!k)return;
+ bool changed=!_st_SecurityHave||(ep!=_st_SecurityEpoch)||(k!=_st_SecurityKey);
+ _st_SecurityKey=k; _st_SecurityEpoch=ep; _st_SecurityHave=true; WHAT_SecurityStore();
+ if(changed){Serial.print(F("security key epoch ")); Serial.println(ep); _st_SecurityDistributeAt=millis()+300;}
+}
+bool WHAT_SecurityAllowValid(WHAT_Packet &_pkt,uint8_t _index,uint16_t _temp){
+ if(mySourceAddress>=0xFFFF)return true;
+ if(!_st_SecurityHave)return true;
+ uint8_t block=_pkt.payload[_index];
+ if(block<16){Serial.println(F("allow rejected: unsigned")); return false;}
+ uint16_t ep=(_pkt.payload[_index+6]<<8)|_pkt.payload[_index+7];
+ uint32_t nonce=WHAT_PayloadGet32(_pkt.payload,_index+8);
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+12);
+ bool ok=(ep==_st_SecurityEpoch)&&(proof==WHAT_SecuritySign(((uint32_t)_temp<<16)|_pkt.sourceaddress,nonce^0x414C4C57UL));
+ if(!ok)Serial.println(F("allow rejected: bad security proof/epoch"));
+ return ok;
+}
+void WHAT_SecurityAppendAllow(WHAT_Packet &_pkt,uint16_t _temp){
+ if(!_st_SecurityHave)return;
+ uint8_t p=_pkt.payload[0]; uint32_t nonce=WHAT_Random32();
+ _pkt.payload[p++]=highByte(_st_SecurityEpoch); _pkt.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(_pkt.payload,p,nonce); p+=4;
+ WHAT_PayloadPut32(_pkt.payload,p,WHAT_SecuritySign(((uint32_t)_temp<<16)|mySourceAddress,nonce^0x414C4C57UL)); p+=4;
+ _pkt.payload[0]=p; _pkt.payload[1]=p-1;
+}
+static bool WHAT_SecuritySignedValid(uint16_t ep,uint32_t proof,uint32_t a,uint32_t b){
+ return _st_SecurityHave&&(ep==_st_SecurityEpoch)&&(proof==WHAT_SecuritySign(a,b));
+}
+void Rx_ADOPTION_ANNOUNCE_03(WHAT_Packet _pkt,uint8_t _index){
+ uint16_t oldA=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ uint16_t newA=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
+ uint16_t parent=(_pkt.payload[_index+7]<<8)|_pkt.payload[_index+8];
+ uint16_t ep=(_pkt.payload[_index+9]<<8)|_pkt.payload[_index+10];
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+11);
+ if(!WHAT_SecuritySignedValid(ep,proof,((uint32_t)oldA<<16)|newA,((uint32_t)parent<<16)|0xAD09))return;
+ _st_AliasOld=oldA; _st_AliasNew=newA; _st_AliasUntil=millis()+60000;
+ bool changed=false;
+ for(uint8_t i=0;i<_linkCount;i++) if(_linkEntries[i].source==oldA){_linkEntries[i].source=newA; _linkEntries[i].lastValue=0xFF; changed=true;}
+ if(changed)_LinkStoreEEPROM();
+ Serial.print(F("adoption ")); Serial.print(oldA,HEX); Serial.print(F(" -> ")); Serial.println(newA,HEX);
+ if(mySourceAddress==0)WHAT_SecurityOnBirth(newA);
+}
+void Rx_ABANDON_ADDRESS_03(WHAT_Packet _pkt,uint8_t _index){
+ uint16_t oldA=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ uint16_t ep=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ if(!WHAT_SecuritySignedValid(ep,proof,oldA,0xABAD0001UL))return;
+ if(oldA!=mySourceAddress)WHAT_LinkClearPeer(oldA);
+ Serial.print(F("signed abandon-address ")); Serial.println(oldA,HEX);
+}
+void Rx_PRIVATE_READDRESS_03(WHAT_Packet _pkt,uint8_t _index){
+ if((_pkt.destination!=mySourceAddress)||(_pkt.sourceaddress!=gblNetwork.parentAddress))return;
+ uint32_t nonce=WHAT_PayloadGet32(_pkt.payload,_index+3);
+ uint32_t wrapped=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+11);
+ if(proof!=WHAT_Mix32(myLatchKeyNumber,wrapped,nonce^0x52454144UL))return;
+ uint32_t plain=wrapped^WHAT_Mix32(myLatchKeyNumber,nonce,mySourceAddress);
+ uint16_t newA=(uint16_t)(plain>>16); uint16_t latchHi=(uint16_t)plain;
+ uint32_t newLatch=((uint32_t)latchHi<<16)|(uint16_t)WHAT_Mix32(myLatchKeyNumber,nonce^0x4C415443UL,newA);
+ if((newA==0xFFFF)||(newA==mySourceAddress))return;
+ _st_AliasOld=mySourceAddress; _st_AliasNew=newA; _st_AliasUntil=millis()+60000;
+ mySourceAddress=newA; myLatchKeyNumber=newLatch; WHAT_StoreEEPROM();
+ Serial.print(F("private re-address -> ")); Serial.println(newA,HEX);
+}
+static void WHAT_SecurityBroadcastAdoption(uint16_t oldA,uint16_t newA){
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,0xFFFF,mySourceAddress,ADOPTION_ANNOUNCE_03,16);
+ tx.payload[p++]=highByte(oldA);tx.payload[p++]=lowByte(oldA);tx.payload[p++]=highByte(newA);tx.payload[p++]=lowByte(newA);
+ tx.payload[p++]=highByte(mySourceAddress);tx.payload[p++]=lowByte(mySourceAddress);
+ tx.payload[p++]=highByte(_st_SecurityEpoch);tx.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(tx.payload,p,WHAT_SecuritySign(((uint32_t)oldA<<16)|newA,((uint32_t)mySourceAddress<<16)|0xAD09));p+=4;
+ WHAT_TransmitPacket(tx);
+ WHAT_Packet ab; p=WHAT_TxStart(ab,false,0xFFFF,mySourceAddress,ABANDON_ADDRESS_03,12);
+ ab.payload[p++]=highByte(oldA);ab.payload[p++]=lowByte(oldA);
+ ab.payload[p++]=highByte(_st_SecurityEpoch);ab.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(ab.payload,p,WHAT_SecuritySign(oldA,0xABAD0001UL));p+=4;
+ WHAT_TransmitPacket(ab);
+}
+void WHAT_SecurityEvictChild(uint8_t slot){
+ if(!_st_SecurityHave||slot<1||slot>=ChildMaxIndex)return;
+ uint16_t oldA=gblNetwork.children[slot].ChildAddress; uint32_t oldLatch=gblNetwork.children[slot].LatchKeyValue;
+ uint8_t blank=0xFF; for(uint8_t i=1;i<ChildMaxIndex;i++)if(gblNetwork.children[i].ChildAddress==0xFFFF){blank=i;break;}
+ if(blank==0xFF){WHAT_SecurityBroadcastAdoption(oldA,oldA);return;}
+ uint8_t depth=0; uint16_t path=mySourceAddress&0x0FFF;
+ if(path&0x0F00)depth=3; else if(path&0x00F0)depth=2; else if(path&0x000F)depth=1;
+ uint16_t newA=(mySourceAddress&0xF000)|path|((uint16_t)blank<<(depth*4));
+ uint32_t nonce=WHAT_Random32();
+ uint16_t latchHi=(uint16_t)(WHAT_Random32()>>16);
+ uint32_t newLatch=((uint32_t)latchHi<<16)|(uint16_t)WHAT_Mix32(oldLatch,nonce^0x4C415443UL,newA);
+ uint32_t plain=((uint32_t)newA<<16)|latchHi;
+ uint32_t wrapped=plain^WHAT_Mix32(oldLatch,nonce,oldA);
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,oldA,mySourceAddress,PRIVATE_READDRESS_03,16);
+ WHAT_PayloadPut32(tx.payload,p,nonce);p+=4; WHAT_PayloadPut32(tx.payload,p,wrapped);p+=4;
+ WHAT_PayloadPut32(tx.payload,p,WHAT_Mix32(oldLatch,wrapped,nonce^0x52454144UL));p+=4;
+ WHAT_TransmitPacket(tx);
+ gblNetwork.children[blank]=gblNetwork.children[slot];
+ gblNetwork.children[blank].ChildAddress=newA; gblNetwork.children[blank].LatchKeyValue=newLatch;
+ gblNetwork.childLastHeard[blank]=millis(); gblNetwork.childUnproven[blank]=false; gblNetwork.childWasLost[blank]=false;
+ gblNetwork.children[slot].ChildAddress=0xFFFF; gblNetwork.children[slot].LatchKeyValue=0xFFFFFFFF;
+ _st_HijackSlot[slot]=false; WHAT_StoreEEPROM();
+ WHAT_SecurityBroadcastAdoption(oldA,newA);
+ if(mySourceAddress==0)WHAT_SecurityOnBirth(newA);
+ else _st_SecurityDistributeAt=millis()+1500;
+ Serial.print(F("evict/re-address "));Serial.print(oldA,HEX);Serial.print(F(" -> "));Serial.println(newA,HEX);
+}
+
 // FRAUD DETECTION slice 1 (Gary, Dec 14, 2026): a device that sees a
 // message it did not send, wearing its own source address, alerts the
 // network. Tx-history ring of payload hashes; forwarded packets enter
@@ -1862,6 +2061,7 @@ void WHAT_PayloadHandler(void)
 // *************************************************************************
 void  WHATHouseKeeping(void)
 {
+  WHAT_SecurityHouseKeeping();
   if(mySourceAddress < 0xFFFF)
   {
    // This device has been assigned a souce address, so is part of a network.
@@ -2921,6 +3121,7 @@ void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       gblNetwork.childUnproven[_i] = true;
       gblNetwork.childProofNonce[_i] = 0;
       gblNetwork.childProofSentAt[_i] = 0;
+      _st_HijackSlot[_i] = true;
       Serial.println(F("SECURITY BREACH: hijack alert from my child - proof challenge armed"));
     }
   }
@@ -3004,6 +3205,7 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       #if defined(CHILD_MONITOR) || defined(PROOF_MONITOR)
       WHAT_MonHex(F("proof accepted "), _WHAT_Rx_Packet.sourceaddress);
       #endif
+      if (_st_HijackSlot[_i]) WHAT_SecurityEvictChild(_i);
       return;
     }
   }
@@ -4301,6 +4503,7 @@ void WHAT_StateCheck(void)
             _WHAT_Tx_Packet.payload[_index++] = lowByte(NETWORK_ALERT_PREEMIE_03);
             _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.heardTempID);  // STEP 1 (Nov 24, 2026): the temp ID from the preemie's search, so members who missed the search can still bind their offers to this attempt.
             _WHAT_Tx_Packet.payload[_index++] = lowByte(gblJoining.heardTempID);
+            WHAT_SecurityAppendAllow(_WHAT_Tx_Packet, gblJoining.heardTempID);
           WHAT_TransmitPacket(_WHAT_Tx_Packet);
         gblScratch.timer1 = millis() + _WHAT_NEW_CHILD_TIME_DELAY; // allow 30 seconds for a network button to be pressed.
        gblMailbox.networkState = WHAT_NEW_CHILD_REQ;  // In alll cases change to the new state.
@@ -4748,6 +4951,7 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // unit could ever offer: the message was never registered on a member,
   // and this check compared against the member's own stale temp ID.
   uint16_t _allowTempID = ((_WHAT_Rx_Packet.payload[_index + 4] * 0x100) + _WHAT_Rx_Packet.payload[_index + 5]);
+  if (!WHAT_SecurityAllowValid(_WHAT_Rx_Packet, _index, _allowTempID)) { gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; return; }
   if (mySourceAddress >= 0xFFFF)
   { // Preemie: the allow must be for MY attempt, and it names my network.
     if (_allowTempID != gblJoining.tempID)
@@ -4990,8 +5194,8 @@ void Rx_ACCEPT_PARENT_06(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)// 1 byte l
       // crosses the air a second time.
         gblJoining.successLampUntil = millis() + 1000;  // SUCCESS INDICATION (Gary, Dec 10, 2026): solid green 1 s on the accepting parent.
         Tx_JOIN_COMPLETE_03(gblNetwork.children[_myChild_available_Index].ChildAddress, mySourceAddress, _WHAT_Rx_Packet.sourceaddress, WHAT_Mix32(_Rx_Offered_Latchkey, _Rx_Confirm_Nonce, (((uint32_t)gblNetwork.panID) << 16) | _WHAT_Rx_Packet.sourceaddress));
-
           WHAT_StoreEEPROM();
+          WHAT_SecurityOnBirth(_WHAT_Rx_Packet.sourceaddress);
       }
       else if ((_myChild_available_Index < ChildMaxIndex)
         && (gblNetwork.children[_myChild_available_Index].ChildAddress == _WHAT_Rx_Packet.sourceaddress)
@@ -5095,6 +5299,7 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // duties and only runs the commit validation below.
   if ((mySourceAddress < 0xFFFF) && (_WHAT_Rx_Packet.sourceaddress != mySourceAddress))
   {
+    WHAT_SecurityOnBirth(_Rx_ChildAddress);
     if ((gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ) || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER) || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER))
     {
       gblJoining.claimPending = false;      // A claim check in flight is moot - the engagement is over.
