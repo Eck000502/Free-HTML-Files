@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26121201   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
+#define WHAT_COMMAND_VERSION 26121701   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
 
 // ***************************
 // TableOfContents:
@@ -345,6 +345,7 @@
 //				** if the current key is the last byte, the new key would be the first byte.
 
 
+#define ROLLING_COUNTER_03 0xF066 // provisional Dec 17, 2026: trailing block [5][F0][66][counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
 #define GET_LOST_CHILDREN_03 0xF064  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
 #define REPLY_LOST_CHILDREN_03 0xF065 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
