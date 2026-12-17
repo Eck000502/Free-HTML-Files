@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121502   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26121701   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -6,6 +6,7 @@
 // TOC C6 radio loop
 // TOC Transmit Message from buffer
 // TOC TX failure handling
+// TOC CSMA backoff
 // TOC Recieve C6 buffer
 // TOC Set the PAN ID to the C6 radio
 // TOC Get the PAN ID from the C6 radio
@@ -74,6 +75,8 @@ static uint8_t _txSeqNext = 0;             // Next 802.15.4 sequence byte; incre
 static uint8_t _txAwaitingSeq = 0;         // Sequence byte of the frame whose outcome the queue is waiting on.
 static bool _txAwaiting = false;           // A frame was handed to the radio and its outcome has not been consumed yet.
 static uint8_t _txFailCount = 0;           // Consecutive CCA-busy failures of the head packet.
+static uint32_t _txBackoffUntil = 0;       // CSMA backoff: do not retry head packet before this millis (Dec 17, 2026).
+static uint32_t _txBackoffSeed = 0;        // LCG state for backoff jitter, stirred by address/micros/seq.
 static uint32_t _txPrintAt = 0;            // Rate limit for the unconditional TX failure prints.
 static uint8_t _txFrame[1 + 9 + NUM_PAYLOAD_BYTES + 2];   // Length byte + 9-byte MAC header + payload + FCS space (hardware fills the FCS).
 static uint8_t _channel = 12;              // WHAT's working channel (the MRF driver sets 12 in its reset walk; here begin() sets it).
@@ -90,6 +93,7 @@ void Mrf24j_begin (uint16_t _myPANID, uint16_t _mySourceAddress)
   Mrf24j_set_channel(12);              // WHAT runs on channel 12, same as the MRF nodes.
   WHAT_set_pan(_myPANID);
   WHAT_set_SourceAddress(_mySourceAddress);
+  _txBackoffSeed ^= ((uint32_t)_mySourceAddress * 2654435761UL) + (uint32_t)micros();  // Address-seeded backoff jitter (Dec 17, 2026).
   Mrf24j_set_promiscuous(true);        // Hear everything on the channel; WHAT filters in software. Also disables auto-ACK, which WHAT does not want.
   esp_ieee802154_set_rx_when_idle(true);   // The receiver re-arms itself after every frame and every transmit - an always-listening node.
   esp_ieee802154_receive();
@@ -144,6 +148,7 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
       if (!_failed)
       {
         _txFailCount = 0;
+        _txBackoffUntil = 0;
         if (gblQueues.txSentIndex != gblQueues.txPendIndex)
         { gblQueues.txSentIndex++; if(gblQueues.txSentIndex >= TX_BUFFER_DEPTH) gblQueues.txSentIndex=0; }
         #ifdef TX_MONITOR
@@ -152,6 +157,16 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
       }
       else if (_error == ESP_IEEE802154_TX_ERR_CCA_BUSY)
       {
+        // TOC CSMA backoff
+        // CSMA BACKOFF (Gary, Dec 17, 2026): CCA was on but retry was
+        // next loop pass, synchronized - units that deferred together
+        // retried together. Now random/address delay, window growing
+        // with consecutive busy results (1,2,4,...32 ms cap), the
+        // unslotted CSMA-CA shape the raw driver leaves to us.
+        _txBackoffSeed = (_txBackoffSeed * 1664525UL) + 1013904223UL
+                       + (uint32_t)micros() + ((uint32_t)_seq << 8);
+        uint8_t _windowMs = (uint8_t)(1UL << ((_txFailCount < 5) ? _txFailCount : 5));
+        _txBackoffUntil = millis() + 1 + ((_txBackoffSeed >> 16) % _windowMs);
         // Channel busy: the frame never radiated, so it stays at the
         // head and retries below. Only a packet that fails over and
         // over is dropped, so the queue cannot wedge on it.
@@ -219,6 +234,7 @@ void Tx_What_Que(void)  // If more that one message is being send, this will sen
     esp_ieee802154_receive();
   }
   if (_txBusy) return;   // One frame in the radio at a time, like the MRF trigger bit.
+  if ((int32_t)(millis() - _txBackoffUntil) < 0) return;   // CSMA backoff window (Dec 17, 2026).
   if (gblQueues.txPendIndex == gblQueues.txSentIndex) return;   // Nothing waiting.
 
   // Build the on-air frame exactly as the MRF driver lays it in its TX
