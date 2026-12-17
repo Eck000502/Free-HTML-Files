@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26121701   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
+#define WHAT_COMMAND_VERSION 26121703   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
 
 // ***************************
 // TableOfContents:
@@ -346,6 +346,10 @@
 
 
 #define ROLLING_COUNTER_03 0xF066 // provisional Dec 17, 2026: trailing block [5][F0][66][counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
+#define SECURITY_KEY_GIVE_03 0xF068 // provisional Dec 17, 2026: directed parent->child, epoch + network key wrapped under latchkey + proof. Never clear.
+#define ADOPTION_ANNOUNCE_03 0xF069 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
+#define ABANDON_ADDRESS_03 0xF06A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
+#define PRIVATE_READDRESS_03 0xF06B // provisional: directed parent->valid child, nonce + wrapped new address/latchkey + proof under old latchkey.
 #define GET_LOST_CHILDREN_03 0xF064  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
 #define REPLY_LOST_CHILDREN_03 0xF065 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
