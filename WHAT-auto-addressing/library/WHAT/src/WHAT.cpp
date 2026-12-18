@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121802
+#define WHAT_NETWORK_VERSION 26121803
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3116,12 +3116,15 @@ void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
   {
     if (gblNetwork.children[_i].ChildAddress != _WHAT_Rx_Packet.sourceaddress) continue;
+    // Eviction flag unconditional (Dec 18, 2026): if the slot was already
+    // unproven (return-from-lost) when the alert landed, valid proof used
+    // to merely clear unproven and eviction waited a full 30 s alert cycle.
+    _st_HijackSlot[_i] = true;
     if (!gblNetwork.childUnproven[_i])
     {
       gblNetwork.childUnproven[_i] = true;
       gblNetwork.childProofNonce[_i] = 0;
       gblNetwork.childProofSentAt[_i] = 0;
-      _st_HijackSlot[_i] = true;
       Serial.println(F("SECURITY BREACH: hijack alert from my child - proof challenge armed"));
     }
   }
