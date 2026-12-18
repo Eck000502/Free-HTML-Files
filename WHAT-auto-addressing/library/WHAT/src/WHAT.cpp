@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121703
+#define WHAT_NETWORK_VERSION 26121801
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4571,6 +4571,12 @@ void WHAT_StateCheck(void)
             _WHAT_Tx_Packet.payload[_index++] = 1;  // This is a value for confirming allowance.
             _WHAT_Tx_Packet.payload[_index++] = highByte(gblJoining.heardTempID);  // STEP 1 (Nov 24, 2026): temp ID echo - the preemie verifies this allow is for ITS attempt.
             _WHAT_Tx_Packet.payload[_index++] = lowByte(gblJoining.heardTempID);
+            // SIGNED ALLOW FIX (Dec 18, 2026 bench): the signing helper
+            // was wired to the ALERT packet only, so every press sent an
+            // unsigned allow and keyed members rejected it (preemie still
+            // joined: it holds no key yet). Sign the ALLOW itself -
+            // epoch+nonce+proof bound to temp ID + presser address.
+            WHAT_SecurityAppendAllow(_WHAT_Tx_Packet, gblJoining.heardTempID);
           WHAT_TransmitPacket(_WHAT_Tx_Packet);
 
             #ifdef CHILD_MONITOR
