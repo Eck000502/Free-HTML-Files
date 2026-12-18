@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121701   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26121801   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -812,7 +812,7 @@ void Loop_SendData(void)
 // TOC Range light
 // RANGE TEST (Gary, Dec 10, 2026): each CMD_COLOR00_05 heard from the
 // beacon paints the onboard pixel that color (RGB565 expanded). While
-// colors keep changing every 250 ms the unit is in range; frozen or
+// colors keep changing every 500 ms the unit is in range; frozen or
 // back to the network light means out of range. The override holds
 // 1 s past the last color heard, then the network light resumes.
 void Loop_RangeLight(void)
@@ -840,7 +840,7 @@ void Loop_RangeLight(void)
 
 // TOC Range beacon
 // RANGE LINK (Gary, Dec 10, 2026; comment corrected Dec 12, 2026):
-// broadcast CMD_COLOR every 250 ms - information, never directed -
+// broadcast CMD_COLOR every 500 ms (Gary, Dec 18, 2026: slower light change) - information, never directed -
 // so linked units indicate each other both ways. Receivers gate on
 // their own explicit RGB entry.
 void Loop_RangeBeacon(void)
@@ -850,11 +850,11 @@ void Loop_RangeBeacon(void)
   static const uint16_t _colors[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
   if (millis() < _st_next) return;
   if (gblMailbox.networkButton || (gblMailbox.networkState != WHAT_NET_ALIVE)) return;  // ritual in progress - stay quiet
-  // Address phase offset (Gary, Dec 17, 2026): identical 250 ms timers
+  // Address phase offset (Gary, Dec 17, 2026): identical 500 ms timers
   // phase-align units booted together; offset by address so color
   // broadcasts separate inside the period.
-  _st_next = ((millis() / 250UL) + 1UL) * 250UL + ((mySourceAddress & 0x0F) * 13UL);
-  if (_st_next <= millis()) _st_next += 250UL;
+  _st_next = ((millis() / 500UL) + 1UL) * 500UL + ((mySourceAddress & 0x0F) * 27UL);
+  if (_st_next <= millis()) _st_next += 500UL;
 
   // INFORMATION, NOT COMMAND (Gary, Dec 10, 2026): a color is
   // broadcast information, never destination-specific. Receivers use
