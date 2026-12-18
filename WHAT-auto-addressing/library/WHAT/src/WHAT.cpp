@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121801
+#define WHAT_NETWORK_VERSION 26121802
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4208,6 +4208,7 @@ void WHAT_StateCheck(void)
             gblNetwork.parentProofNonce = 0;
             WHAT_StoreEEPROM();
             gblJoining.successLampUntil = millis() + 1000;  // SUCCESS INDICATION (Gary, Dec 10, 2026): solid green 1 s on the joining child.
+            gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; // BLUE/GREEN LINGER FIX (Dec 18, 2026): my own allow is spent at commit - left latched, NET_ALIVE allow-engaged the newborn into offering 0012 and sitting blue/green 60 s.
             gblJoining.replaceIntent = false;        // PROPOSED (Nov 25, 2026): the intent ends at the join - this device is a member now (an ordinary member, or the replacement for a lost child; either way the offer it took has been honored).
             gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): likewise, the taken-offer marker has done its work.
             // PROPOSED trial (Nov 25, 2026): Gary asked for the assigned address
@@ -4283,6 +4284,7 @@ void WHAT_StateCheck(void)
               gblMailbox.networkStateColor = WHAT_LIGHT_OFF;
                gblRxFlags.f_REQUEST_ACK_03 = false;          // Clear the message flag so only new messages will be used.
               gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false; // Clear the message flag so only new messages will be used.
+              gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false; // BLUE/GREEN LINGER FIX (Dec 18, 2026): entering NetAlive fresh - an allow latched by the finished attempt (newborn heard its own allow as a preemie; presser heard its repeat) must not allow-engage NET_ALIVE into a phantom offer.
               #ifdef __WHAT_FULLLINK_h
                 gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03 = false; // Mark the reception flag as used so it is not duplicated.
               #endif
@@ -5306,8 +5308,14 @@ void Rx_NETWORK_JOIN_COMPLETE_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   if ((mySourceAddress < 0xFFFF) && (_WHAT_Rx_Packet.sourceaddress != mySourceAddress))
   {
     WHAT_SecurityOnBirth(_Rx_ChildAddress);
-    if ((gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ) || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER) || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER))
+    if ((gblMailbox.networkState == WHAT_PRE_NEW_CHILD_REQ) || (gblMailbox.networkState == WHAT_NEW_CHILD_REQ) || (gblMailbox.networkState == WHAT_NEW_CHILD_ALLOWED) || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER) || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER))
     {
+      // BLUE/GREEN LINGER FIX (Dec 18, 2026 bench): the allow flag
+      // latched by a repeated allow during the engagement was never
+      // cleared here, so NET_ALIVE allow-engage re-fired on the stale
+      // flag after stand-down - presser offered again and sat
+      // blue/green a full 60 s. The attempt is born; its allow is spent.
+      gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false;
       gblJoining.claimPending = false;      // A claim check in flight is moot - the engagement is over.
       gblJoining.claimPassed = false;
       gblJoining.replaceOffer = false;      // Mirror the offer-timeout cleanup: no stale arming survives the engagement.
