@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122108   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122109   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -114,18 +114,15 @@ void drawTile(int idx) {
   // v26122105 failed to compile on it - do not re-add.)
   gfx->setTextSize(2);
   const char *sp = strchr(t.name, ' ');
-  if (sp && (int)(sp - t.name) <= 9) {
-    gfx->setCursor(x + 8, y + 8);
-    for (const char *c = t.name; c < sp; c++) gfx->write((uint8_t)*c);
+  // Two lines at size 2, each truncated to what fits (9 chars).
+  const char *line2 = sp ? sp + 1 : "";
+  int len1 = sp ? (int)(sp - t.name) : (int)strlen(t.name);
+  if (len1 > 9) len1 = 9;
+  gfx->setCursor(x + 8, y + 8);
+  for (int i = 0; i < len1; i++) gfx->write((uint8_t)t.name[i]);
+  if (line2[0]) {
     gfx->setCursor(x + 8, y + 26);
-    gfx->print(sp + 1);
-  } else if (strlen(t.name) <= 9) {
-    gfx->setCursor(x + 8, y + 8);
-    gfx->print(t.name);
-  } else {                            // long single word: size 1
-    gfx->setTextSize(1);
-    gfx->setCursor(x + 8, y + 12);
-    gfx->print(t.name);
+    for (int i = 0; i < 9 && line2[i]; i++) gfx->write((uint8_t)line2[i]);
   }
   gfx->setTextSize(3);
   gfx->setCursor(x + 8, y + 48);
@@ -171,7 +168,7 @@ void setup() {
   pinMode(BOOT_BTN, INPUT_PULLUP);
   ledcAttach(LCD_BL, 5000, 8);
   setBacklight(false);
-  neopixelWrite(RGB_LED, 32, 0, 0);   // aura: R/G swapped on this board (v07 green came out red)
+  neopixelWrite(RGB_LED, 0, 0, 0);   // aura OFF: assignable output, NOT network light (Gary Dec 21)
 
   if (!gfx->begin(80000000)) {
     Serial.println("LCD begin failed");
