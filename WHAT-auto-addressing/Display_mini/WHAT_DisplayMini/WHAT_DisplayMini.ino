@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122112   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122113   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -140,7 +140,7 @@ void drawTile(int idx) {
     gfx->setCursor(x + 8, y + 26);
     for (int i = 0; i < 9 && line2[i]; i++) gfx->write((uint8_t)line2[i]);
   }
-  gfx->setTextSize(3);
+  gfx->setTextSize(strlen(value) > 6 ? 2 : 3);   // long state words fit
   gfx->setCursor(x + 8, y + 48);
   gfx->print(value);
 }
@@ -278,7 +278,7 @@ void setup() {
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
-  Serial.printf("WHAT_DisplayMini slice1 v%d ready\n", WHAT_DISPLAYMINI_VERSION);
+  Serial.printf("WHAT_DisplayMini slice2 v%d ready\n", WHAT_DISPLAYMINI_VERSION);
 }
 
 // TOC Loop
@@ -303,7 +303,11 @@ void loop() {
     }
   }
 
-  if (screenOn && now - lastActivityMs > BLANK_AFTER_MS) {
+  // No blanking during MAC operations (Gary Dec 21): only a settled
+  // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
+  bool macBusy = (gblMailbox.networkState != WHAT_NET_ALIVE) ||
+                 gblMailbox.childLost || gblMailbox.parentLost;
+  if (screenOn && !macBusy && now - lastActivityMs > BLANK_AFTER_MS) {
     screenOn = false;
     setBacklight(false);
     Serial.println("blanked");
