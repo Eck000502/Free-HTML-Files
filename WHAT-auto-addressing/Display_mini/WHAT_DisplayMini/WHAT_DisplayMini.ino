@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122106   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122107   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -116,7 +116,7 @@ void drawTile(int idx) {
   const char *sp = strchr(t.name, ' ');
   if (sp && (int)(sp - t.name) <= 9) {
     gfx->setCursor(x + 8, y + 8);
-    gfx->write((const uint8_t *)t.name, sp - t.name);
+    for (const char *c = t.name; c < sp; c++) gfx->write((uint8_t)*c);
     gfx->setCursor(x + 8, y + 26);
     gfx->print(sp + 1);
   } else if (strlen(t.name) <= 9) {
