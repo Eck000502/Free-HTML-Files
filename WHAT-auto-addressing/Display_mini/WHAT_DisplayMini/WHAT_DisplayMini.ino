@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122110   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122111   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -225,19 +225,6 @@ void loop() {
         handleButton(false);
       }
     }
-  }
-  // Aura channel test (v10): cycle R,G,B,off 1 s each. If the aura
-  // never changes, GPIO8 is not reaching the LED and the red was
-  // the factory's last color, retained.
-  static unsigned long auraMs = 0;
-  static int auraStep = 0;
-  if (now - auraMs > 1000) {
-    auraMs = now;
-    auraStep = (auraStep + 1) % 4;
-    if (auraStep == 0) { neopixelWrite(RGB_LED, 64, 0, 0); Serial.println("aura R"); }
-    if (auraStep == 1) { neopixelWrite(RGB_LED, 0, 64, 0); Serial.println("aura G"); }
-    if (auraStep == 2) { neopixelWrite(RGB_LED, 0, 0, 64); Serial.println("aura B"); }
-    if (auraStep == 3) { neopixelWrite(RGB_LED, 0, 0, 0);  Serial.println("aura off"); }
   }
   delay(10);
 }
