@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122113   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122114   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -293,8 +293,9 @@ void loop() {
       gblMailbox.childLost != _lastAmber || gblMailbox.parentLost != _lastSilver) {
     _lastState = gblMailbox.networkState; _lastColor = gblMailbox.networkStateColor;
     _lastAmber = gblMailbox.childLost; _lastSilver = gblMailbox.parentLost;
-    Serial.printf("net state %d color %d amber %d silver %d word %s\n",
-                  (int)_lastState, (int)_lastColor, _lastAmber, _lastSilver, netStateWord());
+    Serial.printf("net state %d color %d amber %d silver %d word %s addr %04X\n",
+                  (int)_lastState, (int)_lastColor, _lastAmber, _lastSilver, netStateWord(),
+                  mySourceAddress);
     if (_lastAmber || _lastSilver) {   // Amber/Silver wake + show Settings
       if (!screenOn) { screenOn = true; setBacklight(true); }
       lastActivityMs = now; page = 2; drawScreen();
