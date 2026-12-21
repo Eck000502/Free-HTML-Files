@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122111   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122112   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -8,9 +8,17 @@
 // TOC Handle button
 // TOC Setup
 // TOC Loop
+// TOC WHAT member
+// TOC Virtual button
 // ***************************
 
-// WHAT_DisplayMini slice 1 (Dec 21, 2026): HARDWARE PROOF ONLY.
+// WHAT_DisplayMini slice 2 (Dec 21, 2026): WHAT MEMBER.
+// Normal member via library mailbox; network light rendered on
+// screen (Network tile, words+colors); serial virtual button
+// a=abandon x=replace-ready n=network press h=help (Gary Dec 21:
+// BOOT generally unused until touch boards arrive; network button
+// target is the touch screen). Aura = assignable RGB output.
+// Slice 1 hardware proof (below) closed Dec 21, 2026.
 // Board identity corrected Dec 21: Gary's boards (2 of them) are the
 // NON-touch Waveshare ESP32-C6-LCD-1.47 - ST7789 panel, RGB aura LED
 // on GPIO8, no touch controller. (The Touch-LCD-1.47 is a different
@@ -24,7 +32,8 @@
 // BUILD SETTINGS (Arduino IDE):
 //   Board: "ESP32C6 Dev Module", USB CDC On Boot: Enabled
 //   Serial Monitor: 115200 baud
-//   Library: "GFX Library for Arduino" (Library Manager)
+//   Library: "GFX Library for Arduino" (Library Manager) + WHAT
+//   library copied to Arduino libraries folder (base 26121803)
 //
 // WHAT TO SCORE (report each):
 //   1. Tiles replace the factory screen; text upright/readable.
@@ -38,6 +47,9 @@
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
+#define WHAT_RADIO_ESP32C6
+#include <WHAT.h>
+#include <WHAT_Command.h>
 
 // TOC Pin assignments
 // Non-touch ESP32-C6-LCD-1.47 (Waveshare docs):
@@ -80,7 +92,7 @@ Tile pages[3][4] = {
     {"Add Page", "", false} }
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
-int page = 0;
+int page = 2;   // pre-membership default: Settings (deck ruling)
 bool kitchenOn = true;
 
 bool screenOn = true;
@@ -93,6 +105,8 @@ unsigned long lastActivityMs = 0;
 #define TILE_H  82
 
 // TOC Draw screen
+const char *netStateWord(void);   // defined in WHAT member section
+uint16_t netLampColor(void);
 void drawTile(int idx) {
   int col = idx % 2, row = idx / 2;
   int x = 2 + col * (TILE_W + 4);
@@ -106,6 +120,8 @@ void drawTile(int idx) {
   else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
   else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
   uint16_t fg = 0xFFFF;
+  const char *value = t.value;
+  if (page == 2 && idx == 2) { bg = netLampColor(); value = netStateWord(); }
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -126,7 +142,7 @@ void drawTile(int idx) {
   }
   gfx->setTextSize(3);
   gfx->setCursor(x + 8, y + 48);
-  gfx->print(t.value);
+  gfx->print(value);
 }
 
 void drawScreen() {
@@ -160,6 +176,82 @@ void handleButton(bool longPress) {
   }
 }
 
+// TOC WHAT member
+#define APP_LINK_ENTRIES 32
+#define APP_RGB_ENDPOINT (NUM_OUTPUTS + 0)
+static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
+bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
+{
+  return (_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05) && (_channel == 1);
+}
+void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t, uint16_t _command, uint8_t, uint16_t _value, uint8_t)
+{
+  if ((_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05))
+    neopixelWrite(RGB_LED, ((_value >> 11) & 0x1F) << 3,
+                  ((_value >> 5) & 0x3F) << 2, (_value & 0x1F) << 3);
+}
+const char *netStateWord(void)
+{
+  if (gblMailbox.parentLost) return "SILVER";
+  if (gblMailbox.childLost) return "AMBER";
+  switch (gblMailbox.networkState) {
+    case WHAT_NET_ALIVE: return "Alive";
+    case WHAT_PREEMIE_NETWORK_SEARCH:
+    case WHAT_PRE_PREEMIE_NETWORK_SEARCH: return "Preemie";
+    case WHAT_NETWORK_SEEN:
+    case WHAT_NETWORK_SEEN_WAIT: return "Seen";
+    case WHAT_NETWORK_CREATING: return "Founding";
+    case WHAT_NETWORK_JOINING: return "Joining";
+    default: return "Net...";
+  }
+}
+uint16_t netLampColor(void)
+{
+  uint8_t b = gblMailbox.networkStateBrightness;
+  switch (gblMailbox.networkStateColor) {
+    case WHAT_LIGHT_RED:   return ((uint16_t)(b >> 3) << 11);
+    case WHAT_LIGHT_GREEN: return ((uint16_t)(b >> 2) << 5);
+    case WHAT_LIGHT_BLUE:  return (b >> 3);
+    case WHAT_LIGHT_WHITE: return 0xFFFF;
+    case WHAT_LIGHT_YELLOW:return ((uint16_t)(b >> 3) << 11) | ((uint16_t)((b * 40 / 100) >> 2) << 5);
+    default: return 0x2104;
+  }
+}
+
+// TOC Virtual button
+bool gblVirtualButtonDown = false;
+static uint8_t _abandonStep = 0;
+static unsigned long _abandonAt = 0;
+static unsigned long _pressUntil = 0;
+void Loop_VirtualButton(void)
+{
+  unsigned long now = millis();
+  if (_abandonStep != 0 && now >= _abandonAt) {
+    _abandonStep++; _abandonAt = now + 800;
+    if (_abandonStep == 2) gblVirtualButtonDown = false;
+    else if (_abandonStep == 3) gblVirtualButtonDown = true;
+    else { gblVirtualButtonDown = false; _abandonStep = 0; }
+  }
+  if (_pressUntil && now >= _pressUntil) { gblVirtualButtonDown = false; _pressUntil = 0; }
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == 'a' || c == 'A') {
+      gblVirtualButtonDown = true;
+      if (WHAT_RequestPreemieReset()) { _abandonStep = 1; _abandonAt = now + 800;
+        Serial.println(F("Abandon: hold-release-press playing")); }
+      else { gblVirtualButtonDown = false; Serial.println(F("Abandon: already preemie")); }
+    } else if (c == 'x' || c == 'X') {
+      Serial.println(WHAT_RequestReplaceReady() ? F("Replace-ready") : F("Replace-ready refused"));
+    } else if (c == 'n' || c == 'N') {
+      gblVirtualButtonDown = true; _pressUntil = now + 800;
+      Serial.println(F("Network press (800 ms)"));
+    } else if (c == 'h' || c == 'H' || c == '?') {
+      Serial.println(F("Virtual button: a=abandon x=replace-ready n=network press h=help"));
+    }
+  }
+  gblMailbox.networkButton = gblVirtualButtonDown;
+}
+
 // TOC Setup
 void setup() {
   Serial.begin(115200);
@@ -177,6 +269,12 @@ void setup() {
   gfx->setRotation(1);        // landscape 320x172
   gfx->invertDisplay(true);
 
+  { WHAT_AbilitiesBuilder ab;
+    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, 1).apply(); }
+  WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
+  WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
+  WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
+  WHAT_begin();
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
@@ -186,6 +284,24 @@ void setup() {
 // TOC Loop
 void loop() {
   unsigned long now = millis();
+  Loop_VirtualButton();
+  Loop_WHAT();
+  static WHAT_State _lastState = WHAT_STARTUP;
+  static WHAT_LedColor _lastColor = WHAT_LIGHT_OFF;
+  static bool _lastAmber = false, _lastSilver = false;
+  if (gblMailbox.networkState != _lastState || gblMailbox.networkStateColor != _lastColor ||
+      gblMailbox.childLost != _lastAmber || gblMailbox.parentLost != _lastSilver) {
+    _lastState = gblMailbox.networkState; _lastColor = gblMailbox.networkStateColor;
+    _lastAmber = gblMailbox.childLost; _lastSilver = gblMailbox.parentLost;
+    Serial.printf("net state %d color %d amber %d silver %d word %s\n",
+                  (int)_lastState, (int)_lastColor, _lastAmber, _lastSilver, netStateWord());
+    if (_lastAmber || _lastSilver) {   // Amber/Silver wake + show Settings
+      if (!screenOn) { screenOn = true; setBacklight(true); }
+      lastActivityMs = now; page = 2; drawScreen();
+    } else if (screenOn && page == 2) {
+      drawTile(2);                     // NetAlive etc: update in place, never wake
+    }
+  }
 
   if (screenOn && now - lastActivityMs > BLANK_AFTER_MS) {
     screenOn = false;
