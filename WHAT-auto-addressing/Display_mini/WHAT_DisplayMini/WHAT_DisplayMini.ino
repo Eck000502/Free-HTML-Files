@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122107   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122108   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -75,9 +75,9 @@ Tile pages[3][4] = {
     {"Bedroom Light", "OFF", false},
     {"Freezer", "30F", false} },
   { {"Set Alerts", "", false},
-    {"Make Connections", "", false},
-    {"Network Button", "grey", false},
-    {"Add Monitor Page", "", false} }
+    {"Make Links", "", false},
+    {"Network", "grey", false},
+    {"Add Page", "", false} }
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 0;
@@ -171,7 +171,7 @@ void setup() {
   pinMode(BOOT_BTN, INPUT_PULLUP);
   ledcAttach(LCD_BL, 5000, 8);
   setBacklight(false);
-  neopixelWrite(RGB_LED, 0, 32, 0);   // dim green aura = alive
+  neopixelWrite(RGB_LED, 32, 0, 0);   // aura: R/G swapped on this board (v07 green came out red)
 
   if (!gfx->begin(80000000)) {
     Serial.println("LCD begin failed");
