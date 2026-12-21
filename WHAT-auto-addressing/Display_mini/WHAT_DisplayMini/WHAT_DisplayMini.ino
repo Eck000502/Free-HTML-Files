@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122105   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122106   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -38,7 +38,6 @@
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
-#include <Fonts/FreeSansBold9pt7b.h>   // larger tile names
 
 // TOC Pin assignments
 // Non-touch ESP32-C6-LCD-1.47 (Waveshare docs):
@@ -110,13 +109,26 @@ void drawTile(int idx) {
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
-  gfx->setFont(&FreeSansBold9pt7b);   // names larger (Gary Dec 21)
-  gfx->setTextSize(1);
-  gfx->setCursor(x + 8, y + 22);
-  gfx->print(t.name);
-  gfx->setFont(NULL);                 // back to built-in for values
+  // Names larger (Gary Dec 21): built-in font at size 2, wrapped at
+  // the space into two lines. (GFX Library ships no FreeSans header;
+  // v26122105 failed to compile on it - do not re-add.)
+  gfx->setTextSize(2);
+  const char *sp = strchr(t.name, ' ');
+  if (sp && (int)(sp - t.name) <= 9) {
+    gfx->setCursor(x + 8, y + 8);
+    gfx->write((const uint8_t *)t.name, sp - t.name);
+    gfx->setCursor(x + 8, y + 26);
+    gfx->print(sp + 1);
+  } else if (strlen(t.name) <= 9) {
+    gfx->setCursor(x + 8, y + 8);
+    gfx->print(t.name);
+  } else {                            // long single word: size 1
+    gfx->setTextSize(1);
+    gfx->setCursor(x + 8, y + 12);
+    gfx->print(t.name);
+  }
   gfx->setTextSize(3);
-  gfx->setCursor(x + 8, y + 40);
+  gfx->setCursor(x + 8, y + 48);
   gfx->print(t.value);
 }
 
