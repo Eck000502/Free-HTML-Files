@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122102   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -59,7 +59,7 @@
 
 #define BLANK_AFTER_MS 20000UL
 
-Arduino_DataBus *bus = new Arduino_HWSPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI);
+Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, -1 /*MISO*/);
 Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       false /*IPS*/, 172, 320,
                                       34, 0, 34, 0);
@@ -251,7 +251,7 @@ void setup() {
   pinMode(SD_CS, OUTPUT); digitalWrite(SD_CS, HIGH);
   pinMode(LCD_BL, OUTPUT); digitalWrite(LCD_BL, LOW);
 
-  if (!gfx->begin()) {
+  if (!gfx->begin(80000000)) {
     Serial.println("LCD begin failed");
     while (true) delay(1000);
   }
