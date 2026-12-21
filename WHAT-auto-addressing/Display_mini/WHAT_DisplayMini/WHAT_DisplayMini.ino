@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122104   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122105   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -38,6 +38,7 @@
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
+#include <Fonts/FreeSansBold9pt7b.h>   // larger tile names
 
 // TOC Pin assignments
 // Non-touch ESP32-C6-LCD-1.47 (Waveshare docs):
@@ -109,11 +110,13 @@ void drawTile(int idx) {
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
+  gfx->setFont(&FreeSansBold9pt7b);   // names larger (Gary Dec 21)
   gfx->setTextSize(1);
-  gfx->setCursor(x + 8, y + 10);
+  gfx->setCursor(x + 8, y + 22);
   gfx->print(t.name);
+  gfx->setFont(NULL);                 // back to built-in for values
   gfx->setTextSize(3);
-  gfx->setCursor(x + 8, y + 34);
+  gfx->setCursor(x + 8, y + 40);
   gfx->print(t.value);
 }
 
@@ -183,22 +186,34 @@ void loop() {
 
   // BOOT button with simple debounce + short/long discrimination.
   static bool btnDown = false;
+  static bool longFired = false;
   static unsigned long downMs = 0;
   bool down = (digitalRead(BOOT_BTN) == LOW);
   if (down && !btnDown) {
     btnDown = true;
+    longFired = false;
     downMs = now;
+  } else if (down && btnDown && !longFired && now - downMs > 600) {
+    longFired = true;                      // fire while still held
+    lastActivityMs = now;
+    if (!screenOn) {
+      screenOn = true;
+      setBacklight(true);
+      Serial.println("woke (press ignored)");
+    } else {
+      handleButton(true);
+    }
   } else if (!down && btnDown) {
     btnDown = false;
     unsigned long held = now - downMs;
-    if (held > 40) {                       // ignore bounce
+    if (!longFired && held > 40) {         // short press, ignore bounce
       lastActivityMs = now;
       if (!screenOn) {                     // wake press is ignored
         screenOn = true;
         setBacklight(true);
         Serial.println("woke (press ignored)");
       } else {
-        handleButton(held > 600);
+        handleButton(false);
       }
     }
   }
