@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122103   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122104   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -88,8 +88,8 @@ unsigned long lastActivityMs = 0;
 
 // Layout (landscape 320x172): arrow column on the right (drawn for
 // the future touch version; BOOT button drives it for now).
-#define ARROW_X 274
-#define TILE_W  133
+#define ARROW_X 254
+#define TILE_W  123
 #define TILE_H  82
 
 // TOC Draw screen
@@ -98,8 +98,14 @@ void drawTile(int idx) {
   int x = 2 + col * (TILE_W + 4);
   int y = 2 + row * (TILE_H + 4);
   Tile &t = pages[page][idx];
-  uint16_t bg = t.grey ? 0x4208 : 0x19A7;
-  uint16_t fg = t.grey ? 0xBDF7 : 0xFFFF;
+  // Color language (mock): green=on, amber=open/alert-ish,
+  // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
+  uint16_t bg = 0x19A7;                       // default blue
+  if (t.grey) bg = 0x7BEF;                    // silent grey
+  else if (strcmp(t.value, "ON") == 0) bg = 0x2544;    // green
+  else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
+  else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
+  uint16_t fg = 0xFFFF;
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -114,10 +120,10 @@ void drawTile(int idx) {
 void drawScreen() {
   gfx->fillScreen(0x0000);
   for (int i = 0; i < 4; i++) drawTile(i);
-  gfx->fillRoundRect(ARROW_X, 2, 44, TILE_H, 8, 0x2945);
-  gfx->fillRoundRect(ARROW_X, 88, 44, TILE_H, 8, 0x2945);
-  gfx->fillTriangle(ARROW_X + 22, 22, ARROW_X + 8, 58, ARROW_X + 36, 58, 0xFFFF);
-  gfx->fillTriangle(ARROW_X + 22, 150, ARROW_X + 8, 114, ARROW_X + 36, 114, 0xFFFF);
+  gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
+  gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
+  gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
+  gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
   Serial.printf("page %d (%s)\n", page, pageNames[page]);
 }
 
