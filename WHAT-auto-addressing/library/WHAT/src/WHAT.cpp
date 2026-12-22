@@ -638,7 +638,19 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
     if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
     uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
-    if (!_always && (_e.lastValue == _byteValue) && (_command != CMD_COLOR00_05)) continue;
+    if (!_always && (_e.lastValue == _byteValue) && (_command != CMD_COLOR00_05))
+    {
+      // FRESHNESS (Gary, Dec 22, 2026): every message matching the
+      // link table refreshes the receiver's timeout, changed or not.
+      // Deliver the standing value to the match routine WITHOUT
+      // re-running toggle/target mutation, so outputs cannot
+      // double-flip and displays can keep their grey timer honest.
+      uint16_t _standing = _value;
+      if (_e.output < NUM_OUTPUTS) _standing = _linkTargetState[_e.output];
+      else if (_e.flags & LINK_ENTRY_FLAG_INVERT) _standing = 100 - _byteValue;
+      if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _standing, _e.flags);
+      continue;
+    }
     _e.lastValue = _byteValue;
     uint16_t _deliver = _value;
     if (_e.output < NUM_OUTPUTS)
