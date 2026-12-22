@@ -359,13 +359,19 @@ function outputKinds(rec){
     var label = kind === "FET" ? "PWM FET" : (kind === "TRIAC" ? "TRIAC" : "Digital Output");
     for (var i = 0; i < primary; i++) out.push({ idx: out.length, kind: kind, label: label + " " + (i + 1) });
   }
-  for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: out.length, kind: "LED", label: "LED " + (l + 1) });
-  for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: out.length, kind: "RGB", label: "RGB " + (r + 1) });
+  // Endpoint numbering (Gary, Dec 22, 2026): LED/RGB/DISP endpoints
+  // sit after the fixed primary bank (NUM_OUTPUTS = 3) even when a
+  // device declares no primary outputs - DisplayMini aura is
+  // endpoint 3, tiles from 4. Compact numbering wrote RGB links to
+  // output 0, which the app rightly rejected.
+  var bankBase = Math.max(primary, 3);
+  for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: bankBase + l, kind: "LED", label: "LED " + (l + 1) });
+  for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: bankBase + abilityCount(rec, 4) + r, kind: "RGB", label: "RGB " + (r + 1) });
   // Display endpoints (Gary, Dec 14, 2026): DISP count appends after
   // RGB. A display is a configurable sink that may show input streams
   // and output-state streams alike; the app renders meaning. A
   // virtual button is a SOURCE, never an output endpoint.
-  for (var d = 0; d < abilityCount(rec, 10); d++) out.push({ idx: out.length, kind: "Display", label: "Display " + (d + 1) });
+  for (var d = 0; d < abilityCount(rec, 10); d++) out.push({ idx: bankBase + abilityCount(rec, 4) + abilityCount(rec, 5) + d, kind: "Display", label: "Display " + (d + 1) });
   if (!out.length){
     for (var u = 0; u < 3; u++) out.push({ idx: u, kind: "FET", label: "Output " + (u + 1) });
   }
