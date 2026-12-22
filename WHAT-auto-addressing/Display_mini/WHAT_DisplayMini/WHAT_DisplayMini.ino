@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122203   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122204   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -90,7 +90,7 @@ struct Tile {
 };
 Tile tiles[TILE_PAGES * 4] = {
   {"Founder PWM1", "--", true, 0},     // TEMPORARY hard link (below)
-  {"Not Bound", "", false, 0},
+  {"Founder Out1", "--", true, 0},    // TEMPORARY hard link (below)
   {"Not Bound", "", false, 0},
   {"Not Bound", "", false, 0},
   {"Not Bound", "", false, 0},
@@ -196,7 +196,8 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t
   if ((_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05) && (_channel == 1))
     return true;
   if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 16) {
-    return (_command == CMD_PWM01_04) || (_command == CMD_DIG01_04) ||
+    return (_command == CMD_PWM01_04) || (_command == REPLY_PWM01_04) ||
+           (_command == CMD_DIG01_04) || (_command == REPLY_DIG01_04) || (_command == REPLY_FET01_04) ||
            (_command == CMD_FET01_04) || (_command == CMD_LIGHTS01_04) ||
            (_command == CMD_TRIAC01_04) || (_command == TEMPERATURE01_DEG_F_03);
   }
@@ -214,7 +215,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     Tile &tile = tiles[ti];
     tile.bound = true;
     tile.lastHeardMs = millis();      // freshness: every match refreshes
-    if (_command == CMD_PWM01_04 || _command == CMD_TRIAC01_04)
+    if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 || _command == CMD_TRIAC01_04)
       snprintf(tile.value, 16, "%u%%", _value);
     else if (_command == TEMPERATURE01_DEG_F_03)
       snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
@@ -313,6 +314,7 @@ void setup() {
   // tile 0 monitors founder 0000 PWM channel 1. Remove when
   // configurator/setup-page binding lands.
   WHAT_LinkAdd(TILE_ENDPOINT_BASE + 0, 0x0000, CMD_PWM01_04, 1, 0);
+  WHAT_LinkAdd(TILE_ENDPOINT_BASE + 1, 0x0000, REPLY_PWM01_04, 1, 0);
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
