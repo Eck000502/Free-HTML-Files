@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26121801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122201   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -754,10 +754,13 @@ void Loop_SimulatedInputs(void)
 // TOC Send data
 void Loop_SendData(void)
 {
-  // Identical to the Nano example: joined-only gate, send-on-change
-  // with slow refresh, three CMD_PWM01_04 blocks in one broadcast.
+  // Joined-only gate, send-on-change with slow refresh. Inputs AND
+  // outputs in a SINGLE transmit (Gary, Dec 22, 2026): three
+  // CMD_PWM01_04 input blocks + three REPLY_PWM01_04 output-state
+  // blocks, so indicators can verify the output actually moved.
   static unsigned long _transmit_delay = millis();
   static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;
+  static uint8_t _st_sentO1 = 0xFF, _st_sentO2 = 0xFF, _st_sentO3 = 0xFF;
   static unsigned long _st_lastSendAt = 0;
 
   if(_transmit_delay <= millis())
@@ -778,9 +781,11 @@ void Loop_SendData(void)
     uint8_t _pwm1 = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
     uint8_t _pwm2 = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
     uint8_t _pwm3 = (uint8_t)constrain(((uint32_t)analog_mV3 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
-    bool _moved = (abs((int)_pwm1 - (int)_st_sent1) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm2 - (int)_st_sent2) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm3 - (int)_st_sent3) >= SEND_ON_CHANGE_PERCENT);
+    bool _moved = (abs((int)_pwm1 - (int)_st_sent1) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm2 - (int)_st_sent2) >= SEND_ON_CHANGE_PERCENT) || (abs((int)_pwm3 - (int)_st_sent3) >= SEND_ON_CHANGE_PERCENT)
+               || (PWM_OUT_1 != _st_sentO1) || (PWM_OUT_2 != _st_sentO2) || (PWM_OUT_3 != _st_sentO3);
     if (!_moved && ((millis() - _st_lastSendAt) < TRANSMIT_REFRESH)) return;
     _st_sent1 = _pwm1; _st_sent2 = _pwm2; _st_sent3 = _pwm3; _st_lastSendAt = millis();
+    _st_sentO1 = PWM_OUT_1; _st_sentO2 = PWM_OUT_2; _st_sentO3 = PWM_OUT_3;
 
     _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in1 message block
     _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
@@ -799,6 +804,20 @@ void Loop_SendData(void)
     _WHAT_Tx_Packet.payload[_index++] = 3;
     _WHAT_Tx_Packet.payload[_index++] = _pwm3;
     uint8_t _sent3 = _pwm3;
+
+    // Output state, same transmit (REPLY family = value confirmation)
+    _WHAT_Tx_Packet.payload[_index++] = 4;
+    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
+    _WHAT_Tx_Packet.payload[_index++] = 1;
+    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_1;
+    _WHAT_Tx_Packet.payload[_index++] = 4;
+    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
+    _WHAT_Tx_Packet.payload[_index++] = 2;
+    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_2;
+    _WHAT_Tx_Packet.payload[_index++] = 4;
+    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
+    _WHAT_Tx_Packet.payload[_index++] = 3;
+    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_3;
 
     _WHAT_Tx_Packet.payload[0] = _index; // The total payload length is captured in the first byte of the payload.
 
