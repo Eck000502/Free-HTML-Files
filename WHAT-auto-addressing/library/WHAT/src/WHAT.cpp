@@ -701,6 +701,32 @@ static void __attribute__((noinline)) _LinkDecodeMask(WHAT_Packet& _pkt, uint8_t
                   _always);
 }
 static void Rx_CMD_DIG01_04(WHAT_Packet _pkt, uint8_t _index) { _LinkDecodeMask(_pkt, _index, CMD_DIG01_04, 0, false); }
+// OUTPUT STATE (Gary, Dec 22, 2026): REPLY family broadcasts confirm
+// what an output is actually doing, so indicators/virtual buttons
+// can verify effect (X-way truth). Same link-table gating.
+static void Rx_REPLY_PWM01_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if (_pkt.destination != 0xFFFF) return;
+  _LinkDecode(_pkt.sourceaddress, REPLY_PWM01_04, _pkt.payload[_index + 2], _pkt.payload[_index + 3], false);
+}
+static void Rx_REPLY_DIG01_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if (_pkt.destination != 0xFFFF) return;
+  uint8_t _mask = _pkt.payload[_index + 2];
+  for (uint8_t _ch = 1; _ch <= 8; _ch++)
+    if (_mask & (1 << (_ch - 1)))
+      _LinkDecode(_pkt.sourceaddress, REPLY_DIG01_04, _ch,
+                  ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0), false);
+}
+static void Rx_REPLY_FET01_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if (_pkt.destination != 0xFFFF) return;
+  uint8_t _mask = _pkt.payload[_index + 2];
+  for (uint8_t _ch = 1; _ch <= 8; _ch++)
+    if (_mask & (1 << (_ch - 1)))
+      _LinkDecode(_pkt.sourceaddress, REPLY_FET01_04, _ch,
+                  ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0), false);
+}
 static void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
 {
   _LinkDecodeMask(_pkt, _index, CMD_COLOR00_05,
@@ -1167,6 +1193,9 @@ void WHAT_begin(void)
       {0xFFFF, &holdingFunction},
       {CMD_PWM01_04, &Rx_CMD_PWM01_04},
       {CMD_DIG01_04, &Rx_CMD_DIG01_04},
+      {REPLY_PWM01_04, &Rx_REPLY_PWM01_04},
+      {REPLY_DIG01_04, &Rx_REPLY_DIG01_04},
+      {REPLY_FET01_04, &Rx_REPLY_FET01_04},
       {CMD_COLOR00_05, &Rx_CMD_COLOR00_05},
       {GOODMORNING_02, &Rx_NamedCommand},
       {GOODNIGHT_02, &Rx_NamedCommand},
