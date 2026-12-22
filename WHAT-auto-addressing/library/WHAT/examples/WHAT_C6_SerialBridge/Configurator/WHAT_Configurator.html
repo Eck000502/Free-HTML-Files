@@ -1200,7 +1200,9 @@ function virtualConfirmNamed(vo){
 function virtualApplyStep(vo, delta){
   if (vo.family === "pwm" || vo.family === "named"){
     vo.percent += delta;
-    if (vo.autoMode === "wrap") vo.percent = ((vo.percent % 101) + 101) % 101;
+    if (vo.autoMode === "wrap") vo.percent = ((vo.percent % 100) + 100) % 100;
+    // mod 100, not 101 (Gary, Dec 22, 2026): mod-101 wrap made a
+    // -10 step drift its offset by 1 every lap (99..9, 100..0, 91..1).
     else if (vo.autoMode === "bounce"){
       if (vo.percent > 100){ vo.percent = 200 - vo.percent; vo.stepDir = -1; }
       if (vo.percent < 0){ vo.percent = -vo.percent; vo.stepDir = 1; }
