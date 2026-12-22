@@ -111,6 +111,7 @@
 #define CMD_PWM02_05    0xA1     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 #define CMD_PWM03_05    0xA2     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 #define REPLY_PWM01_03    0xA7      // 1 byte length, 1 byte command, PWM percentage (0 to 100%)(positive integer)
+#define REPLY_PWM01_04    0xA7      // OUTPUT STATE (Gary, Dec 22, 2026): REPLY family = value confirmation; data updated to 1 byte length, 1 byte command, 1 byte Channel, 1 byte PWM percentage. Broadcast on-change + periodic, inputs+outputs in one transmit where possible.
 #define REPLY_PWM02_04    0xA8     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 #define REPLY_PWM03_04    0xA9     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 			
