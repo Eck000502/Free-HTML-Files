@@ -1,99 +1,36 @@
-#define WHAT_DISPLAYMINI_VERSION 26122114   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122201   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
 // TOC Mock tile pages
-// TOC Draw screen
-// TOC Handle button
-// TOC Setup
-// TOC Loop
-// TOC WHAT member
-// TOC Virtual button
-// ***************************
-
-// WHAT_DisplayMini slice 2 (Dec 21, 2026): WHAT MEMBER.
-// Normal member via library mailbox; network light rendered on
-// screen (Network tile, words+colors); serial virtual button
-// a=abandon x=replace-ready n=network press h=help (Gary Dec 21:
-// BOOT generally unused until touch boards arrive; network button
-// target is the touch screen). Aura = assignable RGB output.
-// Slice 1 hardware proof (below) closed Dec 21, 2026.
-// Board identity corrected Dec 21: Gary's boards (2 of them) are the
-// NON-touch Waveshare ESP32-C6-LCD-1.47 - ST7789 panel, RGB aura LED
-// on GPIO8, no touch controller. (The Touch-LCD-1.47 is a different
-// board with different pins; v26122101/02 targeted it and the glass
-// kept the factory image because MOSI/SCLK/RST/BL all differ.)
-// Proves: panel in landscape, 4-tile pages, BOOT button cycling
-// pages (short press) and toggling a mock tile (long press), blank
-// after a timeout, first press wakes and is ignored, RGB aura as a
-// stand-in network light. Mock values only - no WHAT code yet.
-//
-// BUILD SETTINGS (Arduino IDE):
-//   Board: "ESP32C6 Dev Module", USB CDC On Boot: Enabled
-//   Serial Monitor: 115200 baud
-//   Library: "GFX Library for Arduino" (Library Manager) + WHAT
-//   library copied to Arduino libraries folder (base 26121803)
-//
-// WHAT TO SCORE (report each):
-//   1. Tiles replace the factory screen; text upright/readable.
-//      Note which way the USB connector points when text is upright.
-//   2. Aura LED turns dim green (not light blue).
-//   3. BOOT short press cycles Monitor1 -> Monitor2 -> Settings ->
-//      Monitor1. Long press (>0.6 s) toggles Kitchen Light ON/OFF
-//      on Monitor 1.
-//   4. Screen blanks after 20 s idle; first BOOT press wakes it and
-//      does NOT cycle the page; next press works.
-
-#include <Arduino.h>
-#include <Arduino_GFX_Library.h>
-#define WHAT_RADIO_ESP32C6
-#include <WHAT.h>
-#include <WHAT_Command.h>
-
-// TOC Pin assignments
-// Non-touch ESP32-C6-LCD-1.47 (Waveshare docs):
-#define LCD_MOSI 6
-#define LCD_SCK  7
-#define LCD_CS   14
-#define LCD_DC   15
-#define LCD_RST  21
-#define LCD_BL   22
-#define SD_CS    4    // TF slot shares SPI; keep deselected
-#define RGB_LED  8    // WS2812 aura
-#define BOOT_BTN 9    // pressed = low
-
-#define BLANK_AFTER_MS 20000UL
-#define BL_DUTY 128   // backlight PWM ~50% (Waveshare heat caution)
-
-Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, -1 /*MISO*/);
-Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
-                                      false /*IPS*/, 172, 320,
-                                      34, 0, 34, 0);
-
-// TOC Mock tile pages
+// Monitor tiles: 2 pages now, endpoints reserved to 4 pages (16).
+#define TILE_PAGES 2
+#define TILE_ENDPOINT_BASE (NUM_OUTPUTS + 1)   // aura is NUM_OUTPUTS+0
 struct Tile {
   const char *name;
   char value[16];
-  bool grey;        // silent-stream example: grey + last value
+  bool bound;
+  unsigned long lastHeardMs;   // 0 = never heard
 };
-Tile pages[3][4] = {
-  { {"HallWay Analog", "55%", false},
-    {"Garage Door", "OPEN", false},
-    {"Kitchen Light", "ON", false},
-    {"Refrigerator", "36F", true} },
-  { {"Basement Analog3", "43%", false},
-    {"Basement Analog4", "37%", false},
-    {"Bedroom Light", "OFF", false},
-    {"Freezer", "30F", false} },
-  { {"Set Alerts", "", false},
-    {"Make Links", "", false},
-    {"Network", "grey", false},
-    {"Add Page", "", false} }
+Tile tiles[TILE_PAGES * 4] = {
+  {"Founder PWM1", "--", true, 0},     // TEMPORARY hard link (below)
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0},
+  {"Not Bound", "", false, 0}
+};
+struct Tile settingsTiles[4] = {
+  {"Set Alerts", "", false, 0},
+  {"Make Links", "", false, 0},
+  {"Network", "grey", false, 0},
+  {"Add Page", "", false, 0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
-bool kitchenOn = true;
 
 bool screenOn = true;
 unsigned long lastActivityMs = 0;
@@ -111,11 +48,14 @@ void drawTile(int idx) {
   int col = idx % 2, row = idx / 2;
   int x = 2 + col * (TILE_W + 4);
   int y = 2 + row * (TILE_H + 4);
-  Tile &t = pages[page][idx];
+  Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
   // Color language (mock): green=on, amber=open/alert-ish,
   // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
   uint16_t bg = 0x19A7;                       // default blue
-  if (t.grey) bg = 0x7BEF;                    // silent grey
+  bool silent = (page < TILE_PAGES) &&
+                (!t.bound || t.lastHeardMs == 0 ||
+                 millis() - t.lastHeardMs > 25000UL);
+  if (silent) bg = 0x7BEF;                    // grey: unbound/silent
   else if (strcmp(t.value, "ON") == 0) bg = 0x2544;    // green
   else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
   else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
@@ -162,11 +102,7 @@ void setBacklight(bool on) {
 // TOC Handle button
 void handleButton(bool longPress) {
   if (longPress) {
-    if (page == 0) {
-      kitchenOn = !kitchenOn;
-      snprintf(pages[0][2].value, 16, "%s", kitchenOn ? "ON" : "OFF");
-      drawTile(2);
-      Serial.printf("long press: Kitchen %s\n", kitchenOn ? "ON" : "OFF");
+    if (false) {
     } else {
       Serial.println("long press (no action on this page)");
     }
@@ -182,13 +118,36 @@ void handleButton(bool longPress) {
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
-  return (_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05) && (_channel == 1);
+  if ((_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05) && (_channel == 1))
+    return true;
+  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 16) {
+    return (_command == CMD_PWM01_04) || (_command == CMD_DIG01_04) ||
+           (_command == CMD_FET01_04) || (_command == CMD_LIGHTS01_04) ||
+           (_command == CMD_TRIAC01_04) || (_command == TEMPERATURE01_DEG_F_03);
+  }
+  return false;
 }
-void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t, uint16_t _command, uint8_t, uint16_t _value, uint8_t)
+void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
-  if ((_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05))
+  if ((_output == APP_RGB_ENDPOINT) && (_command == CMD_COLOR00_05)) {
     neopixelWrite(RGB_LED, ((_value >> 11) & 0x1F) << 3,
                   ((_value >> 5) & 0x3F) << 2, (_value & 0x1F) << 3);
+    return;
+  }
+  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) {
+    int ti = _output - TILE_ENDPOINT_BASE;
+    Tile &tile = tiles[ti];
+    tile.bound = true;
+    tile.lastHeardMs = millis();      // freshness: every match refreshes
+    if (_command == CMD_PWM01_04 || _command == CMD_TRIAC01_04)
+      snprintf(tile.value, 16, "%u%%", _value);
+    else if (_command == TEMPERATURE01_DEG_F_03)
+      snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
+    else
+      snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
+    Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n", ti, _source, _command, _channel, _value);
+    if (screenOn && page == ti / 4) drawTile(ti % 4);
+  }
 }
 const char *netStateWord(void)
 {
@@ -275,10 +234,14 @@ void setup() {
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
   WHAT_begin();
+  // TEMPORARY hard link for slice-3 verification (Gary Dec 22):
+  // tile 0 monitors founder 0000 PWM channel 1. Remove when
+  // configurator/setup-page binding lands.
+  WHAT_LinkAdd(TILE_ENDPOINT_BASE + 0, 0x0000, CMD_PWM01_04, 1, 0);
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
-  Serial.printf("WHAT_DisplayMini slice2 v%d ready\n", WHAT_DISPLAYMINI_VERSION);
+  Serial.printf("WHAT_DisplayMini slice3 v%d ready\n", WHAT_DISPLAYMINI_VERSION);
 }
 
 // TOC Loop
@@ -301,6 +264,20 @@ void loop() {
       lastActivityMs = now; page = 2; drawScreen();
     } else if (screenOn && page == 2) {
       drawTile(2);                     // NetAlive etc: update in place, never wake
+    }
+  }
+
+  // Grey transition: redraw a visible tile crossing 25 s silence.
+  static unsigned long _greyCheckMs = 0;
+  if (screenOn && page < TILE_PAGES && now - _greyCheckMs > 1000) {
+    _greyCheckMs = now;
+    for (int i = 0; i < 4; i++) {
+      Tile &tile = tiles[page * 4 + i];
+      static bool _wasSilent[8] = {true,true,true,true,true,true,true,true};
+      int ti = page * 4 + i;
+      bool silent = (!tile.bound || tile.lastHeardMs == 0 ||
+                     now - tile.lastHeardMs > 25000UL);
+      if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; drawTile(i); }
     }
   }
 
