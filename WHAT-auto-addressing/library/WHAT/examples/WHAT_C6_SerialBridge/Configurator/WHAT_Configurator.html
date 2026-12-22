@@ -297,7 +297,7 @@ function updateChangeGate(){
 }
 function requireChanges(){
   if (changesEnabled) return true;
-  showMsg("Changes are OFF. Enable Changes on Settings or Traffic first.", true);
+  showMsg("Changes are OFF. Tap Changes: OFF on this card to enable.", true);
   return false;
 }
 
@@ -1491,6 +1491,19 @@ document.getElementById("outHomeBtn").addEventListener("click", function(){ show
 document.getElementById("devBackBtn").addEventListener("click", function(){ show("main"); });
 document.getElementById("outBackBtn").addEventListener("click", function(){ show("device"); });
 
+// Changes toggle on every card and nav row (Gary, Dec 22, 2026):
+// never hunt Settings/Traffic to enable editing where you stand.
+document.querySelectorAll(".card, .navrow").forEach(function(card){
+  if (card.querySelector(".changeEnableBtn")) return;
+  var row = document.createElement("div");
+  row.className = "row";
+  var btn = document.createElement("button");
+  btn.className = "changeEnableBtn change-off";
+  btn.setAttribute("aria-pressed", "false");
+  btn.textContent = "Changes: OFF";
+  row.appendChild(btn);
+  card.insertBefore(row, card.firstChild);
+});
 document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
   btn.addEventListener("click", function(){
     changesEnabled = !changesEnabled;
