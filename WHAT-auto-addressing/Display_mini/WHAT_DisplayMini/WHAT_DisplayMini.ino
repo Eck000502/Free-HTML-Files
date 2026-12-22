@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122202   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122203   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -380,6 +380,7 @@ void loop() {
     lastActivityMs = now;
     if (!screenOn) {
       screenOn = true;
+      drawScreen();                 // repaint: values moved while blank
       setBacklight(true);
       Serial.println("woke (press ignored)");
     } else {
@@ -392,6 +393,7 @@ void loop() {
       lastActivityMs = now;
       if (!screenOn) {                     // wake press is ignored
         screenOn = true;
+        drawScreen();                      // repaint: values moved while blank
         setBacklight(true);
         Serial.println("woke (press ignored)");
       } else {
