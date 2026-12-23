@@ -371,7 +371,9 @@ function outputKinds(rec){
   // RGB. A display is a configurable sink that may show input streams
   // and output-state streams alike; the app renders meaning. A
   // virtual button is a SOURCE, never an output endpoint.
-  for (var d = 0; d < abilityCount(rec, 10); d++) out.push({ idx: bankBase + abilityCount(rec, 4) + abilityCount(rec, 5) + d, kind: "Display", label: "Display " + (d + 1) });
+  // DISP count = 4-tile PAGES (Gary, Dec 23, 2026): each page is
+  // 4 tile endpoints. DisplayMini DISP 2 = 8 tiles, endpoints 4..11.
+  for (var d = 0; d < abilityCount(rec, 10) * 4; d++) out.push({ idx: bankBase + abilityCount(rec, 4) + abilityCount(rec, 5) + d, kind: "Display", label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
   if (!out.length){
     for (var u = 0; u < 3; u++) out.push({ idx: u, kind: "FET", label: "Output " + (u + 1) });
   }
@@ -390,6 +392,11 @@ function streamFamily(command){
   if (command >= 0x90 && command <= 0x92) return "fet";
   if (command >= 0x98 && command <= 0x9A) return "triac";
   if (command >= 0xA0 && command <= 0xA2) return "pwm";
+  // Output-state REPLY family (Gary, Dec 22, 2026): REPLY = value
+  // confirmation; displays bind these for X-way truth.
+  if (command === 0xA7) return "pwm";       // REPLY_PWM01_04
+  if (command === 0x7B) return "digital";   // REPLY_DIG01_04
+  if (command === 0x94) return "fet";       // REPLY_FET01_04
   return null;
 }
 function streamLabel(command, channel){
@@ -401,6 +408,9 @@ function streamLabel(command, channel){
   if (family === "color") return "Color Light " + channel;
   if (family === "fet") return "FET " + channel;
   if (family === "triac") return "Triac " + channel;
+  if (command === 0xA7) return "Output PWM " + channel;
+  if (command === 0x7B) return "Digital Output " + channel;
+  if (command === 0x94) return "FET Output " + channel;
   if (family === "pwm") return "PWM Channel " + channel;
   return (COMMAND_NAMES[command] || a4(command)) + " ch " + channel;
 }
@@ -458,6 +468,10 @@ function handleTap(src, dst, pan, rssi, payload){
     } else if (mid >= 0x71 && mid <= 0x73 && data.length >= 4){
       var volts = new DataView(new Uint8Array(data.slice(0, 4)).buffer).getFloat32(0, false);
       recordStream(rec, mid, mid - 0x70, "Last value " + volts.toFixed(2) + " V");
+    } else if (mid === 0xA7 && data.length >= 2){
+      recordStream(rec, mid, data[0], "Last value " + data[1] + "%");
+    } else if ((mid === 0x7B || mid === 0x94) && data.length >= 2){
+      recordMaskStreams(rec, mid, data[0], data[1], 1);
     } else if (mid >= 0xA0 && mid <= 0xA2 && data.length >= 2){
       if (mid === MID.CMD_PWM) rec.pwmIn[data[0]] = data[1]; // Current apps send analog values as PWM blocks: channel, value 0-100.
       recordStream(rec, mid, data[0], "Last value " + data[1] + "%");
@@ -925,6 +939,10 @@ function declaredStreams(rec){
   for (i = 1; i <= fetCount; i++) add(0x90 + Math.floor((i - 1) / 8), i, "FET " + i);
   for (i = 1; i <= abilityCount(rec, 8); i++) add(0x98 + Math.floor((i - 1) / 8), i, "Triac " + i);
   for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.CMD_PWM, i, abilityCount(rec, 1) >= i ? "Analog Input " + i : "PWM Channel " + i);
+  // Declared output-state streams (Dec 23, 2026): bindable before heard.
+  for (i = 1; i <= Math.max(fetCount, abilityCount(rec, 9)); i++) add(0xA7, i, "Output PWM " + i);
+  for (i = 1; i <= abilityCount(rec, 3); i++) add(0x7B, i, "Digital Output " + i);
+  for (i = 1; i <= fetCount; i++) add(0x94, i, "FET Output " + i);
   return out;
 }
 function catalogStreams(){
@@ -1061,7 +1079,7 @@ function renderOutput(){
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
-    "Same-device streams are app-side connections, not configurator candidates. Temperature, time, schedule, replies, and network/security messages are not candidates either.";
+    "Same-device streams are app-side connections, not configurator candidates. Output-state REPLY streams are candidates (X-way truth); temperature, time, schedule, and network/security messages are not.";
 }
 function writeBinding(existing, source, command, channel, flags, value, successText){
   var rec = nodeRec(view.addr);
