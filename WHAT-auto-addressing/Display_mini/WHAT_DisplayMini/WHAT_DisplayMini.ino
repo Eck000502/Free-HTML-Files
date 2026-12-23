@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122303   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122304   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -79,7 +79,7 @@
 #define RGB_LED  8    // WS2812 aura
 #define BOOT_BTN 9    // pressed = low
 
-#define BLANK_AFTER_MS 20000UL
+#define BLANK_AFTER_MS 180000UL   // 3 minutes (Gary, Dec 23, 2026)
 #define BL_DUTY 128   // backlight PWM ~50% (Waveshare heat caution)
 
 Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, -1 /*MISO*/);
@@ -104,23 +104,27 @@ struct Tile {
   bool bound;
   unsigned long lastHeardMs;   // 0 = never heard
   void (*onPress)(int tileIndex);
+  uint8_t sendValue;      // virtual button broadcast value 0..100
+  uint8_t actualValue;    // last monitored output value (sync source)
+  bool haveActual;
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
+void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress},
-  {"Not Bound", "--", "", false, 0, btn_TilePress}
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", "", false, 0, nullptr},
-  {"Make Links", "", "", false, 0, nullptr},
-  {"Network", "grey", "", false, 0, nullptr},
-  {"Add Page", "", "", false, 0, nullptr}
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false},
+  {"Make Links", "", "", false, 0, nullptr, 0, 0, false},
+  {"Network", "grey", "", false, 0, nullptr, 0, 0, false},
+  {"Add Page", "", "", false, 0, nullptr, 0, 0, false}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -212,8 +216,15 @@ void setBacklight(bool on) {
 // called for a tile on the displayed page (visibility rule,
 // Gary Dec 23: a button not visible is not touchable).
 void btn_TilePress(int tileIndex) {
-  Serial.printf("tile %d press (%s %s)\n", tileIndex,
-                tiles[tileIndex].name, tiles[tileIndex].value);
+  // Virtual button (slice 4): press means the opposite of what the
+  // monitored output is doing now (sync rule, Dec 20, 2026). The
+  // broadcast is CMD_PWM channel tile+1 from this device; outputs
+  // gate on their link tables (adopt entry for feedback-bound).
+  Tile &t = tiles[tileIndex];
+  uint8_t base = t.haveActual ? t.actualValue : t.sendValue;
+  t.sendValue = (base >= 50) ? 0 : 100;
+  Serial.printf("tile %d press (%s) -> send %u%%\n", tileIndex, t.name, t.sendValue);
+  broadcastVirtualButtons(true);
 }
 // btn_hitTest: edge primitive for the future touch panel - given a
 // touch point, return the displayed-page slot hit, or -1. Uses
@@ -265,6 +276,14 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     Tile &tile = tiles[ti];
     tile.bound = true;
     tile.lastHeardMs = millis();      // freshness: every match refreshes
+    if (_command == REPLY_PWM01_04 || _command == REPLY_DIG01_04 || _command == REPLY_FET01_04) {
+      // Sync: sent value tracks the actual output, so a press means
+      // the opposite of now. Unchanged rebroadcast has no vote at
+      // adopt entries, so tracking cannot phantom-toggle.
+      tile.actualValue = (_command == REPLY_PWM01_04) ? (uint8_t)_value : (_value ? 100 : 0);
+      tile.haveActual = true;
+      tile.sendValue = tile.actualValue;
+    }
     if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 || _command == CMD_TRIAC01_04)
       snprintf(tile.value, 16, "%u%%", _value);
     else if (_command == TEMPERATURE01_DEG_F_03)
@@ -433,6 +452,32 @@ uint16_t netLampColor(void)
 }
 
 // TOC Virtual button
+// Virtual button broadcasts (slice 4, Dec 23, 2026): every tile is
+// a source, CMD_PWM channel tile+1, all in a single transmit where
+// possible (Gary's output-broadcast ruling applied to inputs):
+// on press (force) and 10 s refresh. Declared as AI abilities so
+// the configurator offers them as bindable inputs.
+void broadcastVirtualButtons(bool force) {
+  if (mySourceAddress >= 0xFFFF) return;   // not joined: stay silent
+  static unsigned long lastSendMs = 0;
+  unsigned long now = millis();
+  if (!force && now - lastSendMs < 10000UL) return;
+  lastSendMs = now;
+  WHAT_Packet pkt;
+  pkt.pan_id = gblNetwork.panID;
+  pkt.destination = 0xFFFF;
+  pkt.sourceaddress = mySourceAddress;
+  uint8_t idx = 1;
+  for (int i = 0; i < TILE_PAGES * 4; i++) {
+    pkt.payload[idx++] = 4;
+    pkt.payload[idx++] = CMD_PWM01_04;
+    pkt.payload[idx++] = (uint8_t)(i + 1);
+    pkt.payload[idx++] = tiles[i].sendValue;
+  }
+  pkt.payload[0] = idx;
+  WHAT_TransmitPacket(pkt);
+  if (force) Serial.println(F("virtual buttons broadcast"));
+}
 bool gblVirtualButtonDown = false;
 static uint8_t _abandonStep = 0;
 static unsigned long _abandonAt = 0;
@@ -459,8 +504,11 @@ void Loop_VirtualButton(void)
     } else if (c == 'n' || c == 'N') {
       gblVirtualButtonDown = true; _pressUntil = now + 800;
       Serial.println(F("Network press (800 ms)"));
+    } else if (c >= '1' && c <= '8') {
+      int ti = c - '1';
+      if (ti < TILE_PAGES * 4 && tiles[ti].onPress) tiles[ti].onPress(ti);
     } else if (c == 'h' || c == 'H' || c == '?') {
-      Serial.println(F("Virtual button: a=abandon x=replace-ready n=network press h=help"));
+      Serial.println(F("Virtual button: a=abandon x=replace-ready n=network press 1-8=tile press h=help"));
     }
   }
   gblMailbox.networkButton = gblVirtualButtonDown;
@@ -484,7 +532,7 @@ void setup() {
   gfx->invertDisplay(true);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // DISP = 4-tile pages
+    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // DISP = 4-tile pages
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
@@ -505,6 +553,7 @@ void loop() {
   Loop_WHAT();
   Loop_NameWatch();
   Loop_NameAsk();
+  broadcastVirtualButtons(false);
   static WHAT_State _lastState = WHAT_STARTUP;
   static WHAT_LedColor _lastColor = WHAT_LIGHT_OFF;
   static bool _lastAmber = false, _lastSilver = false;
