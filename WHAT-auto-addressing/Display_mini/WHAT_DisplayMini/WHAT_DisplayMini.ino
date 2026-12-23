@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122302   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122303   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -98,7 +98,8 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 // on this tiny display; x/y/w/h fields join the row when a large
 // display needs varied shapes.
 struct Tile {
-  char name[20];
+  char name[28];       // WHOAMI (24) or address label; line 1 scrolls
+  char sub[12];        // line 2: channel ("ch1")
   char value[16];
   bool bound;
   unsigned long lastHeardMs;   // 0 = never heard
@@ -106,20 +107,20 @@ struct Tile {
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress},
-  {"Not Bound", "--", false, 0, btn_TilePress}
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress},
+  {"Not Bound", "--", "", false, 0, btn_TilePress}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", false, 0, nullptr},
-  {"Make Links", "", false, 0, nullptr},
-  {"Network", "grey", false, 0, nullptr},
-  {"Add Page", "", false, 0, nullptr}
+  {"Set Alerts", "", "", false, 0, nullptr},
+  {"Make Links", "", "", false, 0, nullptr},
+  {"Network", "grey", "", false, 0, nullptr},
+  {"Add Page", "", "", false, 0, nullptr}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -165,16 +166,26 @@ void Show_tile(int idx) {
   // the space into two lines. (GFX Library ships no FreeSans header;
   // v26122105 failed to compile on it - do not re-add.)
   gfx->setTextSize(2);
-  const char *sp = strchr(t.name, ' ');
-  // Two lines at size 2, each truncated to what fits (9 chars).
-  const char *line2 = sp ? sp + 1 : "";
-  int len1 = sp ? (int)(sp - t.name) : (int)strlen(t.name);
-  if (len1 > 9) len1 = 9;
+  // Line 1: WHOAMI, first 9 chars mostly stationary, occasional
+  // scroll through the rest, ending back at the first 9 (Gary,
+  // Dec 23, 2026). Cycle: hold 4 s, scroll 350 ms/char, hold 1 s.
+  int nameLen = (int)strlen(t.name);
+  int offset = 0;
+  if (nameLen > 9) {
+    int span = nameLen - 9;
+    unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
+    unsigned long ph = millis() % cycle;
+    if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
+      offset = 1 + (int)((ph - 4000UL) / 350UL);
+    else if (ph >= 4000UL + (unsigned long)span * 350UL)
+      offset = span;
+  }
   gfx->setCursor(x + 8, y + 8);
-  for (int i = 0; i < len1; i++) gfx->write((uint8_t)t.name[i]);
-  if (line2[0]) {
+  for (int i = 0; i < 9 && t.name[offset + i]; i++) gfx->write((uint8_t)t.name[offset + i]);
+  // Line 2: channel (Gary, Dec 23, 2026).
+  if (t.sub[0]) {
     gfx->setCursor(x + 8, y + 26);
-    for (int i = 0; i < 9 && line2[i]; i++) gfx->write((uint8_t)line2[i]);
+    for (int i = 0; i < 9 && t.sub[i]; i++) gfx->write((uint8_t)t.sub[i]);
   }
   gfx->setTextSize(strlen(value) > 6 ? 2 : 3);   // long state words fit
   gfx->setCursor(x + 8, y + 48);
@@ -264,6 +275,97 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     if (screenOn && page == ti / 4) Show_tile(ti % 4);
   }
 }
+// WHOAMI name cache (Dec 23, 2026): address -> name, learned by
+// directed ask (WHAT_AskWhoami) and by watching directed
+// SET_WHOAMI / REPLY_WHOAMI traffic to linked devices on the tap
+// (Gary, Dec 23: a rename sent to a linked device updates tiles).
+#define NAME_CACHE_ENTRIES 16
+struct NameEntry { uint16_t addr; char name[25]; unsigned long askedMs; uint8_t asks; };
+static NameEntry nameCache[NAME_CACHE_ENTRIES];
+const char *cachedName(uint16_t addr) {
+  for (int i = 0; i < NAME_CACHE_ENTRIES; i++)
+    if (nameCache[i].addr == addr && nameCache[i].name[0]) return nameCache[i].name;
+  return nullptr;
+}
+void learnName(uint16_t addr, const char *name) {
+  if (!name || !name[0]) return;
+  int slot = -1;
+  for (int i = 0; i < NAME_CACHE_ENTRIES; i++) {
+    if (nameCache[i].addr == addr) { slot = i; break; }
+    if (slot < 0 && nameCache[i].addr == 0) slot = i;
+  }
+  if (slot < 0) slot = 0;
+  if (nameCache[slot].addr == addr && strcmp(nameCache[slot].name, name) == 0) return;
+  nameCache[slot].addr = addr;
+  snprintf(nameCache[slot].name, sizeof(nameCache[slot].name), "%s", name);
+  Serial.printf("whoami %04X = %s\n", addr, name);
+  // Refresh any visible tile bound to this source.
+  for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
+    if (!tiles[ti].bound) continue;
+    for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+      if (appLinkTable[e].output == TILE_ENDPOINT_BASE + ti &&
+          appLinkTable[e].source == addr) {
+        snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", name);
+        if (screenOn && page == ti / 4) Show_tile(ti % 4);
+        break;
+      }
+    }
+  }
+}
+void App_OnWhoami(uint16_t source, const char *name) { learnName(source, name); }
+bool isLinkedSource(uint16_t addr) {
+  for (int e = 0; e < APP_LINK_ENTRIES; e++)
+    if (appLinkTable[e].source == addr &&
+        appLinkTable[e].output >= TILE_ENDPOINT_BASE &&
+        appLinkTable[e].output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) return true;
+  return false;
+}
+// Tap watch: directed rename/reply traffic involving linked
+// devices. Payload: [0]=length [1]=block len [2..3]=MID [4..]=name.
+void Loop_NameWatch(void) {
+  while (gblTapRead != gblTapWrite) {
+    WHAT_TapFrame &f = gblTapRing[gblTapRead];
+    gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
+    if (f.length < 5) continue;
+    uint16_t mid = ((uint16_t)f.payload[2] << 8) | f.payload[3];
+    char name[25]; int n = 0;
+    for (int i = 4; i < f.length && n < 24 && f.payload[i]; i++) name[n++] = (char)f.payload[i];
+    name[n] = 0;
+    if (!n) continue;
+    if (mid == SET_WHOAMI_03 && isLinkedSource(f.destination))
+      learnName(f.destination, name);          // rename sent to a linked device
+    else if (mid == REPLY_WHOAMI_03 && isLinkedSource(f.source))
+      learnName(f.source, name);               // overheard reply/squawk
+  }
+}
+// Ask linked sources we cannot name yet: once Alive, paced, few retries.
+void Loop_NameAsk(void) {
+  if (gblMailbox.networkState != WHAT_NET_ALIVE) return;
+  static unsigned long lastAskMs = 0;
+  unsigned long now = millis();
+  if (now - lastAskMs < 700) return;
+  for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+    uint16_t src = appLinkTable[e].source;
+    if (src == 0xFFFF || appLinkTable[e].output < TILE_ENDPOINT_BASE ||
+        appLinkTable[e].output >= TILE_ENDPOINT_BASE + TILE_PAGES * 4) continue;
+    if (cachedName(src)) continue;
+    int slot = -1;
+    for (int i = 0; i < NAME_CACHE_ENTRIES; i++) {
+      if (nameCache[i].addr == src) { slot = i; break; }
+      if (slot < 0 && nameCache[i].addr == 0) slot = i;
+    }
+    if (slot < 0) return;
+    if (nameCache[slot].addr != src) { nameCache[slot].addr = src; nameCache[slot].name[0] = 0; nameCache[slot].asks = 0; nameCache[slot].askedMs = 0; }
+    if (nameCache[slot].asks >= 3) continue;
+    if (now - nameCache[slot].askedMs < 3000) continue;
+    nameCache[slot].askedMs = now; nameCache[slot].asks++;
+    lastAskMs = now;
+    Serial.printf("asking whoami %04X (try %u)\n", src, nameCache[slot].asks);
+    WHAT_AskWhoami(src);
+    return;   // one ask per pacing interval
+  }
+}
+
 // Derive tile bound/name from the link table (Dec 23, 2026):
 // configurator-written entries are the truth; a tile with no entry
 // is grey Not Bound. Address/channel label for now (Gary Dec 23).
@@ -277,7 +379,10 @@ void refreshTileBindings(void)
       WHAT_LinkEntry &en = appLinkTable[e];
       if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF) {
         if (!tiles[ti].bound) {
-          snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X ch%u", en.source, en.channel);
+          const char *nm = cachedName(en.source);
+          if (nm) snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", nm);
+          else snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
+          snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
           snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
           tiles[ti].lastHeardMs = 0;
           Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n", ti, en.source, en.command, en.channel);
@@ -288,6 +393,7 @@ void refreshTileBindings(void)
     }
     if (!found && tiles[ti].bound) {
       snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+      tiles[ti].sub[0] = 0;
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
       tiles[ti].lastHeardMs = 0;
       Serial.printf("tile %d unbound\n", ti);
@@ -382,6 +488,8 @@ void setup() {
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
+  WHAT_SetWhoamiRoutine(&App_OnWhoami);
+  WHAT_SetTapEnabled(true);   // watch renames to linked devices
   WHAT_begin();
   refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
@@ -395,6 +503,8 @@ void loop() {
   unsigned long now = millis();
   Loop_VirtualButton();
   Loop_WHAT();
+  Loop_NameWatch();
+  Loop_NameAsk();
   static WHAT_State _lastState = WHAT_STARTUP;
   static WHAT_LedColor _lastColor = WHAT_LIGHT_OFF;
   static bool _lastAmber = false, _lastSilver = false;
@@ -413,6 +523,15 @@ void loop() {
     }
   }
 
+  // Name scroll: repaint visible long-name tiles as window moves.
+  static unsigned long _scrollMs = 0;
+  if (screenOn && now - _scrollMs > 350) {
+    _scrollMs = now;
+    for (int i = 0; i < 4; i++) {
+      Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
+      if (strlen(t.name) > 9) Show_tile(i);
+    }
+  }
   static unsigned long _bindCheckMs = 0;
   if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshTileBindings(); }
 
