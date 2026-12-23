@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122204   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122301   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -12,7 +12,16 @@
 // TOC Virtual button
 // ***************************
 
-// WHAT_DisplayMini slice 3 (Dec 22, 2026): MONITOR BINDINGS.
+// WHAT_DisplayMini Dec 23, 2026: CONFIGURATOR TILE BINDING.
+// DISP ability = 4-tile pages (Gary Dec 23); tiles derive bound/
+// name from the link table (address/channel label), hard links
+// removed. Architecture per Gary's Teensy display, adapted:
+// Show_/btn_ split, level-vs-edge touch primitives, screen
+// registry seam, tile-as-data rows with onPress callbacks;
+// btn_ hit-tests the same geometry Show_ paints, and only for
+// the page actually displayed. Prepared for a future large
+// display (C6 + Teensy panel) without carrying its furniture.
+// Slice 3 (Dec 22, 2026): MONITOR BINDINGS.
 // Tiles are link-table endpoints (4..19, up to 4 pages x 4 tiles);
 // unbound tiles show grey "Not Bound". TEMPORARY hard link in app
 // for verification (Gary Dec 22): tile 0 <- 0000 CMD_PWM01_04 ch1.
@@ -82,27 +91,35 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 // Monitor tiles: 2 pages now, endpoints reserved to 4 pages (16).
 #define TILE_PAGES 2
 #define TILE_ENDPOINT_BASE (NUM_OUTPUTS + 1)   // aura is NUM_OUTPUTS+0
+// Tile-as-data (Dec 23, 2026): one row per tile; Show_tile paints
+// any row, btn_ hit-tests the same geometry. onPress is the btn_
+// callback (Gary's Teensy pattern): generic tiles share one,
+// unique controls get their own. Geometry is computed from index
+// on this tiny display; x/y/w/h fields join the row when a large
+// display needs varied shapes.
 struct Tile {
-  const char *name;
+  char name[20];
   char value[16];
   bool bound;
   unsigned long lastHeardMs;   // 0 = never heard
+  void (*onPress)(int tileIndex);
 };
+void btn_TilePress(int tileIndex);   // defined in Handle button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Founder PWM1", "--", true, 0},     // TEMPORARY hard link (below)
-  {"Founder Out1", "--", true, 0},    // TEMPORARY hard link (below)
-  {"Not Bound", "", false, 0},
-  {"Not Bound", "", false, 0},
-  {"Not Bound", "", false, 0},
-  {"Not Bound", "", false, 0},
-  {"Not Bound", "", false, 0},
-  {"Not Bound", "", false, 0}
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress},
+  {"Not Bound", "--", false, 0, btn_TilePress}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", false, 0},
-  {"Make Links", "", false, 0},
-  {"Network", "grey", false, 0},
-  {"Add Page", "", false, 0}
+  {"Set Alerts", "", false, 0, nullptr},
+  {"Make Links", "", false, 0, nullptr},
+  {"Network", "grey", false, 0, nullptr},
+  {"Add Page", "", false, 0, nullptr}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -119,10 +136,14 @@ unsigned long lastActivityMs = 0;
 // TOC Draw screen
 const char *netStateWord(void);   // defined in WHAT member section
 uint16_t netLampColor(void);
-void drawTile(int idx) {
-  int col = idx % 2, row = idx / 2;
-  int x = 2 + col * (TILE_W + 4);
-  int y = 2 + row * (TILE_H + 4);
+// Show_tile: paints slot idx of the displayed page. Geometry here
+// is the single source btn_ hit-testing uses - they cannot drift.
+void tileGeometry(int idx, int *x, int *y) {
+  *x = 2 + (idx % 2) * (TILE_W + 4);
+  *y = 2 + (idx / 2) * (TILE_H + 4);
+}
+void Show_tile(int idx) {
+  int x, y; tileGeometry(idx, &x, &y);
   Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
   // Color language (mock): green=on, amber=open/alert-ish,
   // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
@@ -162,7 +183,7 @@ void drawTile(int idx) {
 
 void drawScreen() {
   gfx->fillScreen(0x0000);
-  for (int i = 0; i < 4; i++) drawTile(i);
+  for (int i = 0; i < 4; i++) Show_tile(i);
   gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
   gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
   gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
@@ -175,6 +196,24 @@ void setBacklight(bool on) {
 }
 
 // TOC Handle button
+// btn_TilePress: generic tile callback. Slice 4 (virtual button
+// broadcast) lands here; for now it reports the press. Only ever
+// called for a tile on the displayed page (visibility rule,
+// Gary Dec 23: a button not visible is not touchable).
+void btn_TilePress(int tileIndex) {
+  Serial.printf("tile %d press (%s %s)\n", tileIndex,
+                tiles[tileIndex].name, tiles[tileIndex].value);
+}
+// btn_hitTest: edge primitive for the future touch panel - given a
+// touch point, return the displayed-page slot hit, or -1. Uses
+// tileGeometry, the same coordinates Show_tile paints.
+int btn_hitTest(int tx, int ty) {
+  for (int i = 0; i < 4; i++) {
+    int x, y; tileGeometry(i, &x, &y);
+    if (tx >= x && tx < x + TILE_W && ty >= y && ty < y + TILE_H) return i;
+  }
+  return -1;
+}
 void handleButton(bool longPress) {
   if (longPress) {
     if (false) {
@@ -222,7 +261,41 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     else
       snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
     Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n", ti, _source, _command, _channel, _value);
-    if (screenOn && page == ti / 4) drawTile(ti % 4);
+    if (screenOn && page == ti / 4) Show_tile(ti % 4);
+  }
+}
+// Derive tile bound/name from the link table (Dec 23, 2026):
+// configurator-written entries are the truth; a tile with no entry
+// is grey Not Bound. Address/channel label for now (Gary Dec 23).
+// Called at setup and once a second, so configurator bind/remove
+// shows live without reboot.
+void refreshTileBindings(void)
+{
+  for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
+    bool found = false;
+    for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+      WHAT_LinkEntry &en = appLinkTable[e];
+      if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF) {
+        if (!tiles[ti].bound) {
+          snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X ch%u", en.source, en.channel);
+          snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+          tiles[ti].lastHeardMs = 0;
+          Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n", ti, en.source, en.command, en.channel);
+        }
+        found = true;
+        break;
+      }
+    }
+    if (!found && tiles[ti].bound) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+      snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+      tiles[ti].lastHeardMs = 0;
+      Serial.printf("tile %d unbound\n", ti);
+    }
+    if (found != tiles[ti].bound) {
+      tiles[ti].bound = found;
+      if (screenOn && page == ti / 4) Show_tile(ti % 4);
+    }
   }
 }
 const char *netStateWord(void)
@@ -305,20 +378,16 @@ void setup() {
   gfx->invertDisplay(true);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, 1).apply(); }
+    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, TILE_PAGES)   // DISP = 4-tile pages.apply(); }
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
   WHAT_begin();
-  // TEMPORARY hard link for slice-3 verification (Gary Dec 22):
-  // tile 0 monitors founder 0000 PWM channel 1. Remove when
-  // configurator/setup-page binding lands.
-  WHAT_LinkAdd(TILE_ENDPOINT_BASE + 0, 0x0000, CMD_PWM01_04, 1, 0);
-  WHAT_LinkAdd(TILE_ENDPOINT_BASE + 1, 0x0000, REPLY_PWM01_04, 1, 0);
+  refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
-  Serial.printf("WHAT_DisplayMini slice3 v%d ready\n", WHAT_DISPLAYMINI_VERSION);
+  Serial.printf("WHAT_DisplayMini v%d ready\n", WHAT_DISPLAYMINI_VERSION);
 }
 
 // TOC Loop
@@ -340,9 +409,12 @@ void loop() {
       if (!screenOn) { screenOn = true; setBacklight(true); }
       lastActivityMs = now; page = 2; drawScreen();
     } else if (screenOn && page == 2) {
-      drawTile(2);                     // NetAlive etc: update in place, never wake
+      Show_tile(2);                     // NetAlive etc: update in place, never wake
     }
   }
+
+  static unsigned long _bindCheckMs = 0;
+  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshTileBindings(); }
 
   // Grey transition: redraw a visible tile crossing 25 s silence.
   static unsigned long _greyCheckMs = 0;
@@ -354,7 +426,7 @@ void loop() {
       int ti = page * 4 + i;
       bool silent = (!tile.bound || tile.lastHeardMs == 0 ||
                      now - tile.lastHeardMs > 25000UL);
-      if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; drawTile(i); }
+      if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; Show_tile(i); }
     }
   }
 
