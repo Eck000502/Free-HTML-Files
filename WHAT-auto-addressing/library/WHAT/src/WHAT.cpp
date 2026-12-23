@@ -895,6 +895,7 @@ void WHAT_IdentityReplyCheck(void);
 void Tx_REPLY_ABILITIES_03 (uint16_t _destination);
 void Tx_REPLY_WHOAMI_03 (uint16_t _destination);
 void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector);
+void Rx_REPLY_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_BootSquawk(void);
 
 // (Experiment Dec 12, 2026: WHAT_LinkHas / WHAT_LinkAdd /
@@ -1211,6 +1212,7 @@ void WHAT_begin(void)
       {PRIVATE_READDRESS_03, &Rx_PRIVATE_READDRESS_03},
       {GET_IDENTITY_03, &Rx_GET_IDENTITY_03},
       {SET_WHOAMI_03, &Rx_SET_WHOAMI_03},
+      {REPLY_WHOAMI_03, &Rx_REPLY_WHOAMI_03},
     };
     for (uint8_t _i = 0; _i < sizeof(_regs) / sizeof(_regs[0]); _i++)
     {
@@ -2585,6 +2587,29 @@ void Tx_REPLY_WHOAMI_03 (uint16_t _destination)
    #ifdef IDENTITY_MONITOR
    WHAT_MonHex(F("REPLY whoami to "), _destination);
    #endif
+}
+
+// Directed WHOAMI ask, app-facing (Gary, Dec 23, 2026).
+static WHAT_WhoamiRoutine _whoamiRoutine = NULL;
+void WHAT_SetWhoamiRoutine(WHAT_WhoamiRoutine _routine) { _whoamiRoutine = _routine; }
+void WHAT_AskWhoami(uint16_t _destination)
+{
+  if (_destination >= 0xFFFF) return;   // Directed only; census is the configurator's.
+  Tx_GET_IDENTITY_03(_destination, 2);  // whoami part only
+}
+void Rx_REPLY_WHOAMI_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
+{
+  if (_whoamiRoutine == NULL) return;
+  char _name[25];
+  uint8_t _n = 0;
+  for (uint8_t _i = _index + 3; _i < NUM_PAYLOAD_BYTES && _n < 24; _i++)
+  {
+    char _c = (char)_WHAT_Rx_Packet.payload[_i];
+    if (_c == 0) break;
+    _name[_n++] = _c;
+  }
+  _name[_n] = 0;
+  if (_n) _whoamiRoutine(_WHAT_Rx_Packet.sourceaddress, _name);
 }
 
 void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector)
