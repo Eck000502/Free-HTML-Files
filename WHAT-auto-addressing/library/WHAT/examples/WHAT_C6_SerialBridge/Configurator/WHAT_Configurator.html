@@ -621,6 +621,7 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
     sendMsg(a4(view.addr), buildPayload(MID.GET_IDENTITY, [3]));
   }
   sendMsg(a4(view.addr), buildPayload(MID.GET_LOST_CHILDREN, []));  // Which children is it looking for? (Gary, Dec 14, 2026)
+  askLinks(view.addr);   // Output rows show their first connection (Gary, Dec 23, 2026)
 });
 
 function renderDevice(){
@@ -653,9 +654,22 @@ function renderDevice(){
     '<div class="hint">Nothing heard from this device yet — its inputs appear as it reports them.</div>';
   var trow = document.getElementById("tempRow");
   if (trow) trow.addEventListener("click", function(){ tempUnit = tempUnit === "F" ? "C" : "F"; renderDevice(); });
-  // Outputs: click through to the linking screen.
+  // Outputs: click through to the linking screen. Each row shows
+  // its FIRST connection (Gary, Dec 23, 2026) once the table read
+  // lands; askLinks runs when the device page opens.
   document.getElementById("dvOutputs").innerHTML = outputKinds(rec).map(function(o){
-    return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →</button>";
+    var first = Array.from(rec.linkRows.values())
+      .filter(function(e){ return e.output === o.idx; })
+      .sort(function(x, y){ return x.entry - y.entry; })[0];
+    var summary = "";
+    if (first){
+      summary = (first.flags & FLAG_VALUE)
+        ? ' <span class="hint">Responds to ' + esc(commandLabel(first.command)) + '</span>'
+        : ' <span class="hint">' + ((first.flags & FLAG_TOGGLE) ? "Toggles from " : ((first.flags & FLAG_INVERT) ? "Follows inverted " : "Follows ")) +
+          '<b>' + esc(nameOf(first.source)) + ", " + esc(inputLabel(first)) + '</b>. Address ' + a4(first.source) +
+          " • " + esc(COMMAND_NAMES[first.command] || a4(first.command)) + '</span>';
+    }
+    return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →" + summary + "</button>";
   }).join("");
 }
 document.getElementById("dvOutputs").addEventListener("click", function(e){
