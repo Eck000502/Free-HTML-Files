@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122306   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122307   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -463,18 +463,11 @@ void broadcastVirtualButtons(bool force) {
   unsigned long now = millis();
   if (!force && now - lastSendMs < 10000UL) return;
   lastSendMs = now;
-  // Packet builder (Gary, Dec 23, 2026): add blocks until one
-  // does not fit, transmit, start fresh. No hand-counted lengths.
-  WHAT_Packet pkt;
-  WHAT_TxBegin(pkt, 0xFFFF);
-  for (int i = 0; i < TILE_PAGES * 4; i++) {
-    if (!WHAT_TxAddByteBlock(pkt, CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue)) {
-      WHAT_TransmitPacket(pkt);
-      WHAT_TxBegin(pkt, 0xFFFF);
-      WHAT_TxAddByteBlock(pkt, CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue);
-    }
-  }
-  WHAT_TransmitPacket(pkt);
+  // Pre-buffer (Gary, Dec 23, 2026): cram every tile in; overflow
+  // sends and starts fresh. Press flushes now; refresh drains paced.
+  for (int i = 0; i < TILE_PAGES * 4; i++)
+    WHAT_TxAddBroadcastByte(CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue);
+  if (force) WHAT_TxFlush();
   if (force) Serial.println(F("virtual buttons broadcast"));
 }
 bool gblVirtualButtonDown = false;
