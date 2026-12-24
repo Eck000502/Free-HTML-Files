@@ -195,6 +195,105 @@ class Bridge:
             self.clients.discard(q)
 
 
+VIRTUAL_FAMILIES = {"color":0x89,"pwm":0xA0,"digital":0x78,"lights":0x81,"fet":0x90,"triac":0x98}
+VIRTUAL_COLORS = {"black":"#000000","white":"#ffffff","red":"#ff0000","green":"#00ff00",
+  "blue":"#0000ff","yellow":"#ffff00","cyan":"#00ffff","magenta":"#ff00ff","orange":"#ff8000"}
+def _rgb565(hexcolor):
+    try: n = int(str(hexcolor).lstrip("#"), 16)
+    except ValueError: n = 0xFFFFFF
+    return (((n>>16)&0xFF)>>3)<<11 | (((n>>8)&0xFF)>>2)<<5 | ((n&0xFF)>>3)
+def _vo_payload(vo):
+    fam = vo.get("family","color"); ch = int(vo.get("channel",1)); bit = 1 << ((ch-1)%8)
+    if fam == "named":
+        mid = int(vo.get("namedMid",0))
+        if mid in (5,6): return [4,3,mid,max(0,min(255,round(vo.get("percent",0))))]
+        return [3,2,mid]
+    mid = 0xA0 if fam=="pwm" else VIRTUAL_FAMILIES.get(fam,0x89) + (ch-1)//8
+    if fam == "color":
+        c = _rgb565(vo.get("color","#ffffff")); return [6,5,mid,bit,c&0xFF,(c>>8)&0xFF]
+    if fam == "pwm": return [5,4,mid,ch,max(0,min(100,round(vo.get("percent",0))))]
+    return [5,4,mid,bit,bit if vo.get("on") else 0]
+def _vo_states(vo):
+    out=[]
+    for raw in str(vo.get("statesText","")).split(","):
+        t=raw.strip(); low=t.lower()
+        if not t: continue
+        fam=vo.get("family","color")
+        if fam=="color":
+            if low in VIRTUAL_COLORS: out.append(VIRTUAL_COLORS[low])
+            elif len(low.lstrip("#"))==6:
+                try: int(low.lstrip("#"),16); out.append("#"+low.lstrip("#"))
+                except ValueError: pass
+        elif fam=="pwm":
+            try: out.append(max(0,min(100,float(t))))
+            except ValueError: pass
+        elif fam=="named":
+            try: out.append(int(t))
+            except ValueError: pass
+        else:
+            if low in ("on","1","true","yes"): out.append(True)
+            elif low in ("off","0","false","no"): out.append(False)
+    return out
+
+class VirtualEngine:
+    """Bridge-owned virtual outputs (Gary, Dec 23, 2026): the cycle
+    runs on the bridge machine, not in a browser page, so every
+    device sees the same button state and any device can toggle."""
+    def __init__(self, bridge):
+        self.bridge = bridge
+        self.running = {}   # idx -> {"mode":..., "stop": Event}
+        self.lock = threading.Lock()
+    def state(self):
+        with self.lock:
+            return {str(i): r["mode"] for i, r in self.running.items()}
+    def _announce(self):
+        self.bridge.broadcast("VIRTUALSTATE " + json.dumps(self.state()))
+    def stop(self, idx):
+        with self.lock:
+            r = self.running.pop(idx, None)
+        if r: r["stop"].set()
+        self._announce()
+    def start(self, idx, mode, vo):
+        self.stop(idx)
+        stop = threading.Event()
+        with self.lock:
+            self.running[idx] = {"mode": mode, "stop": stop}
+        threading.Thread(target=self._run, args=(idx, mode, dict(vo), stop), daemon=True).start()
+        self._announce()
+    def _run(self, idx, mode, vo, stop):
+        if mode == "list":
+            states = _vo_states(vo)
+            if not states:
+                self.stop(idx); return
+            i = 0
+            while not stop.is_set():
+                v = states[i % len(states)]; i += 1
+                fam = vo.get("family","color")
+                if fam=="color": vo["color"]=v
+                elif fam=="pwm": vo["percent"]=v
+                elif fam=="named": vo["namedMid"]=v
+                else: vo["on"]=v
+                self.bridge.send_message("FFFF", _vo_payload(vo))
+                if i >= len(states) and not vo.get("loop", True): break
+                stop.wait(max(0.25, vo.get("dwellMs",2000)/1000.0))
+        else:
+            rate = vo.get("rateMs",1000)
+            if not rate:
+                self.bridge.send_message("FFFF", _vo_payload(vo))
+            else:
+                while not stop.is_set():
+                    self.bridge.send_message("FFFF", _vo_payload(vo))
+                    # auto-step percent like the page did
+                    if vo.get("family") in ("pwm","named") and vo.get("autoMode") not in (None,"off"):
+                        vo["percent"] = vo.get("percent",0) + vo.get("stepInc",10)
+                        if vo["autoMode"]=="wrap": vo["percent"] %= 100
+                        elif vo["autoMode"]=="stop": vo["percent"]=max(0,min(100,vo["percent"]))
+                    stop.wait(rate/1000.0)
+        with self.lock:
+            if self.running.get(idx,{}).get("stop") is stop:
+                self.running.pop(idx, None)
+        self._announce()
+
 class QuietHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer that stays quiet when a BROWSER goes away.
 
@@ -233,6 +332,8 @@ def validate_send(body):
 
 
 def make_handler(bridge):
+    if not hasattr(bridge, "virtual"):
+        bridge.virtual = VirtualEngine(bridge)
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -272,6 +373,8 @@ def make_handler(bridge):
                     self._reply(200, CONFIG_FILE.read_bytes())
                 except OSError:
                     self._reply(200, b"{}")
+            elif self.path == "/virtual-state":
+                self._reply(200, json.dumps(bridge.virtual.state()))
             elif self.path == "/events":
                 self._events()
             elif self.path == "/status":
@@ -317,6 +420,20 @@ def make_handler(bridge):
                     CONFIG_FILE.write_bytes(body)
                     self._reply(200, json.dumps({"ok": True}))
                 except (ValueError, OSError) as exc:
+                    self._reply(400, json.dumps({"ok": False, "error": str(exc)}))
+                return
+            if self.path == "/virtual":
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b"{}"
+                try:
+                    req = json.loads(body)
+                    idx = int(req.get("idx", 0))
+                    if req.get("action") == "stop":
+                        bridge.virtual.stop(idx)
+                    else:
+                        bridge.virtual.start(idx, req.get("mode") or "rate", req.get("vo") or {})
+                    self._reply(200, json.dumps({"ok": True, "state": bridge.virtual.state()}))
+                except (ValueError, TypeError) as exc:
                     self._reply(400, json.dumps({"ok": False, "error": str(exc)}))
                 return
             if self.path != "/send":
