@@ -1158,7 +1158,7 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
 // to it in Add Link (source = bridge, labeled Virtual Output).
 // Doubles as the range/relay test instrument. Broadcasts never
 // persist across page/server restart; settings are fresh each load.
-var VIRTUAL_MAX = 4;
+var VIRTUAL_MAX = 16;   // Gary, Dec 23, 2026: at least 16 buttons
 var VIRTUAL_FAMILIES = [
   { id: "color", label: "Color Light", base: 0x89 },
   { id: "pwm", label: "Analog/PWM percent", base: 0xA0 },
