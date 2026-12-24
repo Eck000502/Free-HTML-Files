@@ -2284,8 +2284,51 @@ uint8_t RegisterWHATMessage (uint16_t _MessageID, void(*callback)(WHAT_Packet , 
 
 // *************************************************************************
 // TOC Put new message into buffer
+// Packet builder (Gary, Dec 23, 2026): see WHAT.h. Legacy MIDs
+// (<0xF0) are one byte; modern MIDs are two. Block = [len][MID][data].
+void WHAT_TxBegin(WHAT_Packet &_pkt, uint16_t _destination)
+{
+  _pkt.pan_id = gblNetwork.panID;
+  _pkt.destination = _destination;
+  _pkt.sourceaddress = mySourceAddress;
+  _pkt.payload[0] = 1;   // length byte counts itself
+}
+bool WHAT_TxAddBlock(WHAT_Packet &_pkt, uint16_t _mid, const uint8_t *_data, uint8_t _dataLen)
+{
+  uint8_t _midBytes = (_mid > 0xEF) ? 2 : 1;
+  uint8_t _blockLen = 1 + _midBytes + _dataLen;
+  uint8_t _used = _pkt.payload[0];
+  // Reserve the rolling-counter block so freshness always rides.
+  if (_used < 1 || (uint16_t)_used + _blockLen + WHAT_COUNTER_BLOCK_BYTES > NUM_PAYLOAD_BYTES)
+    return false;
+  uint8_t _i = _used;
+  _pkt.payload[_i++] = _blockLen;
+  if (_midBytes == 2) _pkt.payload[_i++] = highByte(_mid);
+  _pkt.payload[_i++] = lowByte(_mid);
+  for (uint8_t _d = 0; _d < _dataLen; _d++) _pkt.payload[_i++] = _data[_d];
+  _pkt.payload[0] = _i;
+  return true;
+}
+bool WHAT_TxAddByteBlock(WHAT_Packet &_pkt, uint16_t _mid, uint8_t _b0, uint8_t _b1)
+{
+  uint8_t _data[2] = { _b0, _b1 };
+  return WHAT_TxAddBlock(_pkt, _mid, _data, 2);
+}
+
 void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 {
+  // Length guard (Gary, Dec 23, 2026): a hand-packed packet whose
+  // length byte exceeds the payload limit is refused loudly, never
+  // sent as garbage. The builder above makes this unreachable for
+  // apps that use it; this net catches the rest.
+  if (_WHAT_Tx_Packet.payload[0] > NUM_PAYLOAD_BYTES)
+  {
+    Serial.print(F("TX REFUSED: payload length "));
+    Serial.print(_WHAT_Tx_Packet.payload[0]);
+    Serial.print(F(" > "));
+    Serial.println(NUM_PAYLOAD_BYTES);
+    return;
+  }
   // STEP 1 (Nov 24, 2026): every transmission re-arms the heartbeat deadline -
   // the heartbeat only fires if a full interval passes with NO transmission.
   // The per-device jitter (from the low nibble of the source address) keeps a
