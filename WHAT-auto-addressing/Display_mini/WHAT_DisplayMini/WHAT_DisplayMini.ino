@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122305   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122306   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -463,24 +463,18 @@ void broadcastVirtualButtons(bool force) {
   unsigned long now = millis();
   if (!force && now - lastSendMs < 10000UL) return;
   lastSendMs = now;
+  // Packet builder (Gary, Dec 23, 2026): add blocks until one
+  // does not fit, transmit, start fresh. No hand-counted lengths.
   WHAT_Packet pkt;
-  pkt.pan_id = gblNetwork.panID;
-  pkt.destination = 0xFFFF;
-  pkt.sourceaddress = mySourceAddress;
-  // 8 tile blocks x 4 bytes + length = 33 > NUM_PAYLOAD_BYTES (32):
-  // split 4 + 4 across two transmits (bug caught Dec 23, 2026 -
-  // the single packet overflowed and founder output never moved).
-  for (int base = 0; base < TILE_PAGES * 4; base += 4) {
-    uint8_t idx = 1;
-    for (int i = base; i < base + 4 && i < TILE_PAGES * 4; i++) {
-      pkt.payload[idx++] = 4;
-      pkt.payload[idx++] = CMD_PWM01_04;
-      pkt.payload[idx++] = (uint8_t)(i + 1);
-      pkt.payload[idx++] = tiles[i].sendValue;
+  WHAT_TxBegin(pkt, 0xFFFF);
+  for (int i = 0; i < TILE_PAGES * 4; i++) {
+    if (!WHAT_TxAddByteBlock(pkt, CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue)) {
+      WHAT_TransmitPacket(pkt);
+      WHAT_TxBegin(pkt, 0xFFFF);
+      WHAT_TxAddByteBlock(pkt, CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue);
     }
-    pkt.payload[0] = idx;
-    WHAT_TransmitPacket(pkt);
   }
+  WHAT_TransmitPacket(pkt);
   if (force) Serial.println(F("virtual buttons broadcast"));
 }
 bool gblVirtualButtonDown = false;
