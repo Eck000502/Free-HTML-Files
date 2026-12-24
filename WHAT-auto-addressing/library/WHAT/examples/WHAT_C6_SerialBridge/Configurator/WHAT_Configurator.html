@@ -1280,45 +1280,39 @@ function virtualApplyState(vo, v){
   else vo.on = v;
   virtualSyncInputs(vo);
 }
+// Bridge-owned virtual outputs (Gary, Dec 23, 2026): start/stop go
+// to the bridge machine, which runs the cycle; every page reflects
+// the same state via VIRTUALSTATE events, any device can toggle.
+function virtualApplyBridgeState(state){
+  virtualOutputs.forEach(function(vo){
+    var mode = state ? state[String(vo.idx)] : null;
+    vo.timer = mode ? true : null;   // truthy = running (bridge-owned)
+    vo.mode = mode || null;
+    if (mode) vo.lastMode = mode;
+    virtualStatus(vo);
+  });
+  renderVirtualButtons();
+}
+function virtualBridgeCall(vo, action, mode){
+  fetch("/virtual", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idx: vo.idx, action: action, mode: mode,
+      vo: { family: vo.family, channel: vo.channel, color: vo.color, percent: vo.percent,
+        on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs, autoMode: vo.autoMode,
+        stepInc: vo.stepInc, statesText: vo.statesText, dwellMs: vo.dwellMs, loop: vo.loop } }) })
+    .then(function(r){ return r.json(); })
+    .then(function(res){ if (res && res.state) virtualApplyBridgeState(res.state); })
+    .catch(function(){});
+}
 function virtualStop(vo){
-  if (vo.timer){ clearInterval(vo.timer); vo.timer = null; }
-  if (vo.mode) { vo.lastMode = vo.mode; voSave(vo); }   // Main button resumes this mode, survives restarts (Gary, Dec 23, 2026)
-  vo.mode = null; virtualStatus(vo);
+  if (vo.mode) { vo.lastMode = vo.mode; voSave(vo); }
+  virtualBridgeCall(vo, "stop");
 }
 function virtualStopAll(){ virtualOutputs.forEach(virtualStop); }
 function virtualStart(vo, mode){
   if (!requireChanges()) return;
   if (!virtualConfirmNamed(vo)) return;
-  virtualStop(vo);
-  vo.mode = mode;
-  if (mode === "list"){
-    vo.states = virtualParseStates(vo);
-    if (!vo.states.length){ showMsg("Virtual Output " + (vo.idx + 1) + ": no usable states in the list.", true); vo.mode = null; return; }
-    vo.stateIdx = 0;
-    virtualApplyState(vo, vo.states[0]); virtualSend(vo);
-    vo.timer = setInterval(function(){
-      vo.stateIdx++;
-      if (vo.stateIdx >= vo.states.length){
-        if (!vo.loop){ virtualStop(vo); showMsg("Virtual Output " + (vo.idx + 1) + " list finished."); return; }
-        vo.stateIdx = 0;
-      }
-      virtualApplyState(vo, vo.states[vo.stateIdx]); virtualSend(vo);
-    }, vo.dwellMs);
-  } else {
-    if (!vo.rateMs){ showMsg("Pick a rate, or use Send once.", true); vo.mode = null; return; }
-    virtualSend(vo);
-    vo.timer = setInterval(function(){
-      if (vo.autoMode !== "off"){
-        virtualApplyStep(vo, vo.stepInc * (vo.autoMode === "bounce" ? vo.stepDir : 1));
-        if (vo.autoMode === "stop" && (vo.percent <= 0 || vo.percent >= 100) &&
-            (vo.family === "pwm" || vo.family === "named")){
-          virtualSend(vo); virtualStop(vo); return;
-        }
-      }
-      virtualSend(vo);
-    }, vo.rateMs);
-  }
-  virtualStatus(vo);
+  vo.lastMode = mode; voSave(vo);
+  virtualBridgeCall(vo, "start", mode);
 }
 function virtualSyncInputs(vo){
   var q = function(id){ return document.getElementById(id + vo.idx); };
@@ -1652,7 +1646,15 @@ feed.onerror = function(){
   var el = document.getElementById("feedStatus");
   el.textContent = "disconnected (retrying…)"; el.className = "bad";
 };
-feed.onmessage = function(e){ handleLine(e.data); };
+feed.onmessage = function(e){
+  if (e.data.indexOf("VIRTUALSTATE ") === 0){
+    try { virtualApplyBridgeState(JSON.parse(e.data.slice(13))); } catch(err){}
+    return;
+  }
+  handleLine(e.data);
+};
+fetch("/virtual-state").then(function(r){ return r.json(); })
+  .then(function(state){ virtualApplyBridgeState(state); }).catch(function(){});
 
 function pollStatus(){
   fetch("/status").then(function(r){ return r.json(); }).then(function(s){
