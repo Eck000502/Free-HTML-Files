@@ -1282,6 +1282,7 @@ function virtualApplyState(vo, v){
 }
 function virtualStop(vo){
   if (vo.timer){ clearInterval(vo.timer); vo.timer = null; }
+  if (vo.mode) vo.lastMode = vo.mode;   // Main button resumes this mode (Gary, Dec 23, 2026)
   vo.mode = null; virtualStatus(vo);
 }
 function virtualStopAll(){ virtualOutputs.forEach(virtualStop); }
@@ -1437,7 +1438,7 @@ function renderVirtualButtons(){
       // named commands still confirm whole-network broadcast.
       if (!vo.rateMs){ if (virtualConfirmNamed(vo)) virtualSend(vo); }
       else { var was = changesEnabled; changesEnabled = true;
-        virtualStart(vo, "rate"); changesEnabled = was; updateChangeGate(); }
+        virtualStart(vo, vo.lastMode || "rate"); changesEnabled = was; updateChangeGate(); }
       renderVirtualButtons();
     });
     host.appendChild(b);
