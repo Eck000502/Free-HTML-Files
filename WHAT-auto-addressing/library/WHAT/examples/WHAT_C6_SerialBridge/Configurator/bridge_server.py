@@ -63,6 +63,12 @@ def resource_path(name):
 
 
 PAGE_FILE = resource_path("WHAT_Configurator.html")
+# Shared page config (virtual buttons/outputs) lives on the bridge
+# machine, next to the exe/script, so every browser - laptop, phone,
+# Mrs.E - sees the same buttons (Gary, Dec 23, 2026). NOT in the
+# PyInstaller bundle: it must survive rebuilds.
+CONFIG_FILE = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+               else Path(__file__).resolve().parent) / "what_config.json"
 HISTORY_LINES = 200          # Serial lines replayed to a page on connect.
 DST_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
 BYTE_RE = re.compile(r"^[0-9A-Fa-f]{2}$")
@@ -261,6 +267,11 @@ def make_handler(bridge):
                     self._reply(503, json.dumps({"ok": False, "error": "QR code unavailable"}))
                 else:
                     self._reply(200, svg, "image/svg+xml; charset=utf-8")
+            elif self.path == "/config":
+                try:
+                    self._reply(200, CONFIG_FILE.read_bytes())
+                except OSError:
+                    self._reply(200, b"{}")
             elif self.path == "/events":
                 self._events()
             elif self.path == "/status":
@@ -297,6 +308,16 @@ def make_handler(bridge):
             if self.path == "/clear":
                 bridge.clear_history()
                 self._reply(200, json.dumps({"ok": True}))
+                return
+            if self.path == "/config":
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b"{}"
+                try:
+                    json.loads(body)   # validate before storing
+                    CONFIG_FILE.write_bytes(body)
+                    self._reply(200, json.dumps({"ok": True}))
+                except (ValueError, OSError) as exc:
+                    self._reply(400, json.dumps({"ok": False, "error": str(exc)}))
                 return
             if self.path != "/send":
                 self._reply(404, json.dumps({"ok": False, "error": "not found"}))
