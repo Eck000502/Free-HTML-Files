@@ -1333,6 +1333,44 @@ function virtualSyncInputs(vo){
   q("voNamedWrap").style.display = vo.family === "named" ? "" : "none";
   q("voChannelWrap").style.display = vo.family === "named" ? "none" : "";
 }
+var sharedCfgLoaded = false;
+function sharedCfgSave(){
+  if (!sharedCfgLoaded) return;   // never overwrite bridge config before reading it
+  var outputs = [];
+  virtualOutputs.forEach(function(vo){
+    outputs[vo.idx] = { family: vo.family, channel: vo.channel, color: vo.color,
+      percent: vo.percent, on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs,
+      autoMode: vo.autoMode, stepInc: vo.stepInc, statesText: vo.statesText,
+      dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
+  });
+  fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ buttons: virtualButtonCfg, outputs: outputs }) }).catch(function(){});
+}
+function sharedCfgLoad(){
+  fetch("/config").then(function(r){ return r.json(); }).then(function(cfg){
+    if (cfg && cfg.buttons && cfg.buttons.length) virtualButtonCfg = cfg.buttons;
+    if (cfg && cfg.outputs) cfg.outputs.forEach(function(saved, i){
+      var vo = virtualOutputs[i]; if (!vo || !saved) return;
+      ["family","channel","color","percent","on","namedMid","rateMs","autoMode",
+       "stepInc","statesText","dwellMs","loop","lastMode"].forEach(function(k){
+        if (saved[k] !== undefined && saved[k] !== null) vo[k] = saved[k];
+      });
+      var q = function(id){ return document.getElementById(id + vo.idx); };
+      if (q("voStates")){ q("voStates").value = vo.statesText; q("voFamily").value = vo.family;
+        q("voChannel").value = vo.channel; q("voColor").value = vo.color;
+        q("voPercent").value = vo.percent; q("voPercentNum").value = vo.percent;
+        q("voOn").value = vo.on ? "1" : "0"; q("voNamed").value = vo.namedMid;
+        q("voRate").value = vo.rateMs; q("voAuto").value = vo.autoMode;
+        q("voStepInc").value = vo.stepInc; q("voDwell").value = vo.dwellMs / 1000;
+        q("voLoop").checked = vo.loop; virtualSyncInputs(vo); virtualStatus(vo); }
+    });
+    sharedCfgLoaded = true;
+    // settings rows were built from local cfg; rebuild them from shared
+    var sh = document.getElementById("virtualButtonSettings");
+    if (sh) sh.innerHTML = "";
+    renderVirtualButtons();
+  }).catch(function(){ sharedCfgLoaded = true; });
+}
 function voSave(vo){
   try {
     var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") || "[]");
@@ -1342,6 +1380,7 @@ function voSave(vo){
       dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
     localStorage.setItem("whatVirtualOutputs", JSON.stringify(all));
   } catch(e){}
+  sharedCfgSave();
 }
 function voRestore(vo){
   try {
@@ -1451,7 +1490,7 @@ function vbCfg(i){
   if (!virtualButtonCfg[i].name) virtualButtonCfg[i].name = "Button " + (i + 1);
   return virtualButtonCfg[i];
 }
-function vbSave(){ try { localStorage.setItem("whatVirtualButtons", JSON.stringify(virtualButtonCfg)); } catch(e){} }
+function vbSave(){ try { localStorage.setItem("whatVirtualButtons", JSON.stringify(virtualButtonCfg)); } catch(e){} sharedCfgSave(); }
 function renderVirtualButtons(){
   var host = document.getElementById("virtualButtons"); if (!host) return;
   var any = false; host.innerHTML = "";
@@ -1622,7 +1661,7 @@ function pollStatus(){
     else { el.textContent = "not connected"; el.className = "bad"; }
   }).catch(function(){});
 }
-virtualBuild(); renderVirtualButtons();
+virtualBuild(); renderVirtualButtons(); sharedCfgLoad();
 pollStatus();
 setInterval(pollStatus, 5000);
 setInterval(requestRender, 2000);
