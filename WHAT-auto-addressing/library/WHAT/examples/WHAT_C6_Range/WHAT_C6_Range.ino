@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122201   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122301   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -718,14 +718,8 @@ void Loop_MonitorButtonLight(void)
   if(_button_delay <= millis())
   {
     _button_delay = millis()+_BUTTON_DELAY;
-    uint8_t _index =0;
-    WHAT_Tx_Packet.payload[_index++] = 4;
-    WHAT_Tx_Packet.payload[_index++] = CMD_DIG01_04;
-    WHAT_Tx_Packet.payload[_index++] = _THIS_BUTTON_MASK;
-    WHAT_Tx_Packet.payload[_index++] = _thisButton;
-    WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-    WHAT_Tx_Packet.destination = 0xFFFF;
-    WHAT_Tx_Packet.sourceaddress = mySourceAddress;
+    WHAT_TxBegin(WHAT_Tx_Packet, 0xFFFF);   // packet builder (Gary, Dec 23, 2026)
+    WHAT_TxAddByteBlock(WHAT_Tx_Packet, CMD_DIG01_04, _THIS_BUTTON_MASK, _thisButton);
     WHAT_TransmitPacket(WHAT_Tx_Packet);
   }
   _lastButtonState = _thisButton;
@@ -772,11 +766,6 @@ void Loop_SendData(void)
     }
     WHAT_Packet _WHAT_Tx_Packet;
     _WHAT_Tx_Packet.WHAT_DATA_MESSAGE;
-    _WHAT_Tx_Packet.pan_id = gblNetwork.panID;
-    _WHAT_Tx_Packet.destination = 0xFFFF;
-    _WHAT_Tx_Packet.sourceaddress = mySourceAddress;
-
-    uint8_t _index = 1;
     uint16_t _supply_mV = getSupplyMillivolts();
     uint8_t _pwm1 = (uint8_t)constrain(((uint32_t)analog_mV1 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
     uint8_t _pwm2 = (uint8_t)constrain(((uint32_t)analog_mV2 * 100 + _supply_mV / 2) / _supply_mV, 0, 100);
@@ -786,40 +775,18 @@ void Loop_SendData(void)
     if (!_moved && ((millis() - _st_lastSendAt) < TRANSMIT_REFRESH)) return;
     _st_sent1 = _pwm1; _st_sent2 = _pwm2; _st_sent3 = _pwm3; _st_lastSendAt = millis();
     _st_sentO1 = PWM_OUT_1; _st_sentO2 = PWM_OUT_2; _st_sentO3 = PWM_OUT_3;
+    uint8_t _sent1 = _pwm1, _sent2 = _pwm2, _sent3 = _pwm3;
 
-    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in1 message block
-    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
-    _WHAT_Tx_Packet.payload[_index++] = 1;
-    _WHAT_Tx_Packet.payload[_index++] = _pwm1;
-    uint8_t _sent1 = _pwm1;
-
-    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in2 message block
-    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
-    _WHAT_Tx_Packet.payload[_index++] = 2;
-    _WHAT_Tx_Packet.payload[_index++] = _pwm2;
-    uint8_t _sent2 = _pwm2;
-
-    _WHAT_Tx_Packet.payload[_index++] = 4;                    // Length of analog in3 message block
-    _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID
-    _WHAT_Tx_Packet.payload[_index++] = 3;
-    _WHAT_Tx_Packet.payload[_index++] = _pwm3;
-    uint8_t _sent3 = _pwm3;
-
-    // Output state, same transmit (REPLY family = value confirmation)
-    _WHAT_Tx_Packet.payload[_index++] = 4;
-    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
-    _WHAT_Tx_Packet.payload[_index++] = 1;
-    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_1;
-    _WHAT_Tx_Packet.payload[_index++] = 4;
-    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
-    _WHAT_Tx_Packet.payload[_index++] = 2;
-    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_2;
-    _WHAT_Tx_Packet.payload[_index++] = 4;
-    _WHAT_Tx_Packet.payload[_index++] = REPLY_PWM01_04;
-    _WHAT_Tx_Packet.payload[_index++] = 3;
-    _WHAT_Tx_Packet.payload[_index++] = PWM_OUT_3;
-
-    _WHAT_Tx_Packet.payload[0] = _index; // The total payload length is captured in the first byte of the payload.
+    // Packet builder (Gary, Dec 23, 2026): inputs + output state in
+    // a single transmit where possible; builder checks remaining
+    // space, no hand-counted lengths.
+    WHAT_TxBegin(_WHAT_Tx_Packet, 0xFFFF);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 1, _pwm1);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 2, _pwm2);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 3, _pwm3);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 1, PWM_OUT_1);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 2, PWM_OUT_2);
+    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 3, PWM_OUT_3);
 
     WHAT_TransmitPacket(_WHAT_Tx_Packet);
     if (_moved)
