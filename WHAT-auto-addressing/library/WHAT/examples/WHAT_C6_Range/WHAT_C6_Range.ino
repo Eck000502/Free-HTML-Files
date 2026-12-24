@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122301   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122302   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -718,9 +718,7 @@ void Loop_MonitorButtonLight(void)
   if(_button_delay <= millis())
   {
     _button_delay = millis()+_BUTTON_DELAY;
-    WHAT_TxBegin(WHAT_Tx_Packet, 0xFFFF);   // packet builder (Gary, Dec 23, 2026)
-    WHAT_TxAddByteBlock(WHAT_Tx_Packet, CMD_DIG01_04, _THIS_BUTTON_MASK, _thisButton);
-    WHAT_TransmitPacket(WHAT_Tx_Packet);
+    WHAT_TxAddBroadcastByte(CMD_DIG01_04, _THIS_BUTTON_MASK, _thisButton);   // pre-buffer (Gary, Dec 23, 2026)
   }
   _lastButtonState = _thisButton;
 }
@@ -780,15 +778,13 @@ void Loop_SendData(void)
     // Packet builder (Gary, Dec 23, 2026): inputs + output state in
     // a single transmit where possible; builder checks remaining
     // space, no hand-counted lengths.
-    WHAT_TxBegin(_WHAT_Tx_Packet, 0xFFFF);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 1, _pwm1);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 2, _pwm2);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, CMD_PWM01_04, 3, _pwm3);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 1, PWM_OUT_1);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 2, PWM_OUT_2);
-    WHAT_TxAddByteBlock(_WHAT_Tx_Packet, REPLY_PWM01_04, 3, PWM_OUT_3);
+    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 1, _pwm1);
+    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 2, _pwm2);
+    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 3, _pwm3);
+    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 1, PWM_OUT_1);
+    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 2, PWM_OUT_2);
+    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 3, PWM_OUT_3);
 
-    WHAT_TransmitPacket(_WHAT_Tx_Packet);
     if (_moved)
     { Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); }
   }
