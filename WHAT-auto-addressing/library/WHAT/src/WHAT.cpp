@@ -868,6 +868,7 @@ bool WHAT_SourceInChildSubtree(uint16_t _source, uint16_t _child);
 uint8_t WHAT_IndicatedLostChild(void);
 void WHAT_begin(void);
 void Loop_WHAT(void);
+void WHAT_PreBufferDrain(void);
 void RX_WHAT (void);
 void WHAT_RepeatCheck(void);
 void WHAT_RepeatDelayCheck(void);
@@ -1269,6 +1270,7 @@ void WHAT_begin(void)
 // TOC LOOP
 void Loop_WHAT(void)
 {
+  WHAT_PreBufferDrain();   // app pre-buffers, paced (Gary, Dec 23, 2026)
   // Replacement pairing expires: a vanished replacement must not leave
   // the parent wearing white/red forever (Dec 14, 2026 bench catch).
   if (gblJoining.heardReplaceIntent && (millis() - gblJoining.heardReplaceIntentAt > 45000)) gblJoining.heardReplaceIntent = false;
@@ -2313,6 +2315,66 @@ bool WHAT_TxAddByteBlock(WHAT_Packet &_pkt, uint16_t _mid, uint8_t _b0, uint8_t 
 {
   uint8_t _data[2] = { _b0, _b1 };
   return WHAT_TxAddBlock(_pkt, _mid, _data, 2);
+}
+
+// App pre-buffers (Gary, Dec 23, 2026): see WHAT.h.
+static WHAT_Packet _preBroadcast;
+static WHAT_Packet _preDirected;
+static bool _preBroadcastOpen = false;
+static bool _preDirectedOpen = false;
+static unsigned long _lastAppSendMs = 0;
+#define WHAT_APP_PACING_MS 10UL   // Gary's J1939 rule, Dec 23, 2026
+static void WHAT_PreSend(WHAT_Packet &_pkt, bool &_open)
+{
+  if (!_open || _pkt.payload[0] <= 1) { _open = false; return; }
+  WHAT_TransmitPacket(_pkt);
+  _lastAppSendMs = millis();
+  _open = false;
+}
+void WHAT_TxFlush(void)
+{
+  WHAT_PreSend(_preDirected, _preDirectedOpen);    // directed first
+  WHAT_PreSend(_preBroadcast, _preBroadcastOpen);
+}
+static void WHAT_PreAdd(WHAT_Packet &_pkt, bool &_open, uint16_t _destination,
+                        uint16_t _mid, const uint8_t *_data, uint8_t _dataLen)
+{
+  if (!_open) { WHAT_TxBegin(_pkt, _destination); _open = true; }
+  if (!WHAT_TxAddBlock(_pkt, _mid, _data, _dataLen))
+  {
+    WHAT_PreSend(_pkt, _open);                     // cram where it fits: next message
+    WHAT_TxBegin(_pkt, _destination); _open = true;
+    WHAT_TxAddBlock(_pkt, _mid, _data, _dataLen);  // single oversize block: guard refuses at TX
+  }
+}
+void WHAT_TxAddBroadcast(uint16_t _mid, const uint8_t *_data, uint8_t _dataLen)
+{
+  WHAT_PreAdd(_preBroadcast, _preBroadcastOpen, 0xFFFF, _mid, _data, _dataLen);
+}
+void WHAT_TxAddBroadcastByte(uint16_t _mid, uint8_t _b0, uint8_t _b1)
+{
+  uint8_t _data[2] = { _b0, _b1 };
+  WHAT_TxAddBroadcast(_mid, _data, 2);
+}
+void WHAT_TxAddDirected(uint16_t _destination, uint16_t _mid, const uint8_t *_data, uint8_t _dataLen)
+{
+  if (_preDirectedOpen && _preDirected.destination != _destination)
+    WHAT_PreSend(_preDirected, _preDirectedOpen);  // destination change flushes
+  WHAT_PreAdd(_preDirected, _preDirectedOpen, _destination, _mid, _data, _dataLen);
+}
+void WHAT_TxAddDirectedByte(uint16_t _destination, uint16_t _mid, uint8_t _b0, uint8_t _b1)
+{
+  uint8_t _data[2] = { _b0, _b1 };
+  WHAT_TxAddDirected(_destination, _mid, _data, 2);
+}
+// Loop drain: paced 10 ms, directed first. MAC sends bypass this
+// entirely (immediate queue), so rituals never wait behind app data.
+void WHAT_PreBufferDrain(void)
+{
+  if (!_preDirectedOpen && !_preBroadcastOpen) return;
+  if (millis() - _lastAppSendMs < WHAT_APP_PACING_MS) return;
+  if (_preDirectedOpen) WHAT_PreSend(_preDirected, _preDirectedOpen);
+  else WHAT_PreSend(_preBroadcast, _preBroadcastOpen);
 }
 
 void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
