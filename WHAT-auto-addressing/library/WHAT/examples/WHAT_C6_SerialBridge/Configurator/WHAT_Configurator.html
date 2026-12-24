@@ -1282,7 +1282,7 @@ function virtualApplyState(vo, v){
 }
 function virtualStop(vo){
   if (vo.timer){ clearInterval(vo.timer); vo.timer = null; }
-  if (vo.mode) vo.lastMode = vo.mode;   // Main button resumes this mode (Gary, Dec 23, 2026)
+  if (vo.mode) { vo.lastMode = vo.mode; voSave(vo); }   // Main button resumes this mode, survives restarts (Gary, Dec 23, 2026)
   vo.mode = null; virtualStatus(vo);
 }
 function virtualStopAll(){ virtualOutputs.forEach(virtualStop); }
@@ -1333,6 +1333,26 @@ function virtualSyncInputs(vo){
   q("voNamedWrap").style.display = vo.family === "named" ? "" : "none";
   q("voChannelWrap").style.display = vo.family === "named" ? "none" : "";
 }
+function voSave(vo){
+  try {
+    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") || "[]");
+    all[vo.idx] = { family: vo.family, channel: vo.channel, color: vo.color,
+      percent: vo.percent, on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs,
+      autoMode: vo.autoMode, stepInc: vo.stepInc, statesText: vo.statesText,
+      dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
+    localStorage.setItem("whatVirtualOutputs", JSON.stringify(all));
+  } catch(e){}
+}
+function voRestore(vo){
+  try {
+    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") || "[]");
+    var saved = all[vo.idx]; if (!saved) return;
+    ["family","channel","color","percent","on","namedMid","rateMs","autoMode",
+     "stepInc","statesText","dwellMs","loop","lastMode"].forEach(function(k){
+      if (saved[k] !== undefined && saved[k] !== null) vo[k] = saved[k];
+    });
+  } catch(e){}
+}
 function virtualReadInputs(vo){
   var q = function(id){ return document.getElementById(id + vo.idx); };
   vo.family = q("voFamily").value; vo.channel = parseInt(q("voChannel").value, 10) || 1;
@@ -1342,6 +1362,7 @@ function virtualReadInputs(vo){
   vo.autoMode = q("voAuto").value; vo.stepInc = parseFloat(q("voStepInc").value) || 10;
   vo.statesText = q("voStates").value; vo.dwellMs = Math.max(250, (parseFloat(q("voDwell").value) || 2) * 1000);
   vo.loop = q("voLoop").checked;
+  voSave(vo);
   virtualSyncInputs(vo); virtualStatus(vo);
 }
 function virtualBuild(){
@@ -1349,10 +1370,12 @@ function virtualBuild(){
   if (!host) return;
   var html = "";
   for (var i = 0; i < VIRTUAL_MAX; i++){
-    virtualOutputs.push({ idx: i, family: i === 0 ? "color" : "pwm", channel: 1, color: "#ff0000",
+    var _vo = { idx: i, family: i === 0 ? "color" : "pwm", channel: 1, color: "#ff0000",
       percent: 50, on: true, namedMid: 0, rateMs: 1000, autoMode: "off", stepInc: 10, stepDir: 1,
       statesText: i === 0 ? "red, green, blue, white" : "0, 25, 50, 75, 100",
-      dwellMs: 2000, loop: true, timer: null, mode: null, sent: 0, lastAt: 0, states: [], stateIdx: 0 });
+      dwellMs: 2000, loop: true, timer: null, mode: null, lastMode: null, sent: 0, lastAt: 0, states: [], stateIdx: 0 };
+    voRestore(_vo);
+    virtualOutputs.push(_vo);
     html += '<div class="card" style="background:#fbfbf9"><h2>Virtual Output ' + (i + 1) + '</h2>' +
       '<div class="row"><label>Stream <select id="voFamily' + i + '">' +
         VIRTUAL_FAMILIES.map(function(f){ return '<option value="' + f.id + '">' + f.label + '</option>'; }).join("") + '</select></label>' +
@@ -1387,6 +1410,12 @@ function virtualBuild(){
   virtualOutputs.forEach(function(vo){
     var q = function(id){ return document.getElementById(id + vo.idx); };
     q("voStates").value = vo.statesText;
+    q("voFamily").value = vo.family; q("voChannel").value = vo.channel;
+    q("voColor").value = vo.color; q("voPercent").value = vo.percent;
+    q("voPercentNum").value = vo.percent; q("voOn").value = vo.on ? "1" : "0";
+    q("voNamed").value = vo.namedMid; q("voRate").value = vo.rateMs;
+    q("voAuto").value = vo.autoMode; q("voStepInc").value = vo.stepInc;
+    q("voDwell").value = vo.dwellMs / 1000; q("voLoop").checked = vo.loop;
     ["voFamily","voChannel","voColor","voOn","voNamed","voRate","voAuto","voStepInc","voStates","voDwell","voLoop"]
       .forEach(function(id){ q(id).addEventListener("change", function(){ virtualReadInputs(vo); }); });
     q("voPercent").addEventListener("input", function(){ q("voPercentNum").value = this.value; virtualReadInputs(vo); });
