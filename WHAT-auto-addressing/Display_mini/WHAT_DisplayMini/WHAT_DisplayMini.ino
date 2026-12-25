@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122307   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122501   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -107,24 +107,30 @@ struct Tile {
   uint8_t sendValue;      // virtual button broadcast value 0..100
   uint8_t actualValue;    // last monitored output value (sync source)
   bool haveActual;
+  int16_t alertHi;        // -1 = none; alert when value > hi
+  int16_t alertLo;        // -1 = none; alert when value < lo
+  int16_t lastNumeric;    // last numeric monitored value
+  bool alertActive;       // value currently beyond threshold
+  bool alertLatched;      // shown until touched or blank timeout
+  unsigned long alertInactiveMs;  // when it went inactive (0=active)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false}
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false},
-  {"Make Links", "", "", false, 0, nullptr, 0, 0, false},
-  {"Network", "grey", "", false, 0, nullptr, 0, 0, false},
-  {"Add Page", "", "", false, 0, nullptr, 0, 0, false}
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Network", "grey", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
+  {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -204,6 +210,85 @@ void drawScreen() {
   gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
   gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
   Serial.printf("page %d (%s)\n", page, pageNames[page]);
+}
+
+// TOC Alerts
+// Alerts (Gary, Dec 25, 2026): time-based hysteresis. Crossing a
+// threshold latches the alert and de-blanks; ACTIVE holds display
+// on indefinitely; inactive stays shown until touched or blank
+// timeout, then clears; re-crossing (even a moment) re-alerts.
+// List up to 15, highlight one, scroll, touch elsewhere dismisses.
+int alertHighlight = 0;
+bool anyAlertLatched(void){
+  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].alertLatched) return true;
+  return false;
+}
+bool anyAlertActive(void){
+  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].alertLatched && tiles[i].alertActive) return true;
+  return false;
+}
+void Show_alerts(void){
+  gfx->fillScreen(0xF800);   // red alert screen (deck)
+  gfx->setTextColor(0xFFFF); gfx->setTextWrap(false);
+  gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
+  int row=0, shown=0;
+  for (int i=0;i<TILE_PAGES*4 && shown<15;i++){
+    Tile &t=tiles[i]; if(!t.alertLatched) continue;
+    int y=44+row*24;
+    if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
+    gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
+    gfx->setTextSize(2); gfx->setCursor(8,y);
+    gfx->printf("%s %s %s", t.name, t.sub, t.value);
+    if (!t.alertActive) gfx->print(" (clear)");
+    row++; shown++;
+  }
+  gfx->fillRoundRect(ARROW_X,2,64,TILE_H,8,0x2945);
+  gfx->fillRoundRect(ARROW_X,88,64,TILE_H,8,0x2945);
+  gfx->fillTriangle(ARROW_X+32,22,ARROW_X+14,58,ARROW_X+50,58,0xFFFF);
+  gfx->fillTriangle(ARROW_X+32,150,ARROW_X+14,114,ARROW_X+50,114,0xFFFF);
+}
+void alertDismissHighlighted(void){
+  int shown=0;
+  for (int i=0;i<TILE_PAGES*4;i++){
+    if(!tiles[i].alertLatched) continue;
+    if(shown==alertHighlight){ tiles[i].alertLatched=false; tiles[i].alertActive=false;
+      Serial.printf("alert dismissed tile %d\n",i); break; }
+    shown++;
+  }
+  if(alertHighlight>0) alertHighlight--;
+  if(anyAlertLatched()) Show_alerts(); else drawScreen();
+}
+void alertScroll(int dir){
+  int count=0; for(int i=0;i<TILE_PAGES*4;i++) if(tiles[i].alertLatched) count++;
+  if(count) alertHighlight=(alertHighlight+dir+count)%count;
+  Show_alerts();
+}
+void alertEvaluate(int ti){
+  Tile &t=tiles[ti];
+  bool beyond=(t.alertHi>=0 && t.lastNumeric>t.alertHi)||(t.alertLo>=0 && t.lastNumeric<t.alertLo);
+  if(beyond && !t.alertLatched){
+    t.alertLatched=true; t.alertActive=true; t.alertInactiveMs=0;
+    Serial.printf("ALERT tile %d %s value %d\n",ti,t.name,t.lastNumeric);
+    screenOn=true; setBacklight(true); lastActivityMs=millis(); Show_alerts();
+  } else if(beyond){ t.alertActive=true; t.alertInactiveMs=0; if(anyAlertLatched()) Show_alerts(); }
+  else if(t.alertLatched && t.alertActive){
+    t.alertActive=false; t.alertInactiveMs=millis();
+    Serial.printf("alert inactive tile %d (latched until touch/blank)\n",ti);
+    Show_alerts();
+  }
+}
+void Loop_Alerts(void){
+  // Inactive latched alerts clear after blank timeout (Gary rule 2/4).
+  bool changed=false;
+  for(int i=0;i<TILE_PAGES*4;i++){
+    Tile &t=tiles[i];
+    if(t.alertLatched && !t.alertActive && t.alertInactiveMs &&
+       millis()-t.alertInactiveMs>BLANK_AFTER_MS){
+      t.alertLatched=false; changed=true;
+      Serial.printf("alert cleared by blank timeout tile %d\n",i);
+    }
+  }
+  if(changed){ if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen(); }
 }
 
 void setBacklight(bool on) {
@@ -290,8 +375,10 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
       snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
     else
       snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
+    tile.lastNumeric = (_command == TEMPERATURE01_DEG_F_03) ? (int)(int8_t)_value : (int)_value;
     Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n", ti, _source, _command, _channel, _value);
-    if (screenOn && page == ti / 4) Show_tile(ti % 4);
+    alertEvaluate(ti);
+    if (!anyAlertLatched() && screenOn && page == ti / 4) Show_tile(ti % 4);
   }
 }
 // WHOAMI name cache (Dec 23, 2026): address -> name, learned by
@@ -499,8 +586,20 @@ void Loop_VirtualButton(void)
     } else if (c >= '1' && c <= '8') {
       int ti = c - '1';
       if (ti < TILE_PAGES * 4 && tiles[ti].onPress) tiles[ti].onPress(ti);
+    } else if (c == '+') {
+      tiles[0].alertHi = 50; Serial.println(F("alert: tile0 hi=50 (bench)"));
+      alertEvaluate(0);
+    } else if (c == '-') {
+      tiles[0].alertHi = -1; tiles[0].alertLatched = false; tiles[0].alertActive = false;
+      Serial.println(F("alert: tile0 cleared (bench)")); if(screenOn) drawScreen();
+    } else if (c == 'd' || c == 'D') {
+      if (anyAlertLatched()) alertDismissHighlighted();
+    } else if (c == 'u' || c == 'U') {
+      if (anyAlertLatched()) alertScroll(-1);
+    } else if (c == 'j' || c == 'J') {
+      if (anyAlertLatched()) alertScroll(1);
     } else if (c == 'h' || c == 'H' || c == '?') {
-      Serial.println(F("Virtual button: a=abandon x=replace-ready n=network press 1-8=tile press h=help"));
+      Serial.println(F("a=abandon x=replace n=network 1-8=tile +=alert hi50 tile0 -=clear d=dismiss u/j=scroll h=help"));
     }
   }
   gblMailbox.networkButton = gblVirtualButtonDown;
@@ -546,6 +645,7 @@ void loop() {
   Loop_NameWatch();
   Loop_NameAsk();
   broadcastVirtualButtons(false);
+  Loop_Alerts();
   static WHAT_State _lastState = WHAT_STARTUP;
   static WHAT_LedColor _lastColor = WHAT_LIGHT_OFF;
   static bool _lastAmber = false, _lastSilver = false;
@@ -594,7 +694,7 @@ void loop() {
   // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
   bool macBusy = (gblMailbox.networkState != WHAT_NET_ALIVE) ||
                  gblMailbox.childLost || gblMailbox.parentLost;
-  if (screenOn && !macBusy && now - lastActivityMs > BLANK_AFTER_MS) {
+  if (screenOn && !macBusy && !anyAlertActive() && now - lastActivityMs > BLANK_AFTER_MS) {
     screenOn = false;
     setBacklight(false);
     Serial.println("blanked");
