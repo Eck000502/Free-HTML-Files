@@ -59,6 +59,12 @@
   .stream-meta { color: #666; font-size: 13px; margin-top: 2px; }
   .vbtn { background:#fff; color:#1a1a1a; border:2px solid #bbb; min-width:130px; min-height:64px; font-size:17px; font-weight:600; }
   .vbtn.active { background:#1c7a1c; border-color:#1c7a1c; color:#fff; }
+  /* Amber/Silver lamps on device cards (Gary, Dec 26, 2026): amber =
+     looking for a lost child, silver = parent lost. Silver outranks. */
+  .lamp { display:inline-block; width:13px; height:13px; border-radius:50%; margin-right:7px; vertical-align:-1px; border:1px solid #999; }
+  .lamp.amber { background:#f5b301; border-color:#b97e00; box-shadow:0 0 6px #f5b301; }
+  .lamp.silver { background:#e8e8ec; border-color:#8a8a94; box-shadow:0 0 6px #c9c9d4; }
+  #pageBuild { color:#888; font-size:12.5px; margin-top:14px; text-align:right; }
 </style>
 </head>
 <body>
@@ -224,10 +230,12 @@
       </div>
     </div>
   </div>
+  <div id="pageBuild"></div>
 </div>
 
 <script>
 "use strict";
+var PAGE_BUILD = "26122603";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03",
@@ -648,9 +656,22 @@ function renderMain(){
     var stale = r.lastSeen && (Date.now() - r.lastSeen > STALE_MS);
     var alertActive = Object.values(r.alerts || {}).some(function(x){ return x.state === 1 && Date.now() - x.at < 30000; });
     var alertPale = !alertActive && Object.values(r.alerts || {}).some(function(x){ return x.state && Date.now() - x.at < 30000; });
+    // Amber/Silver lamp (Gary, Dec 26, 2026). Silver (parent lost)
+    // outranks Amber (lost child), same precedence as the unit lamps.
+    var lamp = "", lampTitle = "";
+    var parentRec = (r.parent !== null && r.parent !== undefined && r.parent !== 0xFFFF && r.parent !== a)
+      ? nodes.get(r.parent) : null;
+    var silver = parentRec && r.lastSeen && (Date.now() - r.lastSeen <= 25000) &&
+                 (!parentRec.lastSeen || Date.now() - parentRec.lastSeen > 25000);
+    if (silver){
+      lamp = '<span class="lamp silver" title="Silver: parent ' + a4(r.parent) + ' not heard for over 25s"></span>';
+    } else if (r.lostChildren && r.lostChildren.length){
+      lamp = '<span class="lamp amber" title="Amber: looking for ' +
+        r.lostChildren.map(function(l){ return a4(l.addr); }).join(", ") + '"></span>';
+    }
     return '<div class="devcard' + (stale ? " stale" : "") + '" data-addr="' + a + '"' +
       (alertActive ? ' style="background:#c0392b;color:#fff"' : alertPale ? ' style="background:#e8a0a0"' : "") + '>' +
-      '<div class="nm">' + (r.name ? esc(r.name) : "WHAT device") + "</div>" +
+      '<div class="nm">' + lamp + (r.name ? esc(r.name) : "WHAT device") + "</div>" +
       '<div class="ad">Address ' + a4(a) + " • last heard " + agoText(r.lastSeen) +
       (r.rssi === null ? "" : " • RSSI " + r.rssi) + "</div></div>";
   }).join("");
@@ -665,6 +686,16 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
     sendMsg(a4(view.addr), buildPayload(MID.GET_IDENTITY, [3]));
   }
   sendMsg(a4(view.addr), buildPayload(MID.GET_LOST_CHILDREN, []));  // Which children is it looking for? (Gary, Dec 14, 2026)
+  // Re-ask while the device page is open (Gary, Dec 26, 2026): the
+  // old one-shot ask sat at "(asking)" forever if that single packet
+  // or its reply was missed. 5 s cadence also keeps silent-seconds
+  // and the Resolve list current. Stops when the page is left.
+  if (window._lostAskTimer) clearInterval(window._lostAskTimer);
+  var _askAddr = view.addr;
+  window._lostAskTimer = setInterval(function(){
+    if (view.name !== "device" || view.addr !== _askAddr){ clearInterval(window._lostAskTimer); window._lostAskTimer = null; return; }
+    sendMsg(a4(_askAddr), buildPayload(MID.GET_LOST_CHILDREN, []));
+  }, 5000);
   askLinks(view.addr);   // Output rows show their first connection (Gary, Dec 23, 2026)
 });
 
@@ -1684,9 +1715,19 @@ function renderVirtualButtons(){
 }
 
 // ---- actions ------------------------------------------------------------------
+// Ask every known node who it is looking for (Gary, Dec 26, 2026):
+// populates the Amber lamps on the main cards without opening each
+// device page. Staggered a little so replies do not pile up.
+function askAllLostChildren(){
+  var addrs = Array.from(nodes.keys()).filter(function(a){ return a !== 0xFFFF; });
+  addrs.forEach(function(a, i){
+    setTimeout(function(){ sendMsg(a4(a), buildPayload(MID.GET_LOST_CHILDREN, [])); }, 400 + i * 250);
+  });
+}
 document.getElementById("censusBtn").addEventListener("click", function(){
   sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
     .then(function(ok){ if (ok) showMsg("Census asked — replies land in the list as they arrive."); });
+  askAllLostChildren();
 });
 document.getElementById("censusBtnTraffic").addEventListener("click", function(){ document.getElementById("censusBtn").click(); });
 document.getElementById("clearBtnTraffic").addEventListener("click", function(){ document.getElementById("clearBtn").click(); });
@@ -1805,6 +1846,7 @@ feed.onopen = function(){
     setTimeout(function(){
       sendMsg("FFFF", buildPayload(MID.GET_IDENTITY, [3]))
         .then(function(ok){ if (ok) showMsg("Census asked on startup \u2014 replies land in the list as they arrive."); });
+      setTimeout(askAllLostChildren, 2500);
     }, 600);
   }
 };
@@ -1829,6 +1871,7 @@ function pollStatus(){
     else { el.textContent = "not connected"; el.className = "bad"; }
   }).catch(function(){});
 }
+document.getElementById("pageBuild").textContent = "Configurator page build " + PAGE_BUILD;
 virtualBuild(); renderVirtualButtons(); sharedCfgLoad();
 pollStatus();
 setInterval(pollStatus, 5000);
