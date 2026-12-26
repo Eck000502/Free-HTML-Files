@@ -254,7 +254,7 @@ var NAMED_COMMANDS = [
   { mid: 0x0008, label: "Arrive from Vacation" }
 ];
 var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SET_WHOAMI:0xF23A,
-            GET_LOST_CHILDREN:0xF264, REPLY_LOST_CHILDREN:0xF265, SET_LINK_ENTRY:0xF261, GET_LINK_ENTRY:0xF262, REPLY_LINK_ENTRY:0xF263,
+            GET_LOST_CHILDREN:0xF264, REPLY_LOST_CHILDREN:0xF265, ABANDON_ADDRESS:0xF16A, SET_LINK_ENTRY:0xF261, GET_LINK_ENTRY:0xF262, REPLY_LINK_ENTRY:0xF263,
             CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
 var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
@@ -330,6 +330,29 @@ function nodeRec(addr){
     linkRepairRetries: 0, linkReadOldFirmware: false,
     pwmIn: {}, digIn: {}, tempF: null, streams: new Map(), alerts: {} });
   return nodes.get(addr);
+}
+// Purge a resolved/abandoned address (Gary, Dec 26, 2026): the
+// parent broadcasts signed ABANDON_ADDRESS and every unit purges
+// its links; the page does the same with its cache - ghost record
+// gone, cached link rows naming it gone. Guard: a node heard alive
+// AFTER the abandon is a live re-use of the address, never purged.
+var abandonedAt = new Map();   // addr -> Date.now() of signed abandon heard
+var pendingResolve = null;     // {parent, child, at} awaiting F264 confirmation
+function purgeAddress(addr, at){
+  abandonedAt.set(addr, at || Date.now());
+  var rec = nodes.get(addr);
+  if (rec && rec.lastSeen > abandonedAt.get(addr)) return;   // alive again: keep
+  nodes.delete(addr);
+  nodes.forEach(function(r){
+    Array.from(r.linkRows.entries()).forEach(function(kv){
+      if (kv[1].source === addr) r.linkRows.delete(kv[0]);
+    });
+    Array.from(r.streams.entries()).forEach(function(kv){
+      if (kv[1].src === addr) r.streams.delete(kv[0]);
+    });
+    if (r.lostChildren) r.lostChildren = r.lostChildren.filter(function(l){ return l.addr !== addr; });
+  });
+  if (view.addr === addr) view.addr = null;
 }
 function abilityCount(rec, idx){ return (rec.abilityCounts && rec.abilityCounts[idx]) || 0; }
 function decodeAbilityCounts(word){ // word: 8 bytes, nibble per ability in dictionary order
@@ -455,11 +478,23 @@ function handleTap(src, dst, pan, rssi, payload){
       rec.abilities = decodeAbilities(rec.abilityCounts);
       rec.parent = (data[12] << 8) | data[13];
       rec.namedRespondMask = data[14] | (data[15] << 8); // Can-respond mask (Gary, Dec 11, 2026): bit N = app declares named command N.
+    } else if (mid === MID.ABANDON_ADDRESS && data.length >= 2){
+      // Signed abandon-address (F16A): network purge, page purge.
+      var gone = (data[0] << 8) | data[1];
+      if (gone !== src) purgeAddress(gone, Date.now());
     } else if (mid === MID.REPLY_LOST_CHILDREN && data.length >= 1){
       rec.lostChildren = [];
       for (var li = 0; li < data[0] && 1 + li * 4 + 3 < data.length; li++){
         rec.lostChildren.push({ addr: (data[1+li*4] << 8) | data[2+li*4],
                                 secs: (data[3+li*4] << 8) | data[4+li*4] });
+      }
+      // Resolve confirmation: parent no longer looking for the
+      // child - purge its ghost even if the broadcast was missed.
+      if (pendingResolve && pendingResolve.parent === src &&
+          !rec.lostChildren.some(function(l){ return l.addr === pendingResolve.child; })){
+        purgeAddress(pendingResolve.child, pendingResolve.at);
+        showMsg("Resolved: " + a4(pendingResolve.child) + " cleared on " + a4(src) + ", ghost purged.");
+        pendingResolve = null;
       }
     } else if (mid === MID.REPLY_WHOAMI){
       var name = "";
@@ -733,7 +768,10 @@ document.getElementById("dvLost").addEventListener("click", function(e){
   if (!requireChanges()) return;
   var child = parseInt(b.getAttribute("data-resolve-lost"), 10);
   if (!confirm("Resolve lost slot " + a4(child) + " on parent " + a4(view.addr) +
-      "? The parent blanks that one slot (signed clear). A replacement can then take the address fresh.")) return;
+      "? Signed clear, and it needs a physical press: after clicking OK, press the network button on " +
+      a4(view.addr) + " within about 30 seconds.")) return;
+  pendingResolve = { parent: view.addr, child: child, at: Date.now() };
+  showMsg("Press the network button on " + a4(view.addr) + " now - clear completes when the press lands.");
   logLine(">> CLEARLOST " + a4(view.addr) + " " + a4(child), "sent");
   fetch("/send", { method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ line: "CLEARLOST " + a4(view.addr) + " " + a4(child) }) })
@@ -743,9 +781,14 @@ document.getElementById("dvLost").addEventListener("click", function(e){
                    : "Clear failed: " + (j.error || "host refused"), !j.ok);
     })
     .catch(function(err){ showMsg("Clear failed: " + err, true); });
-  setTimeout(function(){
-    if (view.addr !== null) sendMsg(a4(view.addr), buildPayload(MID.GET_LOST_CHILDREN, []));
-  }, 2000);
+  // Re-ask who the parent is looking for until the slot clears
+  // (press may land any time in the gate window) or ~40 s pass.
+  var askParent = view.addr, asks = 0;
+  var askTimer = setInterval(function(){
+    asks++;
+    if (!pendingResolve || asks > 8){ clearInterval(askTimer); return; }
+    sendMsg(a4(askParent), buildPayload(MID.GET_LOST_CHILDREN, []));
+  }, 5000);
 });
 document.getElementById("dvOutputs").addEventListener("input", function(e){
   if (view.addr === null) return;
