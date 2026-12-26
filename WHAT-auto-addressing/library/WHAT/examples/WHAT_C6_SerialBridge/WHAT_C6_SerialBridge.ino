@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26122601   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122602   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
