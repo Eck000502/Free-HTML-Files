@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122504   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122505   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -130,7 +130,7 @@ Tile tiles[TILE_PAGES * 4] = {
 struct Tile settingsTiles[4] = {
   {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
   {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Network", "grey", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
   {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
