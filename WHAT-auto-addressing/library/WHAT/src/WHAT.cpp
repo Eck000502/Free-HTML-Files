@@ -869,6 +869,7 @@ bool WHAT_SourceInChildSubtree(uint16_t _source, uint16_t _child);
 uint8_t WHAT_IndicatedLostChild(void);
 void WHAT_begin(void);
 void Loop_WHAT(void);
+static uint32_t _st_LastButtonPressAt;  // Defined with the signed-clear state below; Loop_WHAT stamps it.
 void WHAT_PreBufferDrain(void);
 void RX_WHAT (void);
 void WHAT_RepeatCheck(void);
@@ -929,7 +930,7 @@ void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_GET_LOST_CHILDREN_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_GET_CLEAR_CHALLENGE_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
-void Rx_REPLY_CLEAR_CHALLENGE_0B(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_REPLY_CLEAR_CHALLENGE_0C(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_CLEAR_LOST_CHILD_0B(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_GET_SECURITY_KEY_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_CompletePreemieReset(void);
@@ -1196,7 +1197,7 @@ void WHAT_begin(void)
       {Security_Breach_04, &Rx_Security_Breach_04},
       {GET_LOST_CHILDREN_03, &Rx_GET_LOST_CHILDREN_03},
       {GET_CLEAR_CHALLENGE_05, &Rx_GET_CLEAR_CHALLENGE_05},
-      {REPLY_CLEAR_CHALLENGE_0B, &Rx_REPLY_CLEAR_CHALLENGE_0B},
+      {REPLY_CLEAR_CHALLENGE_0C, &Rx_REPLY_CLEAR_CHALLENGE_0C},
       {CLEAR_LOST_CHILD_0B, &Rx_CLEAR_LOST_CHILD_0B},
       {GET_SECURITY_KEY_03, &Rx_GET_SECURITY_KEY_03},
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
@@ -1279,6 +1280,15 @@ void WHAT_begin(void)
 // TOC LOOP
 void Loop_WHAT(void)
 {
+  // Parent-press gate clock (Gary, Dec 26, 2026): stamp every rising
+  // edge of the network button, whatever state we are in, so the
+  // signed-clear handler can ask "was a human at this unit lately?"
+  {
+    static bool _pressWasHigh = false;
+    bool _pressHigh = (gblMailbox.networkButton == HIGH);
+    if (_pressHigh && !_pressWasHigh) _st_LastButtonPressAt = millis();
+    _pressWasHigh = _pressHigh;
+  }
   WHAT_PreBufferDrain();   // app pre-buffers, paced (Gary, Dec 23, 2026)
   // Replacement pairing expires: a vanished replacement must not leave
   // the parent wearing white/red forever (Dec 14, 2026 bench catch).
@@ -2037,8 +2047,15 @@ void Rx_PRIVATE_READDRESS_03(WHAT_Packet _pkt,uint8_t _index){
 // proof; a recorded clear cannot replay, the nonce is spent on any
 // attempt. The key never leaves firmware: the configurator asks the
 // bridge over serial, the bridge signs. Fail closed with no key.
+// Parent-press gate (Gary, Dec 26, 2026): the clear also needs a
+// physical network-button press on the PARENT within 30 s - a key
+// alone (or a stolen browser session) cannot retire a slot; a
+// person standing at the parent can. The challenge reply carries
+// the press state so the requester waits instead of signing blind.
 // After blanking, the parent broadcasts the signed ABANDON_ADDRESS
 // so link tables purge the address network-wide, same as eviction.
+// _st_LastButtonPressAt defined above Loop_WHAT (millis() of last press edge, 0 = never).
+static bool WHAT_PressFresh(void){ return _st_LastButtonPressAt && ((uint32_t)(millis()-_st_LastButtonPressAt) <= 30000); }
 static uint32_t _st_ClearNonce = 0;        // Parent side: outstanding challenge, 0 = none.
 static uint16_t _st_ClearChild = 0xFFFF;   // Parent side: slot the nonce was issued for.
 static uint16_t _st_ClearRequester = 0xFFFF;
@@ -2065,10 +2082,12 @@ void Rx_GET_CLEAR_CHALLENGE_05(WHAT_Packet _pkt,uint8_t _index){
  _st_ClearNonce=WHAT_Random32(); if(!_st_ClearNonce)_st_ClearNonce=1;
  _st_ClearChild=child; _st_ClearRequester=_pkt.sourceaddress;
  _st_ClearExpiresAt=millis()+30000;
- WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_pkt.sourceaddress,mySourceAddress,REPLY_CLEAR_CHALLENGE_0B,12);
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_pkt.sourceaddress,mySourceAddress,REPLY_CLEAR_CHALLENGE_0C,13);
  tx.payload[p++]=highByte(child); tx.payload[p++]=lowByte(child);
  tx.payload[p++]=highByte(_st_SecurityEpoch); tx.payload[p++]=lowByte(_st_SecurityEpoch);
  WHAT_PayloadPut32(tx.payload,p,_st_ClearNonce); p+=4;
+ tx.payload[p++]=WHAT_PressFresh()?0:1;   // 0 = press fresh, sign now. 1 = press needed on me.
+ if(!WHAT_PressFresh()){Serial.print(F("clear challenge: press needed on this parent for lost ")); Serial.println(child,HEX);}
  WHAT_TransmitPacket(tx);
 }
 void Rx_CLEAR_LOST_CHILD_0B(WHAT_Packet _pkt,uint8_t _index){
@@ -2086,6 +2105,7 @@ void Rx_CLEAR_LOST_CHILD_0B(WHAT_Packet _pkt,uint8_t _index){
  if(proof!=WHAT_SecuritySign(((uint32_t)mySourceAddress<<16)|child,nonce^0x434C5252UL)){
   Serial.print(F("clear refused: bad proof for ")); Serial.println(child,HEX); return;
  }
+ if(!WHAT_PressFresh()){Serial.println(F("clear refused: no parent press within 30 s")); return;}
  uint8_t slot=WHAT_ClearLostSlot(child);
  if(slot==0xFF){Serial.println(F("clear refused: slot no longer lost")); return;}
  gblNetwork.children[slot].ChildAddress=0xFFFF;
@@ -2115,13 +2135,23 @@ bool WHAT_SecurityClearLostChild(uint16_t _parent,uint16_t _child){
  Serial.print(F(" for lost ")); Serial.println(_child,HEX);
  return true;
 }
-void Rx_REPLY_CLEAR_CHALLENGE_0B(WHAT_Packet _pkt,uint8_t _index){
+void Rx_REPLY_CLEAR_CHALLENGE_0C(WHAT_Packet _pkt,uint8_t _index){
  if(_pkt.destination!=mySourceAddress||_st_ClearAskParent==0xFFFF)return;
  if(_pkt.sourceaddress!=_st_ClearAskParent)return;
  uint16_t child=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
  if(child!=_st_ClearAskChild)return;
  uint16_t ep=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
  uint32_t nonce=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ uint8_t status=_pkt.payload[_index+11];
+ if(status==1){
+  // Parent-press gate: a human must press the parent's network
+  // button. Keep re-asking on the retry clock (up to ~36 s) so
+  // click-then-press works; nonce is re-issued each ask.
+  Serial.print(F("clear: press the network button on parent ")); Serial.print(_st_ClearAskParent,HEX);
+  Serial.println(F(" now (30 s gate)"));
+  _st_ClearRetryAt=millis()+3000;
+  return;
+ }
  if((int16_t)(ep-_st_SecurityEpoch)>0){
   // I missed a rotation: resync from my parent, then re-ask. The
   // retry clock carries the second try; signing stale would fail.
@@ -2146,8 +2176,8 @@ void Rx_REPLY_CLEAR_CHALLENGE_0B(WHAT_Packet _pkt,uint8_t _index){
 void WHAT_ClearHouseKeeping(void){
  if(_st_ClearAskParent==0xFFFF)return;
  if((int32_t)(millis()-_st_ClearRetryAt)<0)return;
- if(_st_ClearTries>=2){
-  Serial.println(F("clear gave up: no challenge reply"));
+ if(_st_ClearTries>=12){
+  Serial.println(F("clear gave up: no reply / no parent press in window"));
   _st_ClearAskParent=0xFFFF; _st_ClearAskChild=0xFFFF;
   return;
  }
