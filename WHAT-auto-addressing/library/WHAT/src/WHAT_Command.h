@@ -110,7 +110,7 @@
 #define CMD_PWM01_04    0xA0     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),1 byte PWM percentage (0 to 100%)(positive integer)
 #define CMD_PWM02_05    0xA1     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 #define CMD_PWM03_05    0xA2     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
-#define REPLY_PWM01_03    0xA7      // 1 byte length, 1 byte command, PWM percentage (0 to 100%)(positive integer)
+// REPLY_PWM01_03 (percent only) superseded Dec 22, 2026 by _04 below (channel+percent) - duplicate alias removed Dec 26, 2026, capability kept.
 #define REPLY_PWM01_04    0xA7      // OUTPUT STATE (Gary, Dec 22, 2026): REPLY family = value confirmation; data updated to 1 byte length, 1 byte command, 1 byte Channel, 1 byte PWM percentage. Broadcast on-change + periodic, inputs+outputs in one transmit where possible.
 #define REPLY_PWM02_04    0xA8     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
 #define REPLY_PWM03_04    0xA9     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
@@ -330,7 +330,7 @@
 // *************************************page F1 commands ***************************************
 // Page 1 commands are used entirely for security.
 // All devices must comply with the following security procedures: (These are built into the WHAT.ino file.)
-//		1) if a SecurityInformation command (0xF100) is seen, all devices replace their security key with the new security key.
+//		1) if a SecurityInformation command (0xF110) is seen, all devices replace their security key with the new security key.
 //		2) 00 - (hijack) if a message that this device did not send has the same PANID and SourceADDRESS, this device must send a level 1 security breach message.
 //		3) 10 - (join-on) A parent sees a source address for a child that it has not adopted.
 //		4) 20 - (add-on) A parent sees a source address higher than its highest adopted child's address.
@@ -359,7 +359,7 @@
 //		- Siren controller
 //		- Text/e-mail/call initiation devices.
 //	The lowest address security *controller* will begin sending a rotating key message once every 5 seconds.
-//		: #bytes, SecurityInformation command (0xF100), 14 bytes of keys
+//		: #bytes, SecurityInformation command (0xF110), 14 bytes of keys
 //		Each security key is 2 bytes.  Key rotation uses the same 7 (initially random) keys for message iterations.
 //		The current key will be placed in a random location in the list, immediately followed by the new key. 
 //				** if the current key is the last byte, the new key would be the first byte.
@@ -370,7 +370,7 @@
 #define ADOPTION_ANNOUNCE_03 0xF169 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
 #define ABANDON_ADDRESS_03 0xF16A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
 #define PRIVATE_READDRESS_03 0xF16B // provisional: directed parent->valid child, nonce + wrapped new address/latchkey + proof under old latchkey.
-#define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
+#define SECURITY_INFO_xx	0xF110		// 1 byte length, 2 byte command, 14 bytes of rotating keys (moved off 0xF100 Dec 26, 2026 - that value is the COMMAND_PAGEF1 marker)
 #define Security_Breach_04 	0xF101		// 1 byte length, 2 byte command, 1 byte Breach type:
 #define   SB_HIJACK 1   // provisional values Dec 14, 2026 - Gary dictionary call    //(hijack) A device sees a message it did not initiate using its own source address.
 #define   SB_JOIN_ON 2   // provisional values Dec 14, 2026 - Gary dictionary call   //(join-on) A parent sees a source address for a child that it has not adopted.
@@ -391,12 +391,7 @@
 // ************************************************************************
 // ************************************************************************
 // ************************************************************************
-// Relationship types of children. (given to parent in ACCEPT_PARENT_08 or child in)  
-//    (Upper nibble is relationship, lower nibble is confirm/deny)
-#define WHAT_PERMANENT   0x10  // The intent is for this device to be a permanent member of this network.
-#define WHAT_TEMPORARY   0x20  // This device will only be part of the network for x days,and must re-new its membership.
-#define WHAT_PART_TIME   0x30     // This device will come and go, but stays a permanent member of the network 
-#define WHAT_LEASE       0x40       // This device will come and go, but must re-new its lease periodically.
+// Relationship-type constants (WHAT_PERMANENT/TEMPORARY/PART_TIME/LEASE) live in WHAT.h - they are wire values in ACCEPT, not commands, and collided with LOCAL_TIME01_05 0x30 / WAKE_TIME_00_05 0x40 here (moved Dec 26, 2026, values unchanged).
 
 
 #endif
