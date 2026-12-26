@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122501   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122502   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -153,7 +153,10 @@ void tileGeometry(int idx, int *x, int *y) {
   *x = 2 + (idx % 2) * (TILE_W + 4);
   *y = 2 + (idx / 2) * (TILE_H + 4);
 }
+bool anyAlertLatched(void);   // defined in Alerts
+void Show_alerts(void);
 void Show_tile(int idx) {
+  if (anyAlertLatched()) return;   // alert screen owns display (Gary, Dec 25)
   int x, y; tileGeometry(idx, &x, &y);
   Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
   // Color language (mock): green=on, amber=open/alert-ish,
@@ -203,6 +206,7 @@ void Show_tile(int idx) {
 }
 
 void drawScreen() {
+  if (anyAlertLatched()) { Show_alerts(); return; }
   gfx->fillScreen(0x0000);
   for (int i = 0; i < 4; i++) Show_tile(i);
   gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
@@ -278,6 +282,11 @@ void alertEvaluate(int ti){
   }
 }
 void Loop_Alerts(void){
+  if (anyAlertActive()) {   // ACTIVE holds display on + de-blanks
+    if (!screenOn) { screenOn=true; setBacklight(true); Show_alerts();
+      Serial.println(F("alert woke display")); }
+    lastActivityMs = millis();
+  }
   // Inactive latched alerts clear after blank timeout (Gary rule 2/4).
   bool changed=false;
   for(int i=0;i<TILE_PAGES*4;i++){
