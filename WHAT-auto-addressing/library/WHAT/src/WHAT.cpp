@@ -67,6 +67,7 @@
 // TOC Retransmit (repeat only if children)
 // TOC Rolling counter (16-bit freshness)
 // TOC Security key and Adoption Announcement
+// TOC Signed clear of a lost child slot
 // TOC Indicate the network is alive
 // TOC Per-child liveness (PROPOSED, Nov 25, 2026)
 // TOC Liveness heartbeat (STEP 1, Nov 24, 2026)
@@ -927,6 +928,10 @@ void Rx_REPLY_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_Security_Breach_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void Rx_GET_LOST_CHILDREN_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_GET_CLEAR_CHALLENGE_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_REPLY_CLEAR_CHALLENGE_0B(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_CLEAR_LOST_CHILD_0B(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
+void Rx_GET_SECURITY_KEY_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index);
 void WHAT_CompletePreemieReset(void);
 uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
 uint8_t WHAT_FindChild(uint16_t _address);
@@ -1190,6 +1195,10 @@ void WHAT_begin(void)
       {REJECT_PROOF_03, &Rx_REJECT_PROOF_03},
       {Security_Breach_04, &Rx_Security_Breach_04},
       {GET_LOST_CHILDREN_03, &Rx_GET_LOST_CHILDREN_03},
+      {GET_CLEAR_CHALLENGE_05, &Rx_GET_CLEAR_CHALLENGE_05},
+      {REPLY_CLEAR_CHALLENGE_0B, &Rx_REPLY_CLEAR_CHALLENGE_0B},
+      {CLEAR_LOST_CHILD_0B, &Rx_CLEAR_LOST_CHILD_0B},
+      {GET_SECURITY_KEY_03, &Rx_GET_SECURITY_KEY_03},
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
       {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
       {0xFFFF, &holdingFunction},
@@ -1896,8 +1905,10 @@ static void WHAT_SecurityDistribute(void){
  for(uint8_t i=1;i<ChildMaxIndex;i++) if(gblNetwork.children[i].ChildAddress!=0xFFFF)
   WHAT_SecurityGiveTo(gblNetwork.children[i].ChildAddress,gblNetwork.children[i].LatchKeyValue);
 }
+void WHAT_ClearHouseKeeping(void);   // Signed-clear retry clock, below.
 void WHAT_SecurityHouseKeeping(void){
  if(_st_SecurityDistributeAt&&((int32_t)(millis()-_st_SecurityDistributeAt)>=0)){_st_SecurityDistributeAt=0; WHAT_SecurityDistribute();}
+ WHAT_ClearHouseKeeping();
 }
 void WHAT_SecurityOnBirth(uint16_t child){
  if(mySourceAddress!=0)return;
@@ -1922,12 +1933,42 @@ void Rx_SECURITY_KEY_GIVE_03(WHAT_Packet _pkt,uint8_t _index){
  _st_SecurityKey=k; _st_SecurityEpoch=ep; _st_SecurityHave=true; WHAT_SecurityStore();
  if(changed){Serial.print(F("security key epoch ")); Serial.println(ep); _st_SecurityDistributeAt=millis()+300;}
 }
+// Missed-key resync (Gary, Dec 26, 2026): a signed message carrying a
+// NEWER epoch than mine means I missed a rotation. I do not accept it
+// (fail closed stands) - I ask my parent to re-give the current key
+// wrapped under my latchkey, which never rotates, so there is always
+// a private channel home. Rate-limited; founder has no parent to ask.
+static uint32_t _st_SecurityResyncAskedAt = 0;
+static void WHAT_SecurityRequestResync(void){
+ if(mySourceAddress==0||mySourceAddress>=0xFFFF||gblNetwork.parentAddress==0xFFFF)return;
+ if(_st_SecurityResyncAskedAt&&(millis()-_st_SecurityResyncAskedAt)<10000)return;
+ _st_SecurityResyncAskedAt=millis();
+ WHAT_Packet tx; WHAT_TxStart(tx,false,gblNetwork.parentAddress,mySourceAddress,GET_SECURITY_KEY_03,4);
+ WHAT_TransmitPacket(tx);
+ Serial.println(F("security epoch stale - resync asked of parent"));
+}
+static void WHAT_SecurityNoteEpoch(uint16_t ep){
+ if(_st_SecurityHave&&((int16_t)(ep-_st_SecurityEpoch)>0))WHAT_SecurityRequestResync();
+}
+void Rx_GET_SECURITY_KEY_03(WHAT_Packet _pkt,uint8_t _index){
+ (void)_index;
+ if(_pkt.destination!=mySourceAddress||!_st_SecurityHave)return;
+ // Only my own child slots: the latchkey is the credential. A stranger
+ // asking gets silence, never a wrapped key it cannot unwrap anyway.
+ for(uint8_t i=1;i<ChildMaxIndex;i++)
+  if(gblNetwork.children[i].ChildAddress==_pkt.sourceaddress){
+   WHAT_SecurityGiveTo(_pkt.sourceaddress,gblNetwork.children[i].LatchKeyValue);
+   Serial.print(F("security key re-given to ")); Serial.println(_pkt.sourceaddress,HEX);
+   return;
+  }
+}
 bool WHAT_SecurityAllowValid(WHAT_Packet &_pkt,uint8_t _index,uint16_t _temp){
  if(mySourceAddress>=0xFFFF)return true;
  if(!_st_SecurityHave)return true;
  uint8_t block=_pkt.payload[_index];
  if(block<16){Serial.println(F("allow rejected: unsigned")); return false;}
  uint16_t ep=(_pkt.payload[_index+6]<<8)|_pkt.payload[_index+7];
+ WHAT_SecurityNoteEpoch(ep);
  uint32_t nonce=WHAT_PayloadGet32(_pkt.payload,_index+8);
  uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+12);
  bool ok=(ep==_st_SecurityEpoch)&&(proof==WHAT_SecuritySign(((uint32_t)_temp<<16)|_pkt.sourceaddress,nonce^0x414C4C57UL));
@@ -1951,6 +1992,7 @@ void Rx_ADOPTION_ANNOUNCE_03(WHAT_Packet _pkt,uint8_t _index){
  uint16_t parent=(_pkt.payload[_index+7]<<8)|_pkt.payload[_index+8];
  uint16_t ep=(_pkt.payload[_index+9]<<8)|_pkt.payload[_index+10];
  uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+11);
+ WHAT_SecurityNoteEpoch(ep);
  if(!WHAT_SecuritySignedValid(ep,proof,((uint32_t)oldA<<16)|newA,((uint32_t)parent<<16)|0xAD09))return;
  _st_AliasOld=oldA; _st_AliasNew=newA; _st_AliasUntil=millis()+60000;
  bool changed=false;
@@ -1963,6 +2005,7 @@ void Rx_ABANDON_ADDRESS_03(WHAT_Packet _pkt,uint8_t _index){
  uint16_t oldA=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
  uint16_t ep=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
  uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ WHAT_SecurityNoteEpoch(ep);
  if(!WHAT_SecuritySignedValid(ep,proof,oldA,0xABAD0001UL))return;
  if(oldA!=mySourceAddress)WHAT_LinkClearPeer(oldA);
  Serial.print(F("signed abandon-address ")); Serial.println(oldA,HEX);
@@ -1980,6 +2023,135 @@ void Rx_PRIVATE_READDRESS_03(WHAT_Packet _pkt,uint8_t _index){
  _st_AliasOld=mySourceAddress; _st_AliasNew=newA; _st_AliasUntil=millis()+60000;
  mySourceAddress=newA; myLatchKeyNumber=newLatch; WHAT_StoreEEPROM();
  Serial.print(F("private re-address -> ")); Serial.println(newA,HEX);
+}
+
+// TOC Signed clear of a lost child slot
+// SIGNED CLEAR (Gary, Dec 26, 2026): his Nov 25 rule stands - no
+// button-erase, a child record leaves by verified abandon or by a
+// replacement superseding it. This is the third, guarded door for
+// the slot whose abandon was never heard (parent off-air): a member
+// holding the security key asks the parent for a one-time nonce
+// (GET_CLEAR_CHALLENGE_05), signs (parent|child, nonce) under the
+// key, and the parent blanks exactly that slot if it is still lost
+// (CLEAR_LOST_CHILD_0B). A spoofer without the key cannot forge the
+// proof; a recorded clear cannot replay, the nonce is spent on any
+// attempt. The key never leaves firmware: the configurator asks the
+// bridge over serial, the bridge signs. Fail closed with no key.
+// After blanking, the parent broadcasts the signed ABANDON_ADDRESS
+// so link tables purge the address network-wide, same as eviction.
+static uint32_t _st_ClearNonce = 0;        // Parent side: outstanding challenge, 0 = none.
+static uint16_t _st_ClearChild = 0xFFFF;   // Parent side: slot the nonce was issued for.
+static uint16_t _st_ClearRequester = 0xFFFF;
+static uint32_t _st_ClearExpiresAt = 0;
+static uint16_t _st_ClearAskParent = 0xFFFF;  // Requester side: clear in flight.
+static uint16_t _st_ClearAskChild = 0xFFFF;
+static uint8_t  _st_ClearTries = 0;
+static uint32_t _st_ClearRetryAt = 0;
+static uint8_t WHAT_ClearLostSlot(uint16_t _child){
+ for(uint8_t i=1;i<ChildMaxIndex;i++){
+  if(gblNetwork.children[i].ChildAddress!=_child)continue;
+  bool lost=gblNetwork.childUnproven[i]||((millis()-gblNetwork.childLastHeard[i])>(uint32_t)WHAT_CHILD_LOST_MS);
+  return lost?i:0xFF;
+ }
+ return 0xFF;
+}
+void Rx_GET_CLEAR_CHALLENGE_05(WHAT_Packet _pkt,uint8_t _index){
+ if(_pkt.destination!=mySourceAddress||!_st_SecurityHave)return;   // Fail closed: no key, no challenge.
+ uint16_t child=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ if(WHAT_ClearLostSlot(child)==0xFF){
+  Serial.print(F("clear challenge refused, slot not lost: ")); Serial.println(child,HEX);
+  return;
+ }
+ _st_ClearNonce=WHAT_Random32(); if(!_st_ClearNonce)_st_ClearNonce=1;
+ _st_ClearChild=child; _st_ClearRequester=_pkt.sourceaddress;
+ _st_ClearExpiresAt=millis()+30000;
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_pkt.sourceaddress,mySourceAddress,REPLY_CLEAR_CHALLENGE_0B,12);
+ tx.payload[p++]=highByte(child); tx.payload[p++]=lowByte(child);
+ tx.payload[p++]=highByte(_st_SecurityEpoch); tx.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(tx.payload,p,_st_ClearNonce); p+=4;
+ WHAT_TransmitPacket(tx);
+}
+void Rx_CLEAR_LOST_CHILD_0B(WHAT_Packet _pkt,uint8_t _index){
+ if(_pkt.destination!=mySourceAddress||!_st_SecurityHave)return;
+ uint16_t child=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ uint16_t ep=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
+ uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ WHAT_SecurityNoteEpoch(ep);   // Newer epoch than mine: I am stale, resync - and still refuse.
+ bool nonceOk=_st_ClearNonce&&(child==_st_ClearChild)&&(_pkt.sourceaddress==_st_ClearRequester)
+   &&((int32_t)(millis()-_st_ClearExpiresAt)<0);
+ uint32_t nonce=_st_ClearNonce;
+ _st_ClearNonce=0; _st_ClearChild=0xFFFF; _st_ClearRequester=0xFFFF;   // Spent on any attempt.
+ if(!nonceOk){Serial.println(F("clear refused: no live challenge")); return;}
+ if(ep!=_st_SecurityEpoch){Serial.println(F("clear refused: epoch mismatch")); return;}
+ if(proof!=WHAT_SecuritySign(((uint32_t)mySourceAddress<<16)|child,nonce^0x434C5252UL)){
+  Serial.print(F("clear refused: bad proof for ")); Serial.println(child,HEX); return;
+ }
+ uint8_t slot=WHAT_ClearLostSlot(child);
+ if(slot==0xFF){Serial.println(F("clear refused: slot no longer lost")); return;}
+ gblNetwork.children[slot].ChildAddress=0xFFFF;
+ gblNetwork.children[slot].LatchKeyValue=0xFFFFFFFF;
+ gblNetwork.children[slot].RelationshipType=0;
+ gblNetwork.childUnproven[slot]=false; gblNetwork.childWasLost[slot]=false;
+ gblNetwork.childProofNonce[slot]=0; _st_HijackSlot[slot]=false;
+ WHAT_StoreEEPROM();
+ Serial.print(F("lost slot cleared by signed request: ")); Serial.println(child,HEX);
+ WHAT_Packet ab; uint8_t p=WHAT_TxStart(ab,false,0xFFFF,mySourceAddress,ABANDON_ADDRESS_03,12);
+ ab.payload[p++]=highByte(child); ab.payload[p++]=lowByte(child);
+ ab.payload[p++]=highByte(_st_SecurityEpoch); ab.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(ab.payload,p,WHAT_SecuritySign(child,0xABAD0001UL)); p+=4;
+ WHAT_TransmitPacket(ab);
+}
+static void WHAT_ClearSendChallenge(void){
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_st_ClearAskParent,mySourceAddress,GET_CLEAR_CHALLENGE_05,6);
+ tx.payload[p++]=highByte(_st_ClearAskChild); tx.payload[p++]=lowByte(_st_ClearAskChild);
+ WHAT_TransmitPacket(tx);
+ _st_ClearTries++; _st_ClearRetryAt=millis()+3000;
+}
+bool WHAT_SecurityClearLostChild(uint16_t _parent,uint16_t _child){
+ if(!_st_SecurityHave){Serial.println(F("clear not sent: no security key")); return false;}
+ _st_ClearAskParent=_parent; _st_ClearAskChild=_child; _st_ClearTries=0;
+ WHAT_ClearSendChallenge();
+ Serial.print(F("clear challenge asked of ")); Serial.print(_parent,HEX);
+ Serial.print(F(" for lost ")); Serial.println(_child,HEX);
+ return true;
+}
+void Rx_REPLY_CLEAR_CHALLENGE_0B(WHAT_Packet _pkt,uint8_t _index){
+ if(_pkt.destination!=mySourceAddress||_st_ClearAskParent==0xFFFF)return;
+ if(_pkt.sourceaddress!=_st_ClearAskParent)return;
+ uint16_t child=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
+ if(child!=_st_ClearAskChild)return;
+ uint16_t ep=(_pkt.payload[_index+5]<<8)|_pkt.payload[_index+6];
+ uint32_t nonce=WHAT_PayloadGet32(_pkt.payload,_index+7);
+ if((int16_t)(ep-_st_SecurityEpoch)>0){
+  // I missed a rotation: resync from my parent, then re-ask. The
+  // retry clock carries the second try; signing stale would fail.
+  Serial.println(F("clear: my epoch is stale - resync before signing"));
+  WHAT_SecurityRequestResync();
+  _st_ClearRetryAt=millis()+2000;
+  return;
+ }
+ if(ep!=_st_SecurityEpoch){   // Parent is stale; its own clear handler will note my epoch and resync.
+  Serial.println(F("clear: parent epoch is stale - not signing"));
+  _st_ClearAskParent=0xFFFF; _st_ClearAskChild=0xFFFF;
+  return;
+ }
+ WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_st_ClearAskParent,mySourceAddress,CLEAR_LOST_CHILD_0B,12);
+ tx.payload[p++]=highByte(child); tx.payload[p++]=lowByte(child);
+ tx.payload[p++]=highByte(_st_SecurityEpoch); tx.payload[p++]=lowByte(_st_SecurityEpoch);
+ WHAT_PayloadPut32(tx.payload,p,WHAT_SecuritySign(((uint32_t)_st_ClearAskParent<<16)|child,nonce^0x434C5252UL)); p+=4;
+ WHAT_TransmitPacket(tx);
+ Serial.print(F("signed clear sent for lost ")); Serial.println(child,HEX);
+ _st_ClearAskParent=0xFFFF; _st_ClearAskChild=0xFFFF;
+}
+void WHAT_ClearHouseKeeping(void){
+ if(_st_ClearAskParent==0xFFFF)return;
+ if((int32_t)(millis()-_st_ClearRetryAt)<0)return;
+ if(_st_ClearTries>=2){
+  Serial.println(F("clear gave up: no challenge reply"));
+  _st_ClearAskParent=0xFFFF; _st_ClearAskChild=0xFFFF;
+  return;
+ }
+ WHAT_ClearSendChallenge();
 }
 static void WHAT_SecurityBroadcastAdoption(uint16_t oldA,uint16_t newA){
  WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,0xFFFF,mySourceAddress,ADOPTION_ANNOUNCE_03,16);
