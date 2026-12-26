@@ -1,0 +1,22 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {}
+    }
+  },
+  "meta": {
+    "filename": "WHAT_C6_Mains.kicad_pro",
+    "version": 1
+  },
+  "net_settings": {},
+  "schematic": {
+    "design_settings": {}
+  },
+  "sheets": [
+    [
+      "70a5b9ac-c965-4146-9740-6ed87185d96d",
+      "Root"
+    ]
+  ],
+  "text_variables": {}
+}
