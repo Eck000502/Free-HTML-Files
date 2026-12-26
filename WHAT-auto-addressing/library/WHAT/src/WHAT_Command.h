@@ -244,9 +244,9 @@
 // ALERT_STATE broadcast: tile, dir (0 HIGH,1 LOW), state
 // (0 clear,1 active latched,2 inactive latched,3 dismissed-active),
 // value int16 LE. DISMISS_ALERT directed: tile, dir.
-#define SET_ALERT_08                0xF060
-#define ALERT_STATE_08              0xF062
-#define DISMISS_ALERT_05            0xF064
+#define SET_ALERT_08                0xF070
+#define ALERT_STATE_08              0xF072
+#define DISMISS_ALERT_05            0xF074
 
 // TOC Ability dictionary
 // The shared vocabulary of what a node can have, in the command families' own order.
