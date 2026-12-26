@@ -81,6 +81,7 @@
       <div id="connectUrl"></div>
     </div>
     <div id="msg"></div>
+    <div id="alertBanner"></div>
   </div>
 
   <!-- ======================= MAIN: the device list ======================= -->
@@ -326,7 +327,7 @@ function nodeRec(addr){
     linkReadPhase: "dump", linkReadExpected: null, linkReadCapacity: null,
     linkReadProbed: new Set(), linkRepairQueue: [], linkRepairCurrent: null,
     linkRepairRetries: 0, linkReadOldFirmware: false,
-    pwmIn: {}, digIn: {}, tempF: null, streams: new Map() });
+    pwmIn: {}, digIn: {}, tempF: null, streams: new Map(), alerts: {} });
   return nodes.get(addr);
 }
 function abilityCount(rec, idx){ return (rec.abilityCounts && rec.abilityCounts[idx]) || 0; }
@@ -491,6 +492,10 @@ function handleTap(src, dst, pan, rssi, payload){
       for (var cbit = 0; cbit < 8; cbit++){
         if (data[0] & (1 << cbit)) recordStream(rec, mid, colorBase + cbit, "Last color 0x" + ("000" + color.toString(16)).slice(-4).toUpperCase());
       }
+    } else if (mid === 0xF062 && data.length >= 5){
+      var aval = data[3] | (data[4] << 8); if (aval > 32767) aval -= 65536;
+      rec.alerts[data[0] + ":" + data[1]] = { tile: data[0], dir: data[1], state: data[2], value: aval, at: Date.now() };
+      renderAlertBanner();
     } else if (mid === MID.TEMP_F && data.length >= 1){
       rec.tempF = data[0] > 127 ? data[0] - 256 : data[0];
     } else if (mid === MID.TEMP_C && data.length >= 1){
@@ -605,7 +610,10 @@ function renderMain(){
   grid.innerHTML = addrs.map(function(a){
     var r = nodes.get(a);
     var stale = r.lastSeen && (Date.now() - r.lastSeen > STALE_MS);
-    return '<div class="devcard' + (stale ? " stale" : "") + '" data-addr="' + a + '">' +
+    var alertActive = Object.values(r.alerts || {}).some(function(x){ return x.state === 1 && Date.now() - x.at < 30000; });
+    var alertPale = !alertActive && Object.values(r.alerts || {}).some(function(x){ return x.state && Date.now() - x.at < 30000; });
+    return '<div class="devcard' + (stale ? " stale" : "") + '" data-addr="' + a + '"' +
+      (alertActive ? ' style="background:#c0392b;color:#fff"' : alertPale ? ' style="background:#e8a0a0"' : "") + '>' +
       '<div class="nm">' + (r.name ? esc(r.name) : "WHAT device") + "</div>" +
       '<div class="ad">Address ' + a4(a) + " • last heard " + agoText(r.lastSeen) +
       (r.rssi === null ? "" : " • RSSI " + r.rssi) + "</div></div>";
@@ -624,6 +632,28 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
   askLinks(view.addr);   // Output rows show their first connection (Gary, Dec 23, 2026)
 });
 
+function renderAlertBanner(){
+  var host = document.getElementById("alertBanner"); if (!host) return;
+  var rows = [];
+  nodes.forEach(function(rec){
+    Object.keys(rec.alerts || {}).forEach(function(k){
+      var a = rec.alerts[k];
+      if (!a.state || Date.now() - a.at > 30000) return;
+      var pale = a.state !== 1;
+      rows.push('<div style="background:' + (pale ? "#e8a0a0" : "#c0392b") + ';color:#fff;padding:10px;border-radius:8px;margin:8px 0">' +
+        '<b>ALERT</b> ' + esc(rec.name || a4(rec.addr)) + ' Tile ' + (Math.floor(a.tile/4)+1) + '.' + (a.tile%4+1) +
+        ' ' + (a.dir ? "LOW" : "HIGH") + ' ' + a.value + (a.state === 2 ? " (clear)" : a.state === 3 ? " (dismissed)" : "") +
+        (a.state === 1 ? ' <button class="small" data-alert-dismiss="' + rec.addr + ':' + a.tile + ':' + a.dir + '">Dismiss</button>' : "") +
+        '</div>');
+    });
+  });
+  host.innerHTML = rows.join("");
+}
+document.getElementById("alertBanner").addEventListener("click", function(e){
+  var b = e.target.closest("button[data-alert-dismiss]"); if (!b) return;
+  var parts = b.getAttribute("data-alert-dismiss").split(":");
+  sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF0,0x64,parseInt(parts[1],10),parseInt(parts[2],10)]);
+});
 function renderDevice(){
   if (view.addr === null) return;
   var _ae = document.activeElement;
