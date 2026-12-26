@@ -626,6 +626,8 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
 
 function renderDevice(){
   if (view.addr === null) return;
+  var _ae = document.activeElement;
+  if (_ae && (_ae.id.indexOf("alertHi") === 0 || _ae.id.indexOf("alertLo") === 0)) return;  // typing: do not repaint under the user
   var rec = nodeRec(view.addr);
   document.getElementById("dvTitle").textContent = rec.name || "WHAT device";
   document.getElementById("dvAddr").textContent = a4(rec.addr);
@@ -676,8 +678,8 @@ function renderDevice(){
       try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
       var cfg = saved[view.addr + ":" + tileIdx] || {};
       alertRow = '<div class="iorow"><span>Alert ' + esc(o.label) + '</span><span>' +
-        'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + (cfg.hi === undefined ? "" : cfg.hi) + '"> ' +
         'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + (cfg.lo === undefined ? "" : cfg.lo) + '"> ' +
+        'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + (cfg.hi === undefined ? "" : cfg.hi) + '"> ' +
         '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button></span></div>';
     }
     return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →" + summary + "</button>" + alertRow;
