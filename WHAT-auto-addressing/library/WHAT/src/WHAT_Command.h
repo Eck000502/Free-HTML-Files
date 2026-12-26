@@ -316,6 +316,16 @@
 #define REMOVE_FULL_LINK_03         0xF26E    // 1 byte length, 2 byte command. Formerly linked device was unlinked.
 #define REJECT_FULL_LINK_03         0xF26F    // 1 byte length, 2 byte command. Connected device's refusing response.
 
+// Lost-child query + signed clear (Gary, Dec 14/26, 2026): F2 management.
+// Resolve renumbered F266-F269 -> F26A-F26D Dec 26: F267 collided with
+// ACCEPT_FULL_LINK_03 above. Suffix = total block bytes.
+#define GET_LOST_CHILDREN_03 0xF264  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
+#define REPLY_LOST_CHILDREN_03 0xF265 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
+#define GET_CLEAR_CHALLENGE_05 0xF26A // Dec 26, 2026 (Gary): directed to parent, data = lost child address hi,lo. Asks for a one-time nonce to sign a clear of that lost slot.
+#define REPLY_CLEAR_CHALLENGE_0C 0xF26B // reply: child address hi,lo + security epoch hi,lo + nonce32 + status (0 = parent press fresh, sign now; 1 = press needed on parent). Epoch lets a stale requester resync instead of signing blind.
+#define CLEAR_LOST_CHILD_0B 0xF26C // directed to parent: child address hi,lo + epoch hi,lo + proof32 under the network security key over (parent|child, nonce). Parent blanks the slot only if still lost AND its network button was pressed within 30 s (Gary, Dec 26, 2026).
+#define GET_SECURITY_KEY_03 0xF26D // directed to parent, no data: I missed a key rotation - re-give me the current key wrapped under my latchkey. Parent answers only its own child slots.
+
 // TOC Page F1 security commands
 // *************************************page F1 commands ***************************************
 // Page 1 commands are used entirely for security.
@@ -360,12 +370,6 @@
 #define ADOPTION_ANNOUNCE_03 0xF169 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
 #define ABANDON_ADDRESS_03 0xF16A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
 #define PRIVATE_READDRESS_03 0xF16B // provisional: directed parent->valid child, nonce + wrapped new address/latchkey + proof under old latchkey.
-#define GET_LOST_CHILDREN_03 0xF264  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
-#define REPLY_LOST_CHILDREN_03 0xF265 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
-#define GET_CLEAR_CHALLENGE_05 0xF266 // Dec 26, 2026 (Gary): directed to parent, data = lost child address hi,lo. Asks for a one-time nonce to sign a clear of that lost slot.
-#define REPLY_CLEAR_CHALLENGE_0C 0xF267 // reply: child address hi,lo + security epoch hi,lo + nonce32 + status (0 = parent press fresh, sign now; 1 = press needed on parent). Epoch lets a stale requester resync instead of signing blind.
-#define CLEAR_LOST_CHILD_0B 0xF268 // directed to parent: child address hi,lo + epoch hi,lo + proof32 under the network security key over (parent|child, nonce). Parent blanks the slot only if still lost AND its network button was pressed within 30 s (Gary, Dec 26, 2026).
-#define GET_SECURITY_KEY_03 0xF269 // directed to parent, no data: I missed a key rotation - re-give me the current key wrapped under my latchkey. Parent answers only its own child slots.
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
 #define Security_Breach_04 	0xF101		// 1 byte length, 2 byte command, 1 byte Breach type:
 #define   SB_HIJACK 1   // provisional values Dec 14, 2026 - Gary dictionary call    //(hijack) A device sees a message it did not initiate using its own source address.
