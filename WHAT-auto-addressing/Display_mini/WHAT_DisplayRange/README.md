@@ -1,80 +1,68 @@
-# WHAT_DisplayRange — DisplayMini range tester
+# WHAT_DisplayRange — range tester + declared/undeclared example
 
-Gary's request, Dec 26, 2026: a range tester app in the
-`Display_mini` folder — 4 tiles, RSSI value shown, one tile acting
-like an RGB that changes color from a bridge virtual button he
-configures himself.
+Range tester on the DisplayMini board (non-touch ESP32-C6-LCD-1.47),
+built Dec 26, 2026 for the COM5 → COM9 → display relay walk. It is
+also the worked example of the WHAT declaration split:
 
-Targets the **non-touch** Waveshare ESP32-C6-LCD-1.47 Gary has now
-(ST7789, MOSI 6 / SCK 7 / CS 14 / DC 15 / RST 21 / BL 22, aura
-NeoPixel GPIO 8, BOOT GPIO 9). The Touch-LCD-1.47 is a different
-panel with different pins; porting is a later step.
+- **Page 1 "Tiles" — declared.** `DISP 1` = one page of four generic
+  monitor tiles (endpoints 4..7), bindable in the configurator, grey
+  "Not Bound" until bound, honored as monitors if bound.
+- **Page 2 "Range" — undeclared app page.** Normal page furniture
+  (up/down arrows, same geometry, so touch never strands the user),
+  but the four tiles are instrument **outputs**: RGB color, COM5 RSSI,
+  COM9 RSSI, age/copies. Pressing them means nothing, so they are not
+  declared and the configurator never offers them.
+- **Page 3 "Settings" — undeclared.** Network button/light tile, own
+  address, parent. The network button lives on the setup screen.
 
-## The four tiles (one page, never blanks)
+**Declared = bindable. Undeclared = app meaning.** A future app may
+own the whole glass in a completely app-specific way and pull in only
+the network button/light and the page frame. `BOOT_PAGE` picks the
+first page shown (undefined = page 1; this app boots to page 2).
 
-- **Tile 1 — RGB Tile.** Bind in the configurator as **RGB 1**
-  (endpoint 3; the aura LED mirrors it) or **Tile 1.1**
-  (endpoint 4) to a color stream, e.g. a bridge virtual button's
-  Color Light 1. Unbound shows grey "Not Bound". Bound and fresh,
-  the tile paints the heard color. Silent 25 s, it greys and keeps
-  the last color as a corner chip with a silent-seconds count.
-- **Tile 2 — RSSI dBm.** Last heard frame, big number, source
-  address, parent RSSI (`par`), strength bar. RSSI comes from the
-  library monitor tap (`WHAT_TapFrame.rssi`); the C6 driver stores
-  `rssi = dBm + 128`, so the tile shows real dBm. Diagnostic only,
-  never a parent-choice input.
-- **Tile 3 — Age / Count.** Seconds since the last heard frame
-  (amber past 10 s, red past 25 s), total frame count, and
-  weakest..strongest dBm since reset.
-- **Tile 4 — Network.** State word in lamp color (Alive, Preemie,
-  Seen, Joining, SILVER, AMBER), own address, parent address.
+## The walk test
 
-Declared abilities are honest: **RGB 1 + DISP 1** (DISP = 4-tile
-pages, so endpoints 4–7). Tiles 2–4 are also bindable monitors —
-a bound stream shows as a small sub-line under the range readout —
-so the configurator offers nothing phantom.
+Rig: COM5 (founder, 0000) → COM9 (child of COM5) → display (child of
+COM9). Everything else off — any other member with live children
+repeats too and makes third copies (the Age/Copy tile counts those as
+`+n`; if it climbs, the rig is contaminated). The bridge may stay as
+a leaf for the configurator; leaves repeat nothing.
+
+1. Power off everything except COM9. Boot the display as a preemie
+   (serial `a` if it holds an old identity), press COM9's network
+   button, and let COM9 accept it as its child.
+2. Power COM5 back up. In the configurator, bind the display's
+   **RGB 1** to COM5's **Color Light 1** once. COM5's Range app
+   beacons that color every 500 ms whether anyone listens or not —
+   no configurator or virtual button is needed while walking.
+3. Walk. Close in, each COM5 color packet arrives **twice**: direct
+   from COM5 first, then COM9's verbatim repeat (same source, same
+   rolling counter, different RSSI). The app files first-copy RSSI
+   under COM5, second under COM9. A **lone** copy files under COM9:
+   COM9 has a live child so it repeats everything it hears — if the
+   display could hear COM5 direct, COM9 between them would have
+   heard it too and there would be two copies. Filing is by copy
+   count and order, never by comparing RSSI values.
+4. Leave COM9 where it can still see COM5, carry the display farther.
+   Copies drop 2x → 1x, the COM5 tile ages and greys, the COM9 tile
+   stays live, and the RGB tile keeps following COM5's color. That
+   is relay proven on glass.
+
+One honest hole: if COM9 itself misses a frame the display hears
+direct, that lone direct copy files under COM9 for one cycle; the
+next counter corrects it. Tile ages show it as a flicker, not a trend.
 
 ## Controls
 
-- **BOOT short press:** reset range stats (count, min/max).
-- **BOOT hold:** network button (join allow / link ritual hold).
-- **Serial (115200):** `a` abandon, `x` replace-ready, `n` network
-  press, `r` reset stats, `h` help. A status line prints every 5 s
-  for a tethered log.
-- **No blanking.** A range tester that blanks is useless; the
-  backlight stays on. (DisplayMini's 3-minute blank does not apply
-  here.)
-
-## Configure the bridge button → RGB tile
-
-1. Flash, join the network (press a member's button to allow, as
-   usual). Census should show **WHAT Display Range**, RGB 1,
-   DISP 1.
-2. In the configurator, open the device, open **RGB 1**, Changes
-   ON, Add Link: pick the bridge virtual button's **Color
-   Light 1** stream, Follow Color.
-3. Toggle the virtual button: Tile 1 and the aura should change
-   color together, within the button's broadcast cadence.
-
-## Walk test — what to score
-
-1. Tiles paint upright; Tile 4 shows Alive + address + parent.
-2. RSSI number moves as you walk; source address names the
-   strongest last-heard unit; age resets toward 0 while traffic
-   flows.
-3. Bridge button color change reaches Tile 1 + aura; unbind shows
-   grey "Not Bound" live, rebind restores it.
-4. At the range edge: age counts up, Tile 3 amber then red, RSSI
-   tile greys after 25 s silence, Tile 4 shows SILVER after the
-   parent-lost timeout. Walking back in: age resets, state returns
-   to Alive without a press.
-5. BOOT short press zeroes count and min/max.
+- BOOT tap: cycle pages. BOOT hold: network button.
+- Serial 115200: `a` abandon, `x` replace-ready, `n` network press,
+  `h` help. A status line prints every 5 s.
+- No stat reset — power cycle is reset enough, and resetting mid-walk
+  would erase the evidence. Screen never blanks.
 
 ## Build
 
 Arduino IDE: board **ESP32C6 Dev Module**, USB CDC On Boot
-**Enabled**, serial 115200. Libraries: GFX Library for Arduino +
-WHAT (base 26122303 or later; no library change was needed —
-RSSI already rides the tap frame).
-
-Version: `WHAT_DISPLAYRANGE_VERSION 26122601`.
+**Enabled**, libraries **GFX Library for Arduino** + **WHAT**
+(base 26122303 or newer). The hardcoded `RANGE_SRC_ADDR` names this
+test rig only — an unusual-test exception, not a convention to copy.
