@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122505   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122506   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -66,6 +66,7 @@
 #define WHAT_RADIO_ESP32C6
 #include <WHAT.h>
 #include <WHAT_Command.h>
+#include <Preferences.h>   // alert thresholds persist (Gary, Dec 25, 2026)
 
 // TOC Pin assignments
 // Non-touch ESP32-C6-LCD-1.47 (Waveshare docs):
@@ -286,6 +287,27 @@ void alertEvaluate(int ti){
     Show_alerts();
   }
 }
+// Threshold persistence + configurator set (Gary, Dec 25, 2026):
+// directed SET_ALERT 0xF060: tile, hi int16 LE, lo int16 LE (-1 none).
+#define SET_ALERT_03 0xF060
+void alertSave(void){
+  Preferences prefs; prefs.begin("what-alerts", false);
+  for(int i=0;i<TILE_PAGES*4;i++){
+    char k[8]; snprintf(k,sizeof(k),"hi%d",i); prefs.putShort(k,tiles[i].alertHi);
+    snprintf(k,sizeof(k),"lo%d",i); prefs.putShort(k,tiles[i].alertLo);
+  }
+  prefs.end();
+}
+void alertLoad(void){
+  Preferences prefs; prefs.begin("what-alerts", true);
+  for(int i=0;i<TILE_PAGES*4;i++){
+    char k[8]; snprintf(k,sizeof(k),"hi%d",i); tiles[i].alertHi=prefs.getShort(k,-1);
+    snprintf(k,sizeof(k),"lo%d",i); tiles[i].alertLo=prefs.getShort(k,-1);
+    if(tiles[i].alertHi>=0||tiles[i].alertLo>=0)
+      Serial.printf("alert tile %d hi %d lo %d (stored)\n",i,tiles[i].alertHi,tiles[i].alertLo);
+  }
+  prefs.end();
+}
 void Loop_Alerts(void){
   if (anyAlertActive()) {   // ACTIVE holds display on + de-blanks
     if (!screenOn) { screenOn=true; setBacklight(true); Show_alerts();
@@ -453,6 +475,18 @@ void Loop_NameWatch(void) {
     gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
     if (f.length < 5) continue;
     uint16_t mid = ((uint16_t)f.payload[2] << 8) | f.payload[3];
+    if (mid == 0xF060 && f.destination == mySourceAddress && f.length >= 9) {
+      int ti = f.payload[4];
+      if (ti >= 0 && ti < TILE_PAGES * 4) {
+        tiles[ti].alertHi = (int16_t)(f.payload[5] | (f.payload[6] << 8));
+        tiles[ti].alertLo = (int16_t)(f.payload[7] | (f.payload[8] << 8));
+        tiles[ti].alertSuppressed = false;
+        alertSave();
+        Serial.printf("alert set tile %d hi %d lo %d (configurator)\n", ti, tiles[ti].alertHi, tiles[ti].alertLo);
+        alertEvaluate(ti);
+      }
+      continue;
+    }
     char name[25]; int n = 0;
     for (int i = 4; i < f.length && n < 24 && f.payload[i]; i++) name[n++] = (char)f.payload[i];
     name[n] = 0;
@@ -606,10 +640,10 @@ void Loop_VirtualButton(void)
       int ti = c - '1';
       if (ti < TILE_PAGES * 4 && tiles[ti].onPress) tiles[ti].onPress(ti);
     } else if (c == '+') {
-      tiles[0].alertHi = 50; Serial.println(F("alert: tile0 hi=50 (bench)"));
+      tiles[0].alertHi = 50; alertSave(); Serial.println(F("alert: tile0 hi=50 (bench, stored)"));
       alertEvaluate(0);
     } else if (c == '-') {
-      tiles[0].alertHi = -1; tiles[0].alertLatched = false; tiles[0].alertActive = false;
+      tiles[0].alertHi = -1; alertSave(); tiles[0].alertLatched = false; tiles[0].alertActive = false;
       Serial.println(F("alert: tile0 cleared (bench)")); if(screenOn) drawScreen();
     } else if (c == 'd' || c == 'D') {
       if (anyAlertLatched()) alertDismissHighlighted();
@@ -649,6 +683,7 @@ void setup() {
   WHAT_SetWhoamiRoutine(&App_OnWhoami);
   WHAT_SetTapEnabled(true);   // watch renames to linked devices
   WHAT_begin();
+  alertLoad();             // thresholds survive power cycles
   refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
   setBacklight(true);
