@@ -341,7 +341,7 @@ void alertBroadcast(void){
     if(!state) continue;
     uint8_t data[5]={(uint8_t)i,(uint8_t)dir,state,
       (uint8_t)(t.lastNumeric&0xFF),(uint8_t)((t.lastNumeric>>8)&0xFF)};
-    WHAT_TxAddBroadcast(ALERT_STATE_03,data,5);
+    WHAT_TxAddBroadcast(ALERT_STATE_08,data,5);
   }
 }
 void Loop_Alerts(void){
@@ -514,7 +514,7 @@ void Loop_NameWatch(void) {
     gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
     if (f.length < 5) continue;
     uint16_t mid = ((uint16_t)f.payload[2] << 8) | f.payload[3];
-    if (mid == DISMISS_ALERT_03 && f.destination == mySourceAddress && f.length >= 6) {
+    if (mid == DISMISS_ALERT_05 && f.destination == mySourceAddress && f.length >= 6) {
       int ti=f.payload[4], dir=f.payload[5];
       if(ti>=0 && ti<TILE_PAGES*4){
         Tile &t=tiles[ti];
@@ -526,7 +526,7 @@ void Loop_NameWatch(void) {
       }
       continue;
     }
-    if (mid == SET_ALERT_03 && f.destination == mySourceAddress && f.length >= 9) {
+    if (mid == SET_ALERT_08 && f.destination == mySourceAddress && f.length >= 9) {
       int ti = f.payload[4];
       if (ti >= 0 && ti < TILE_PAGES * 4) {
         tiles[ti].alertHi = (int16_t)(f.payload[5] | (f.payload[6] << 8));
