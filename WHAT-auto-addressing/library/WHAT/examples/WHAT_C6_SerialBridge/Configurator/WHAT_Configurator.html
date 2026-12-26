@@ -235,7 +235,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122603";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122604";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 var COMMAND_NAMES = {0x0061:"TEMPERATURE01_DEG_C_03", 0x0067:"TEMPERATURE01_DEG_F_03",
@@ -798,9 +798,9 @@ document.getElementById("dvLost").addEventListener("click", function(e){
   var b = e.target.closest("button[data-resolve-lost]"); if (!b || view.addr === null) return;
   if (!requireChanges()) return;
   var child = parseInt(b.getAttribute("data-resolve-lost"), 10);
-  if (!confirm("Resolve lost slot " + a4(child) + " on parent " + a4(view.addr) +
-      "? Signed clear, and it needs a physical press: after clicking OK, press the network button on " +
-      a4(view.addr) + " within about 30 seconds.")) return;
+  if (!confirm("To resolve the missing device of " + a4(child) +
+      ", after pressing OK, press the Network Button on device " + a4(view.addr) +
+      " within 30 seconds.")) return;
   pendingResolve = { parent: view.addr, child: child, at: Date.now() };
   showMsg("Press the network button on " + a4(view.addr) + " now - clear completes when the press lands.");
   logLine(">> CLEARLOST " + a4(view.addr) + " " + a4(child), "sent");
