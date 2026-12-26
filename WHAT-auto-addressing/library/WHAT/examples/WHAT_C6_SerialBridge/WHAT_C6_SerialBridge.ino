@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26121601   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122601   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -95,6 +95,11 @@ bool gblVirtualButtonDown = false;   // Temporary virtual button state (see Virt
 //     malformed SEND line is answered with a single ERR line and
 //     nothing is transmitted. Blank lines and any other lines are
 //     ignored silently.
+//     CLEARLOST <parent4> <child4>   (Dec 26, 2026)
+//     Ask the library to signed-clear one lost child slot. The PC
+//     cannot sign - the security key never leaves firmware - so
+//     this line is a request, and the bridge (a network member)
+//     does the challenge/sign exchange itself. Malformed earns ERR.
 //   Why the dst token rides OUTSIDE the payload: SET_WHOAMI_03 and
 //   SET_LINK_ENTRY_03 are directed-only - their library handlers
 //   refuse any frame not addressed to the receiving node - so a
@@ -337,6 +342,40 @@ void Bridge_RunLine(char *_line, bool _overflow)
   {
     VirtualButton_Key(_p[0]);
     return;
+  }
+  // CLEARLOST <parent4> <child4>: signed clear of one lost slot.
+  // The bridge signs in firmware; the PC only names the slot.
+  {
+    const char *_cl = "CLEARLOST";
+    bool _isClear = true;
+    for (uint8_t _i = 0; _i < 9; _i++)
+    {
+      char _c = _p[_i];
+      if (_c >= 'a' && _c <= 'z') _c -= 32;
+      if (_c != _cl[_i]) { _isClear = false; break; }
+    }
+    if (_isClear)
+    {
+      if (_overflow) { Serial.println(F("ERR")); return; }
+      const char *_q = _p + 9;
+      uint16_t _addr[2];
+      for (uint8_t _a = 0; _a < 2; _a++)
+      {
+        if (*_q != ' ') { Serial.println(F("ERR")); return; }
+        while (*_q == ' ') _q++;
+        _addr[_a] = 0;
+        for (uint8_t _i = 0; _i < 4; _i++)
+        {
+          int8_t _v = Bridge_HexDigit(_q[_i]);
+          if (_v < 0) { Serial.println(F("ERR")); return; }
+          _addr[_a] = (uint16_t)((_addr[_a] << 4) | (uint8_t)_v);
+        }
+        _q += 4;
+      }
+      if (*_q != 0) { Serial.println(F("ERR")); return; }
+      if (!WHAT_SecurityClearLostChild(_addr[0], _addr[1])) Serial.println(F("ERR no security key"));
+      return;
+    }
   }
   // Match the SEND keyword (case-insensitive).
   const char *_word = "SEND";
