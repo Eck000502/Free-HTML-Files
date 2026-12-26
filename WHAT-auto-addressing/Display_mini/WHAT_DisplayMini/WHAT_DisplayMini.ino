@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122502   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122503   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -330,7 +330,12 @@ int btn_hitTest(int tx, int ty) {
   }
   return -1;
 }
+void alertDismissHighlighted(void);   // defined in Alerts
 void handleButton(bool longPress) {
+  if (anyAlertLatched()) {   // touch/BOOT dismisses highlighted (Gary rule 6)
+    if (!longPress) alertDismissHighlighted();
+    return;
+  }
   if (longPress) {
     if (false) {
     } else {
