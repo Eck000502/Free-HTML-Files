@@ -26,13 +26,13 @@ Clearing a lost slot is a signed admin act, not an erase:
    down the serial line. The host forwards only that exact shape.
    The security key never reaches the PC or the page.
 3. The bridge firmware (a network member holding the key) asks the
-   parent for a one-time nonce: `GET_CLEAR_CHALLENGE_05` (0xF266,
+   parent for a one-time nonce: `GET_CLEAR_CHALLENGE_05` (0xF26A,
    directed, child address). The parent issues a challenge only if
    that slot exists **and is currently lost/unproven**, one
    outstanding at a time, 30 s expiry, bound to the requester:
-   `REPLY_CLEAR_CHALLENGE_0B` (0xF267, child + epoch + nonce32).
+   `REPLY_CLEAR_CHALLENGE_0C` (0xF26B, child + epoch + nonce32).
 4. The bridge signs `(parent|child, nonce ^ 0x434C5252)` under the
-   network security key and sends `CLEAR_LOST_CHILD_0B` (0xF268,
+   network security key and sends `CLEAR_LOST_CHILD_0B` (0xF26C,
    child + epoch + proof32), directed to the parent.
 5. The parent re-checks everything at clear time: directed, live
    unexpired nonce, same requester, epoch current, proof valid,
@@ -68,7 +68,7 @@ a stale unit *knows* it is stale the moment it sees a newer epoch:
 - The clear-challenge reply carries the parent's epoch, so a stale
   requester resyncs and re-asks instead of signing blind; a stale
   parent is named in the log and not signed for.
-- Resync is `GET_SECURITY_KEY_03` (0xF269, directed to parent, no
+- Resync is `GET_SECURITY_KEY_03` (0xF26D, directed to parent, no
   data). The parent re-gives the current key via the existing
   `SECURITY_KEY_GIVE_03`, wrapped under the child's latchkey —
   which never rotates, so there is always a private channel home.
