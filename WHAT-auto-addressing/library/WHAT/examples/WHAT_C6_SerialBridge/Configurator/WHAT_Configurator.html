@@ -253,8 +253,8 @@ var NAMED_COMMANDS = [
   { mid: 0x0007, label: "Leave for Vacation" },
   { mid: 0x0008, label: "Arrive from Vacation" }
 ];
-var MID = { GET_IDENTITY:0xF034, REPLY_ABILITIES:0xF036, REPLY_WHOAMI:0xF038, SET_WHOAMI:0xF03A,
-            GET_LOST_CHILDREN:0xF064, REPLY_LOST_CHILDREN:0xF065, SET_LINK_ENTRY:0xF061, GET_LINK_ENTRY:0xF062, REPLY_LINK_ENTRY:0xF063,
+var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SET_WHOAMI:0xF23A,
+            GET_LOST_CHILDREN:0xF264, REPLY_LOST_CHILDREN:0xF265, SET_LINK_ENTRY:0xF261, GET_LINK_ENTRY:0xF262, REPLY_LINK_ENTRY:0xF263,
             CMD_PWM:0x00A0, CMD_DIG:0x0078, CMD_ANALOG:0x0071, TEMP_C:0x0061, TEMP_F:0x0067 };
 var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
@@ -492,7 +492,7 @@ function handleTap(src, dst, pan, rssi, payload){
       for (var cbit = 0; cbit < 8; cbit++){
         if (data[0] & (1 << cbit)) recordStream(rec, mid, colorBase + cbit, "Last color 0x" + ("000" + color.toString(16)).slice(-4).toUpperCase());
       }
-    } else if (mid === 0xF072 && data.length >= 5){
+    } else if (mid === 0xF272 && data.length >= 5){
       var aval = data[3] | (data[4] << 8); if (aval > 32767) aval -= 65536;
       rec.alerts[data[0] + ":" + data[1]] = { tile: data[0], dir: data[1], state: data[2], value: aval, at: Date.now() };
       renderAlertBanner();
@@ -525,7 +525,7 @@ var logEl = document.getElementById("log");
 // two-byte 0xF0xx/0xF1xx; legacy one-byte MIDs are data (analog, digital,
 // lights, color, FET, triac, PWM, tmptr, named commands). A packet shows
 // if any block in it is system; non-TAP lines (SEND, errors, prints) show.
-// The rolling-counter trailing block (0xF066, Dec 17, 2026) rides on data
+// The rolling-counter trailing block (0xF166, Dec 17, 2026) rides on data
 // and system packets alike, so it never makes a packet count as system:
 // data+counter stays hidden, system+counter still shows.
 function isSystemLogLine(text){
@@ -535,7 +535,7 @@ function isSystemLogLine(text){
   for (var i = 1; i < payload.length; ){
     var blen = payload[i];
     if (!blen || i + blen > payload.length + 1) break;
-    var isCounter = (payload[i + 1] === 0xF0 && payload[i + 2] === 0x66);
+    var isCounter = (payload[i + 1] === 0xF1 && payload[i + 2] === 0x66);
     if (!isCounter && payload[i + 1] >= 0xF0) return true;
     i += blen;
   }
@@ -652,7 +652,7 @@ function renderAlertBanner(){
 document.getElementById("alertBanner").addEventListener("click", function(e){
   var b = e.target.closest("button[data-alert-dismiss]"); if (!b) return;
   var parts = b.getAttribute("data-alert-dismiss").split(":");
-  sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF0,0x74,parseInt(parts[1],10),parseInt(parts[2],10)]);
+  sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF2,0x74,parseInt(parts[1],10),parseInt(parts[2],10)]);
 });
 function renderDevice(){
   if (view.addr === null) return;
@@ -723,8 +723,8 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     var hiEl = document.getElementById("alertHi" + ti), loEl = document.getElementById("alertLo" + ti);
     var hi = hiEl.value === "" ? -1 : parseInt(hiEl.value, 10);
     var lo = loEl.value === "" ? -1 : parseInt(loEl.value, 10);
-    // Directed SET_ALERT 0xF070: tile, hi int16 LE, lo int16 LE
-    sendMsg(a4(view.addr), [9, 8, 0xF0, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
+    // Directed SET_ALERT 0xF270: tile, hi int16 LE, lo int16 LE
+    sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
     try {
       var saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
       saved[view.addr + ":" + ti] = { hi: hiEl.value, lo: loEl.value };
