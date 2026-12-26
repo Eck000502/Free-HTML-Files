@@ -171,7 +171,8 @@ void Show_tile(int idx) {
   bool silent = (page < TILE_PAGES) &&
                 (!t.bound || t.lastHeardMs == 0 ||
                  millis() - t.lastHeardMs > 25000UL);
-  if (silent) bg = 0x7BEF;                    // grey: unbound/silent
+  if (page < TILE_PAGES && (t.hiSuppressed || t.loSuppressed)) bg = 0xE38E;  // pale red: dismissed but active (Gary, Dec 25)
+  else if (silent) bg = 0x7BEF;                    // grey: unbound/silent
   else if (strcmp(t.value, "ON") == 0) bg = 0x2544;    // green
   else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
   else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
@@ -311,7 +312,6 @@ void alertEvaluateDir(int ti, int dir){
 void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
 // Threshold persistence + configurator set (Gary, Dec 25, 2026):
 // directed SET_ALERT 0xF060: tile, hi int16 LE, lo int16 LE (-1 none).
-#define SET_ALERT_03 0xF060
 void alertSave(void){
   Preferences prefs; prefs.begin("what-alerts", false);
   for(int i=0;i<TILE_PAGES*4;i++){
@@ -330,7 +330,23 @@ void alertLoad(void){
   }
   prefs.end();
 }
+void alertBroadcast(void){
+  if (mySourceAddress >= 0xFFFF) return;
+  for(int i=0;i<TILE_PAGES*4;i++) for(int dir=0;dir<2;dir++){
+    Tile &t=tiles[i];
+    bool latched=dir?t.loLatched:t.hiLatched;
+    bool active=dir?t.loActive:t.hiActive;
+    bool supp=dir?t.loSuppressed:t.hiSuppressed;
+    uint8_t state = supp?3:(latched?(active?1:2):0);
+    if(!state) continue;
+    uint8_t data[5]={(uint8_t)i,(uint8_t)dir,state,
+      (uint8_t)(t.lastNumeric&0xFF),(uint8_t)((t.lastNumeric>>8)&0xFF)};
+    WHAT_TxAddBroadcast(ALERT_STATE_03,data,5);
+  }
+}
 void Loop_Alerts(void){
+  static unsigned long _alertBcMs=0;
+  if(millis()-_alertBcMs>10000UL){ _alertBcMs=millis(); alertBroadcast(); }
   if (anyAlertActive()) {   // ACTIVE holds display on + de-blanks
     if (!screenOn) { screenOn=true; setBacklight(true); Show_alerts();
       Serial.println(F("alert woke display")); }
@@ -498,7 +514,19 @@ void Loop_NameWatch(void) {
     gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
     if (f.length < 5) continue;
     uint16_t mid = ((uint16_t)f.payload[2] << 8) | f.payload[3];
-    if (mid == 0xF060 && f.destination == mySourceAddress && f.length >= 9) {
+    if (mid == DISMISS_ALERT_03 && f.destination == mySourceAddress && f.length >= 6) {
+      int ti=f.payload[4], dir=f.payload[5];
+      if(ti>=0 && ti<TILE_PAGES*4){
+        Tile &t=tiles[ti];
+        if(dir==0){ t.hiSuppressed=t.hiActive; t.hiLatched=false; t.hiActive=false; }
+        else { t.loSuppressed=t.loActive; t.loLatched=false; t.loActive=false; }
+        Serial.printf("alert dismissed tile %d %s (configurator)\n",ti,dir?"LOW":"HIGH");
+        if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen();
+        alertBroadcast();
+      }
+      continue;
+    }
+    if (mid == SET_ALERT_03 && f.destination == mySourceAddress && f.length >= 9) {
       int ti = f.payload[4];
       if (ti >= 0 && ti < TILE_PAGES * 4) {
         tiles[ti].alertHi = (int16_t)(f.payload[5] | (f.payload[6] << 8));
