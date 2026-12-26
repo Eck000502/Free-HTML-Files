@@ -1,0 +1,22 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {}
+    }
+  },
+  "meta": {
+    "filename": "WHAT_C6_4xHighSide.kicad_pro",
+    "version": 1
+  },
+  "net_settings": {},
+  "schematic": {
+    "design_settings": {}
+  },
+  "sheets": [
+    [
+      "929b0d5a-16e4-4af8-9a9c-251d587545a4",
+      "Root"
+    ]
+  ],
+  "text_variables": {}
+}
