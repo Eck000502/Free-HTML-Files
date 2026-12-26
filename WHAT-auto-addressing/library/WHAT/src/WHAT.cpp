@@ -1186,7 +1186,7 @@ void WHAT_begin(void)
   // index 11, and inserting GET_LOST/GET_CLEAR handlers shifted
   // GET_CLEAR_CHALLENGE_05 into index 11, so the join state machine
   // overwrote its registration and signed clear silently never
-  // dispatched on the parent (F264 worked, F266 vanished).
+  // dispatched on the parent (F264 worked, F26A vanished).
   {
     struct _Reg { uint16_t id; void (*fn)(WHAT_Packet, uint8_t); };
     static const _Reg _regs[] PROGMEM = {
@@ -2133,7 +2133,7 @@ static void WHAT_ClearSendChallenge(void){
  WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_st_ClearAskParent,mySourceAddress,GET_CLEAR_CHALLENGE_05,6);
  tx.payload[p++]=highByte(_st_ClearAskChild); tx.payload[p++]=lowByte(_st_ClearAskChild);
  WHAT_TransmitPacket(tx);
- Serial.print(F("clear challenge F266 queued to ")); Serial.print(_st_ClearAskParent,HEX);
+ Serial.print(F("clear challenge F26A queued to ")); Serial.print(_st_ClearAskParent,HEX);
  Serial.print(F(" try ")); Serial.println(_st_ClearTries+1);
  _st_ClearTries++; _st_ClearRetryAt=millis()+3000;
 }
