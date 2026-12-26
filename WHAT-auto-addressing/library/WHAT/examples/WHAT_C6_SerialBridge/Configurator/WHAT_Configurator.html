@@ -492,7 +492,7 @@ function handleTap(src, dst, pan, rssi, payload){
       for (var cbit = 0; cbit < 8; cbit++){
         if (data[0] & (1 << cbit)) recordStream(rec, mid, colorBase + cbit, "Last color 0x" + ("000" + color.toString(16)).slice(-4).toUpperCase());
       }
-    } else if (mid === 0xF062 && data.length >= 5){
+    } else if (mid === 0xF072 && data.length >= 5){
       var aval = data[3] | (data[4] << 8); if (aval > 32767) aval -= 65536;
       rec.alerts[data[0] + ":" + data[1]] = { tile: data[0], dir: data[1], state: data[2], value: aval, at: Date.now() };
       renderAlertBanner();
@@ -652,7 +652,7 @@ function renderAlertBanner(){
 document.getElementById("alertBanner").addEventListener("click", function(e){
   var b = e.target.closest("button[data-alert-dismiss]"); if (!b) return;
   var parts = b.getAttribute("data-alert-dismiss").split(":");
-  sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF0,0x64,parseInt(parts[1],10),parseInt(parts[2],10)]);
+  sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF0,0x74,parseInt(parts[1],10),parseInt(parts[2],10)]);
 });
 function renderDevice(){
   if (view.addr === null) return;
@@ -723,8 +723,8 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     var hiEl = document.getElementById("alertHi" + ti), loEl = document.getElementById("alertLo" + ti);
     var hi = hiEl.value === "" ? -1 : parseInt(hiEl.value, 10);
     var lo = loEl.value === "" ? -1 : parseInt(loEl.value, 10);
-    // Directed SET_ALERT 0xF060: tile, hi int16 LE, lo int16 LE
-    sendMsg(a4(view.addr), [9, 8, 0xF0, 0x60, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
+    // Directed SET_ALERT 0xF070: tile, hi int16 LE, lo int16 LE
+    sendMsg(a4(view.addr), [9, 8, 0xF0, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
     try {
       var saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
       saved[view.addr + ":" + ti] = { hi: hiEl.value, lo: loEl.value };
