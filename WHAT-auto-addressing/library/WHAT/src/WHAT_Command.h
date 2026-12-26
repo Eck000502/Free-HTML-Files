@@ -239,6 +239,15 @@
 #define REPLY_WHOAMI_03             0xF038   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
 #define SET_WHOAMI_03               0xF03A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
 
+// Alerts (Gary, Dec 25, 2026): display tile thresholds + state.
+// SET_ALERT directed: tile, hi int16 LE, lo int16 LE (-1 = none).
+// ALERT_STATE broadcast: tile, dir (0 HIGH,1 LOW), state
+// (0 clear,1 active latched,2 inactive latched,3 dismissed-active),
+// value int16 LE. DISMISS_ALERT directed: tile, dir.
+#define SET_ALERT_03                0xF060
+#define ALERT_STATE_03              0xF062
+#define DISMISS_ALERT_03            0xF064
+
 // TOC Ability dictionary
 // The shared vocabulary of what a node can have, in the command families' own order.
 // Each ability owns ONE nibble position in the 8-byte abilities word; the nibble's VALUE
