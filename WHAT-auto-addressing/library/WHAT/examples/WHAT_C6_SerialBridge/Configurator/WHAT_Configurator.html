@@ -150,7 +150,7 @@
       <div class="row">
         <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
         <label>Payload <input id="rawPayload" class="mono" size="52" placeholder="05 04 F0 34 03"></label>
-        <button id="rawSendBtn" data-change="1">Send</button>
+        <button id="rawSendBtn" data-change="1">Send</button> <span id="rawMsg" class="bad"></span>
       </div>
       <div class="hint">The payload is a complete WHAT message exactly as on the wire: byte 0 = total length (counting itself),
       byte 1 = total − 1, bytes 2–3 = message ID, then the data. Example above is GET_IDENTITY, selector 3 (abilities + whoami).</div>
@@ -318,6 +318,7 @@ function sendMsg(dstHex, payloadBytes, label){
 
 // ---- node records ---------------------------------------------------------
 var nodes = new Map();       // addr (number) -> record
+var alertDirty = {};         // "addr:tile" -> {hi, lo} typed but not yet set; repaint must not eat edits (Gary, Dec 26, 2026)
 function nodeRec(addr){
   if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
     name: null, abilities: null, abilityCounts: null, version: null, parent: null, namedRespondMask: 0,
@@ -664,9 +665,17 @@ function renderDevice(){
   document.getElementById("dvAbilities").textContent = rec.abilities !== null ? rec.abilities : "— (ask with a census)";
   document.getElementById("dvVersion").textContent = rec.version !== null ? rec.version + "  (YYMMDD##)" : "—";
   document.getElementById("dvParent").textContent = parentText(rec);
-  document.getElementById("dvLost").textContent = !rec.lostChildren ? "— (asking)" :
+  // Each lost child carries its own Resolve button (Gary, Dec 26,
+  // 2026): one parent, two lost children - you pick the slot; two
+  // parents - each page resolves only its own. Resolve is a signed
+  // clear: the bridge signs in firmware, the key never reaches here.
+  document.getElementById("dvLost").innerHTML = !rec.lostChildren ? "— (asking)" :
     rec.lostChildren.length === 0 ? "no lost children" :
-    rec.lostChildren.map(function(l){ return a4(l.addr) + " (silent " + l.secs + "s)"; }).join(", ");
+    rec.lostChildren.map(function(l){
+      return a4(l.addr) + " (silent " + l.secs + "s) " +
+        '<button class="small" data-change="1" data-resolve-lost="' + l.addr + '"' +
+        (changesEnabled ? "" : " disabled") + '>Resolve</button>';
+    }).join(", ");
   // Inputs: live values heard from this device.
   var rows = [];
   var ai = abilityCount(rec, 1), di = abilityCount(rec, 2);
@@ -707,15 +716,61 @@ function renderDevice(){
       var saved = {};
       try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
       var cfg = saved[view.addr + ":" + tileIdx] || {};
+      var dirty = alertDirty[view.addr + ":" + tileIdx];
+      var loVal = dirty && dirty.lo !== undefined ? dirty.lo : (cfg.lo === undefined ? "" : cfg.lo);
+      var hiVal = dirty && dirty.hi !== undefined ? dirty.hi : (cfg.hi === undefined ? "" : cfg.hi);
       alertRow = '<div class="iorow"><span>Alert ' + esc(o.label) + '</span><span>' +
-        'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + (cfg.lo === undefined ? "" : cfg.lo) + '"> ' +
-        'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + (cfg.hi === undefined ? "" : cfg.hi) + '"> ' +
-        '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button></span></div>';
+        'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + loVal + '"> ' +
+        'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + hiVal + '"> ' +
+        '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
+        '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
     }
     return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →" + summary + "</button>" + alertRow;
   }).join("");
 }
+document.getElementById("dvLost").addEventListener("click", function(e){
+  var b = e.target.closest("button[data-resolve-lost]"); if (!b || view.addr === null) return;
+  if (!requireChanges()) return;
+  var child = parseInt(b.getAttribute("data-resolve-lost"), 10);
+  if (!confirm("Resolve lost slot " + a4(child) + " on parent " + a4(view.addr) +
+      "? The parent blanks that one slot (signed clear). A replacement can then take the address fresh.")) return;
+  logLine(">> CLEARLOST " + a4(view.addr) + " " + a4(child), "sent");
+  fetch("/send", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ line: "CLEARLOST " + a4(view.addr) + " " + a4(child) }) })
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      showMsg(j.ok ? "Signed clear asked for " + a4(child) + " on " + a4(view.addr) + " - re-asking who it is looking for."
+                   : "Clear failed: " + (j.error || "host refused"), !j.ok);
+    })
+    .catch(function(err){ showMsg("Clear failed: " + err, true); });
+  setTimeout(function(){
+    if (view.addr !== null) sendMsg(a4(view.addr), buildPayload(MID.GET_LOST_CHILDREN, []));
+  }, 2000);
+});
+document.getElementById("dvOutputs").addEventListener("input", function(e){
+  if (view.addr === null) return;
+  var m = /^(alertHi|alertLo)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  var key = view.addr + ":" + m[2];
+  if (!alertDirty[key]) alertDirty[key] = {};
+  alertDirty[key][m[1] === "alertHi" ? "hi" : "lo"] = e.target.value;
+});
 document.getElementById("dvOutputs").addEventListener("click", function(e){
+  var rbtn = e.target.closest("button[data-alert-remove]");
+  if (rbtn && view.addr !== null){
+    if (!requireChanges()) return;
+    var rti = parseInt(rbtn.getAttribute("data-alert-remove"), 10);
+    // Remove = hi/lo -1 (firmware: -1 is none), Gary Dec 26, 2026.
+    sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, rti, 0xFF, 0xFF, 0xFF, 0xFF]);
+    delete alertDirty[view.addr + ":" + rti];
+    try {
+      var savedR = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
+      savedR[view.addr + ":" + rti] = { hi: "", lo: "" };
+      localStorage.setItem("whatAlertCfg", JSON.stringify(savedR));
+    } catch(err){}
+    showMsg("Alert removed for tile " + (rti + 1) + " (hi/lo -1 sent).");
+    render();
+    return;
+  }
   var abtn = e.target.closest("button[data-alert-set]");
   if (abtn && view.addr !== null){
     if (!requireChanges()) return;
@@ -723,6 +778,9 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     var hiEl = document.getElementById("alertHi" + ti), loEl = document.getElementById("alertLo" + ti);
     var hi = hiEl.value === "" ? -1 : parseInt(hiEl.value, 10);
     var lo = loEl.value === "" ? -1 : parseInt(loEl.value, 10);
+    if (isNaN(hi)) hi = -1;
+    if (isNaN(lo)) lo = -1;
+    delete alertDirty[view.addr + ":" + ti];
     // Directed SET_ALERT 0xF270: tile, hi int16 LE, lo int16 LE
     sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
     try {
@@ -1631,14 +1689,19 @@ document.getElementById("eraseBtn").addEventListener("click", function(){
     .then(function(ok){ if (ok) showMsg("Erase sent to " + a4(view.addr) + " — it falls back to its factory name."); });
 });
 document.getElementById("rawSendBtn").addEventListener("click", function(){
-  if (!requireChanges()) return;
+  // Errors land beside the Send button (Gary, Dec 26, 2026) - the
+  // top banner is off-screen from here and the refusal went unseen.
+  var rawMsg = document.getElementById("rawMsg");
+  function rawErr(t){ rawMsg.textContent = t; showMsg(t, true); }
+  if (!requireChanges()){ rawMsg.textContent = "Changes are OFF."; return; }
   var dst = document.getElementById("rawDst").value.trim().toUpperCase();
-  if (!/^[0-9A-F]{4}$/.test(dst)){ showMsg("Destination must be 4 hex digits.", true); return; }
+  if (!/^[0-9A-F]{4}$/.test(dst)){ rawErr("Destination must be 4 hex digits."); return; }
   var bytes = parseHexBytes(document.getElementById("rawPayload").value);
-  if (!bytes || bytes.length < 4 || bytes.length > 28){ showMsg("Payload must be 4 to 28 hex bytes.", true); return; }
+  if (!bytes || bytes.length < 4 || bytes.length > 28){ rawErr("Payload must be 4 to 28 hex bytes (length bytes included, e.g. 04 03 F2 64)."); return; }
   if (bytes[0] !== bytes.length || bytes[1] !== bytes.length - 1){
-    showMsg("Length bytes disagree: byte 0 must be the byte count and byte 1 the count minus 1.", true); return;
+    rawErr("Length bytes disagree: byte 0 must be the byte count and byte 1 the count minus 1."); return;
   }
+  rawMsg.textContent = "";
   sendMsg(dst, bytes);
 });
 document.getElementById("devHomeBtn").addEventListener("click", function(){ show("main"); });
