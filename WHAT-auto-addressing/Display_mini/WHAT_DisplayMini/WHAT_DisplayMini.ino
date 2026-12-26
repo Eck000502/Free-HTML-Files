@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122506   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122507   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -115,24 +115,28 @@ struct Tile {
   bool alertLatched;      // shown until touched or blank timeout
   unsigned long alertInactiveMs;  // when it went inactive (0=active)
   bool alertSuppressed;   // dismissed while active: ignore until inactive, then re-arm
+  // Hi and Lo are independent alerts (Gary, Dec 25, 2026):
+  // dismissing high never dismisses low.
+  bool hiLatched, hiActive, hiSuppressed; unsigned long hiInactiveMs;
+  bool loLatched, loActive, loSuppressed; unsigned long loInactiveMs;
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false}
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
-  {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false}
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -226,11 +230,11 @@ void drawScreen() {
 // List up to 15, highlight one, scroll, touch elsewhere dismisses.
 int alertHighlight = 0;
 bool anyAlertLatched(void){
-  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].alertLatched) return true;
+  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].hiLatched||tiles[i].loLatched) return true;
   return false;
 }
 bool anyAlertActive(void){
-  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].alertLatched && tiles[i].alertActive) return true;
+  for (int i=0;i<TILE_PAGES*4;i++) if ((tiles[i].hiLatched&&tiles[i].hiActive)||(tiles[i].loLatched&&tiles[i].loActive)) return true;
   return false;
 }
 void Show_alerts(void){
@@ -239,14 +243,19 @@ void Show_alerts(void){
   gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
   int row=0, shown=0;
   for (int i=0;i<TILE_PAGES*4 && shown<15;i++){
-    Tile &t=tiles[i]; if(!t.alertLatched) continue;
-    int y=44+row*24;
-    if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
-    gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
-    gfx->setTextSize(2); gfx->setCursor(8,y);
-    gfx->printf("%s %s %s", t.name, t.sub, t.value);
-    if (!t.alertActive) gfx->print(" (clear)");
-    row++; shown++;
+    for(int dir=0;dir<2 && shown<15;dir++){
+      Tile &t=tiles[i];
+      bool latched = dir? t.loLatched : t.hiLatched;
+      if(!latched) continue;
+      bool active = dir? t.loActive : t.hiActive;
+      int y=44+row*24;
+      if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
+      gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
+      gfx->setTextSize(2); gfx->setCursor(8,y);
+      gfx->printf("%s %s %s %s", t.name, t.sub, dir?"LOW":"HIGH", t.value);
+      if (!active) gfx->print(" (clear)");
+      row++; shown++;
+    }
   }
   gfx->fillRoundRect(ARROW_X,2,64,TILE_H,8,0x2945);
   gfx->fillRoundRect(ARROW_X,88,64,TILE_H,8,0x2945);
@@ -256,37 +265,50 @@ void Show_alerts(void){
 void alertDismissHighlighted(void){
   int shown=0;
   for (int i=0;i<TILE_PAGES*4;i++){
-    if(!tiles[i].alertLatched) continue;
-    if(shown==alertHighlight){ tiles[i].alertLatched=false;
-      tiles[i].alertSuppressed = tiles[i].alertActive;  // ignore until inactive
-      tiles[i].alertActive=false;
-      Serial.printf("alert dismissed tile %d\n",i); break; }
-    shown++;
+    for(int dir=0;dir<2;dir++){
+      Tile &t=tiles[i];
+      bool &latched = dir? t.loLatched : t.hiLatched;
+      if(!latched) continue;
+      if(shown==alertHighlight){
+        bool &active = dir? t.loActive : t.hiActive;
+        bool &supp = dir? t.loSuppressed : t.hiSuppressed;
+        supp = active; latched=false; active=false;
+        Serial.printf("alert dismissed tile %d %s\n",i,dir?"LOW":"HIGH");
+        if(alertHighlight>0) alertHighlight--;
+        if(anyAlertLatched()) Show_alerts(); else drawScreen();
+        return;
+      }
+      shown++;
+    }
   }
-  if(alertHighlight>0) alertHighlight--;
-  if(anyAlertLatched()) Show_alerts(); else drawScreen();
 }
 void alertScroll(int dir){
-  int count=0; for(int i=0;i<TILE_PAGES*4;i++) if(tiles[i].alertLatched) count++;
+  int count=0; for(int i=0;i<TILE_PAGES*4;i++){ if(tiles[i].hiLatched)count++; if(tiles[i].loLatched)count++; }
   if(count) alertHighlight=(alertHighlight+dir+count)%count;
   Show_alerts();
 }
-void alertEvaluate(int ti){
+void alertEvaluateDir(int ti, int dir){
   Tile &t=tiles[ti];
-  bool beyond=(t.alertHi>=0 && t.lastNumeric>t.alertHi)||(t.alertLo>=0 && t.lastNumeric<t.alertLo);
-  if(!beyond) t.alertSuppressed=false;          // re-arm once inactive
-  if(beyond && t.alertSuppressed) return;       // dismissed: ignore this excursion
-  if(beyond && !t.alertLatched){
-    t.alertLatched=true; t.alertActive=true; t.alertInactiveMs=0;
-    Serial.printf("ALERT tile %d %s value %d\n",ti,t.name,t.lastNumeric);
+  bool beyond = dir ? (t.alertLo>=0 && t.lastNumeric<t.alertLo)
+                    : (t.alertHi>=0 && t.lastNumeric>t.alertHi);
+  bool &latched = dir? t.loLatched : t.hiLatched;
+  bool &active = dir? t.loActive : t.hiActive;
+  bool &supp = dir? t.loSuppressed : t.hiSuppressed;
+  unsigned long &inactiveMs = dir? t.loInactiveMs : t.hiInactiveMs;
+  if(!beyond) supp=false;
+  if(beyond && supp) return;
+  if(beyond && !latched){
+    latched=true; active=true; inactiveMs=0;
+    Serial.printf("ALERT tile %d %s %s value %d\n",ti,t.name,dir?"LOW":"HIGH",t.lastNumeric);
     screenOn=true; setBacklight(true); lastActivityMs=millis(); Show_alerts();
-  } else if(beyond){ t.alertActive=true; t.alertInactiveMs=0; if(anyAlertLatched()) Show_alerts(); }
-  else if(t.alertLatched && t.alertActive){
-    t.alertActive=false; t.alertInactiveMs=millis();
-    Serial.printf("alert inactive tile %d (latched until touch/blank)\n",ti);
+  } else if(beyond){ active=true; inactiveMs=0; if(anyAlertLatched()) Show_alerts(); }
+  else if(latched && active){
+    active=false; inactiveMs=millis();
+    Serial.printf("alert inactive tile %d %s (latched)\n",ti,dir?"LOW":"HIGH");
     Show_alerts();
   }
 }
+void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
 // Threshold persistence + configurator set (Gary, Dec 25, 2026):
 // directed SET_ALERT 0xF060: tile, hi int16 LE, lo int16 LE (-1 none).
 #define SET_ALERT_03 0xF060
@@ -318,10 +340,11 @@ void Loop_Alerts(void){
   bool changed=false;
   for(int i=0;i<TILE_PAGES*4;i++){
     Tile &t=tiles[i];
-    if(t.alertLatched && !t.alertActive && t.alertInactiveMs &&
-       millis()-t.alertInactiveMs>BLANK_AFTER_MS){
-      t.alertLatched=false; changed=true;
-      Serial.printf("alert cleared by blank timeout tile %d\n",i);
+    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && millis()-t.hiInactiveMs>BLANK_AFTER_MS){
+      t.hiLatched=false; changed=true; Serial.printf("alert HIGH cleared by blank timeout tile %d\n",i);
+    }
+    if(t.loLatched && !t.loActive && t.loInactiveMs && millis()-t.loInactiveMs>BLANK_AFTER_MS){
+      t.loLatched=false; changed=true; Serial.printf("alert LOW cleared by blank timeout tile %d\n",i);
     }
   }
   if(changed){ if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen(); }
@@ -480,7 +503,7 @@ void Loop_NameWatch(void) {
       if (ti >= 0 && ti < TILE_PAGES * 4) {
         tiles[ti].alertHi = (int16_t)(f.payload[5] | (f.payload[6] << 8));
         tiles[ti].alertLo = (int16_t)(f.payload[7] | (f.payload[8] << 8));
-        tiles[ti].alertSuppressed = false;
+        tiles[ti].hiSuppressed=false; tiles[ti].loSuppressed=false;
         alertSave();
         Serial.printf("alert set tile %d hi %d lo %d (configurator)\n", ti, tiles[ti].alertHi, tiles[ti].alertLo);
         alertEvaluate(ti);
@@ -643,7 +666,7 @@ void Loop_VirtualButton(void)
       tiles[0].alertHi = 50; alertSave(); Serial.println(F("alert: tile0 hi=50 (bench, stored)"));
       alertEvaluate(0);
     } else if (c == '-') {
-      tiles[0].alertHi = -1; alertSave(); tiles[0].alertLatched = false; tiles[0].alertActive = false;
+      tiles[0].alertHi = -1; alertSave(); tiles[0].hiLatched=false; tiles[0].loLatched=false;
       Serial.println(F("alert: tile0 cleared (bench)")); if(screenOn) drawScreen();
     } else if (c == 'd' || c == 'D') {
       if (anyAlertLatched()) alertDismissHighlighted();
