@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122602   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26122603   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -687,8 +687,6 @@ void setup() {
 void loop() {
   unsigned long now = millis();
   Loop_VirtualButton();
-  Loop_WHAT();
-  Loop_TapCopyWatch();
 
   // BOOT: short press cycles pages, hold = network button (join
   // allow / link ritual). Hold engages after 600 ms, while held.
@@ -703,7 +701,14 @@ void loop() {
       drawScreen();
     }
   }
+  // Mailbox BEFORE Loop_WHAT (Dec 26 bench catch): serial 'a' arms
+  // CHECK_PREEMIE_RESET and the virtual hold in the same pass; if
+  // the mailbox updates after Loop_WHAT, the library samples the
+  // button LOW, falls back to NET_ALIVE, and reads the hold as an
+  // ordinary allow press - abandon never happens.
   gblMailbox.networkButton = gblVirtualButtonDown || (down && now - downMs > 600);
+  Loop_WHAT();
+  Loop_TapCopyWatch();
 
   // Repaint the visible page 4x/second: RSSI moves, ages count up.
   static unsigned long _paintMs = 0;
