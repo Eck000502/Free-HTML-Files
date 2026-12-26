@@ -117,8 +117,8 @@
 			
 #define NETWORK_CREATIONPAGE 0xF000		// Network creation commands.	
 #define COMMAND_PAGEF1 0xF100   		// Security commands - Page 1.  Page 1 command is next byte, thus #bytes,0xF1,Command,data
-#define COMMAND_PAGEF2 0xF200   		// Additional commands - Page 2.  Page 2 command is next byte, thus #bytes,0xF1,Command,data
-#define COMMAND_PAGEF3 0xF300  		// Additional commands - Page 3.  Page 3 command is next byte, thus #bytes,0xF1,Command,data
+#define COMMAND_PAGEF2 0xF200   		// Configuration/management commands - Page 2 (Gary, Dec 25, 2026).  Page 2 command is next byte, thus #bytes,0xF2,Command,data
+#define COMMAND_PAGEF3 0xF300  		// Reserved future subject - Page 3 (Gary, Dec 25, 2026).  Page 3 command is next byte, thus #bytes,0xF3,Command,data
 #define DEFINITION_PAGEFA 0xFA00  	// Support for new commands can be defined using this command page.
 #define DEFINED_COMMAND_PAGE 0xFB00	// Commands defined in FA are used in this page.
 #define UNDEFINED_PAGEFE 0xFE00  // Any users can send any proprietary commands they like on this page.  other devices will not necessarily accept these commands.
@@ -234,19 +234,19 @@
 // dictionary below), parent address (2, high byte first), then spare bytes to the end, zero
 // until a future field earns one. The whoami reply carries the node's name as bytes ending in a 0
 // byte (names are capped at 24 characters, so name + 0 always fits one packet).
-#define GET_IDENTITY_03             0xF034   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 abilities, 2 whoami, 3 both)
-#define REPLY_ABILITIES_03          0xF036   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 10 spare zero)
-#define REPLY_WHOAMI_03             0xF038   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
-#define SET_WHOAMI_03               0xF03A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
+#define GET_IDENTITY_03             0xF234   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 abilities, 2 whoami, 3 both)
+#define REPLY_ABILITIES_03          0xF236   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 10 spare zero)
+#define REPLY_WHOAMI_03             0xF238   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
+#define SET_WHOAMI_03               0xF23A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
 
 // Alerts (Gary, Dec 25, 2026): display tile thresholds + state.
 // SET_ALERT directed: tile, hi int16 LE, lo int16 LE (-1 = none).
 // ALERT_STATE broadcast: tile, dir (0 HIGH,1 LOW), state
 // (0 clear,1 active latched,2 inactive latched,3 dismissed-active),
 // value int16 LE. DISMISS_ALERT directed: tile, dir.
-#define SET_ALERT_08                0xF070
-#define ALERT_STATE_08              0xF072
-#define DISMISS_ALERT_05            0xF074
+#define SET_ALERT_08                0xF270
+#define ALERT_STATE_08              0xF272
+#define DISMISS_ALERT_05            0xF274
 
 // TOC Ability dictionary
 // The shared vocabulary of what a node can have, in the command families' own order.
@@ -275,46 +275,46 @@
 
 // TOC Network and communications requests
 // Network/communications information
-#define REQUEST_ACK_03              0xF040    // 1 byte length, 2 byte command // destination requested to reply with ACK.
-#define REQUEST_DATA01_0x           0xF041    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
-#define REQUEST_DATA02_0x           0xF042    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
-#define REQUEST_DATA03_0x           0xF043    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
-#define REQUEST_DATA04_0x           0xF044    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
+#define REQUEST_ACK_03              0xF240    // 1 byte length, 2 byte command // destination requested to reply with ACK.
+#define REQUEST_DATA01_0x           0xF241    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
+#define REQUEST_DATA02_0x           0xF242    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
+#define REQUEST_DATA03_0x           0xF243    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
+#define REQUEST_DATA04_0x           0xF244    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
 
 // ** info is text of : function, #inputs, #outputs, description, options, Display screen data
-#define REQUEST_YOUR_INFO_SIZE_02   0xF048  // 1 byte length, 2 byte command // asks destination how many bytes of information destination is able to send.
-#define REQUEST_YOUR_INFO_02        0xF049  // 1 byte length, 2 byte command // Databyte is number of bytes of information for the destination to send. 
-#define REQUEST_SUPPORT_THIS_02     0xF04A  // 1 byte length, 2 byte command, 1 databyte containing command that support is being requested for. 
+#define REQUEST_YOUR_INFO_SIZE_02   0xF248  // 1 byte length, 2 byte command // asks destination how many bytes of information destination is able to send.
+#define REQUEST_YOUR_INFO_02        0xF249  // 1 byte length, 2 byte command // Databyte is number of bytes of information for the destination to send. 
+#define REQUEST_SUPPORT_THIS_02     0xF24A  // 1 byte length, 2 byte command, 1 databyte containing command that support is being requested for. 
           // For instance...  REQUEST_SUPPORT_THIS_02 o_TRIAC01_02 .....   "does destination support triac output control?"
-#define REQUEST_SUPPORTED_COMMANDS_02 0xF04C  // 1 byte length, 2 byte command //reciever replys with REPLY_SUPPORTED_COMMANDS01_xx...
-#define SWITCH_TO_STANDARD_COMM_02  0xF04E     // 1 byte length, 2 byte command //reciever replys with REPLY_STANDARD_COMM_02
-#define SWITCH_TO_TURBO_COMM_02     0xF04F     // 1 byte length, 2 byte command //reciever replys with REPLY_SWITCH_TO_TURBO_COMM_02
+#define REQUEST_SUPPORTED_COMMANDS_02 0xF24C  // 1 byte length, 2 byte command //reciever replys with REPLY_SUPPORTED_COMMANDS01_xx...
+#define SWITCH_TO_STANDARD_COMM_02  0xF24E     // 1 byte length, 2 byte command //reciever replys with REPLY_STANDARD_COMM_02
+#define SWITCH_TO_TURBO_COMM_02     0xF24F     // 1 byte length, 2 byte command //reciever replys with REPLY_SWITCH_TO_TURBO_COMM_02
 
 // TOC Replies
-#define REPLY_ACKNOWLEDGE_03        0xF050    // 1 byte length, 2 byte command// Sent in response to REQUEST_ACK.  No data bytes.
-#define REPLY_TO_REQUEST_DATA01_xx  0xF051    // 1 Databyte is the command number of the request (for single-byte commands)
-#define REPLY_TO_REQUEST_DATA02_xx  0xF052    // 2 Databytes is the command number of the request (for multi-byte commands)
-#define REPLY_TO_REQUEST_DATA03_xx  0xF053    // 3 Databytes is the command number of the request (for multi-byte commands)
-#define REPLY_TO_REQUEST_DATA04_xx  0xF054    // 4 Databytes is the command number of the request (for multi-byte commands)
+#define REPLY_ACKNOWLEDGE_03        0xF250    // 1 byte length, 2 byte command// Sent in response to REQUEST_ACK.  No data bytes.
+#define REPLY_TO_REQUEST_DATA01_xx  0xF251    // 1 Databyte is the command number of the request (for single-byte commands)
+#define REPLY_TO_REQUEST_DATA02_xx  0xF252    // 2 Databytes is the command number of the request (for multi-byte commands)
+#define REPLY_TO_REQUEST_DATA03_xx  0xF253    // 3 Databytes is the command number of the request (for multi-byte commands)
+#define REPLY_TO_REQUEST_DATA04_xx  0xF254    // 4 Databytes is the command number of the request (for multi-byte commands)
 
 // ** info is text of : function, #inputs, #outputs, description, options, Display screen data
-#define REPLY_YOUR_INFO_SIZE_03     0xF058       // 1 byte length, 2 byte command, destination informs how many bytes of information destination is able to send.
-#define REPLY_YOUR_INFO_0x          0xF059       // 1 byte length, 2 byte command, number of bytes of information the destination as requested to send. 
-#define REPLY_SUPPORT_THIS_03       0xF05A       // 1 byte length, 2 byte command, 00 = NOT supported, 01 = Supported 
-#define REPLY_SUPPORTED_COMMANDS01_xx 0xF05B  // A list of supported 1-byte commands.1st byte is number of commands supported. next 29 bytes are list of commands
-#define REPLY_SUPPORTED_COMMANDS02_xx 0xF05C  // NEXT list of supported 1-byte commands. (only valid if more than 29 commands supported.)
-#define REPLY_SUPPORTED_COMMANDS03_xx 0xF05D  // LAST list of supported 1-byte commands. 
-#define REPLY_STANDARD_COMM_03        0xF05E  // 1 byte length, 2 byte command
-#define REPLY_SWITCH_TO_TURBO_COMM_03 0xF05F  // 1 byte length, 2 byte command
+#define REPLY_YOUR_INFO_SIZE_03     0xF258       // 1 byte length, 2 byte command, destination informs how many bytes of information destination is able to send.
+#define REPLY_YOUR_INFO_0x          0xF259       // 1 byte length, 2 byte command, number of bytes of information the destination as requested to send. 
+#define REPLY_SUPPORT_THIS_03       0xF25A       // 1 byte length, 2 byte command, 00 = NOT supported, 01 = Supported 
+#define REPLY_SUPPORTED_COMMANDS01_xx 0xF25B  // A list of supported 1-byte commands.1st byte is number of commands supported. next 29 bytes are list of commands
+#define REPLY_SUPPORTED_COMMANDS02_xx 0xF25C  // NEXT list of supported 1-byte commands. (only valid if more than 29 commands supported.)
+#define REPLY_SUPPORTED_COMMANDS03_xx 0xF25D  // LAST list of supported 1-byte commands. 
+#define REPLY_STANDARD_COMM_03        0xF25E  // 1 byte length, 2 byte command
+#define REPLY_SWITCH_TO_TURBO_COMM_03 0xF25F  // 1 byte length, 2 byte command
 
 // TOC Full link commands
-#define REQUEST_FULL_LINK_03        0xF060    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
-#define SET_LINK_ENTRY_03           0xF061    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
-#define GET_LINK_ENTRY_03           0xF062    // Per-output link table (Nov 27, 2026): interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Data: entry#, or 0xFF for all.
-#define REPLY_LINK_ENTRY_03         0xF063    // Per-output link table (Nov 27, 2026): directed answer to a GET, one packet per entry, same data layout as SET; entry# 0xFF = end of that unit's list.
-#define ACCEPT_FULL_LINK_03         0xF067    // 1 byte length, 2 byte command. Connected device's accepting response.
-#define REMOVE_FULL_LINK_03         0xF06E    // 1 byte length, 2 byte command. Formerly linked device was unlinked.
-#define REJECT_FULL_LINK_03         0xF06F    // 1 byte length, 2 byte command. Connected device's refusing response.
+#define REQUEST_FULL_LINK_03        0xF260    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
+#define SET_LINK_ENTRY_03           0xF261    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
+#define GET_LINK_ENTRY_03           0xF262    // Per-output link table (Nov 27, 2026): interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Data: entry#, or 0xFF for all.
+#define REPLY_LINK_ENTRY_03         0xF263    // Per-output link table (Nov 27, 2026): directed answer to a GET, one packet per entry, same data layout as SET; entry# 0xFF = end of that unit's list.
+#define ACCEPT_FULL_LINK_03         0xF267    // 1 byte length, 2 byte command. Connected device's accepting response.
+#define REMOVE_FULL_LINK_03         0xF26E    // 1 byte length, 2 byte command. Formerly linked device was unlinked.
+#define REJECT_FULL_LINK_03         0xF26F    // 1 byte length, 2 byte command. Connected device's refusing response.
 
 // TOC Page F1 security commands
 // *************************************page F1 commands ***************************************
@@ -355,13 +355,13 @@
 //				** if the current key is the last byte, the new key would be the first byte.
 
 
-#define ROLLING_COUNTER_03 0xF066 // provisional Dec 17, 2026: trailing block [5][F0][66][counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
-#define SECURITY_KEY_GIVE_03 0xF068 // provisional Dec 17, 2026: directed parent->child, epoch + network key wrapped under latchkey + proof. Never clear.
-#define ADOPTION_ANNOUNCE_03 0xF069 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
-#define ABANDON_ADDRESS_03 0xF06A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
-#define PRIVATE_READDRESS_03 0xF06B // provisional: directed parent->valid child, nonce + wrapped new address/latchkey + proof under old latchkey.
-#define GET_LOST_CHILDREN_03 0xF064  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
-#define REPLY_LOST_CHILDREN_03 0xF065 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
+#define ROLLING_COUNTER_03 0xF166 // provisional Dec 17, 2026: trailing block [5][F0][66][counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
+#define SECURITY_KEY_GIVE_03 0xF168 // provisional Dec 17, 2026: directed parent->child, epoch + network key wrapped under latchkey + proof. Never clear.
+#define ADOPTION_ANNOUNCE_03 0xF169 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
+#define ABANDON_ADDRESS_03 0xF16A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
+#define PRIVATE_READDRESS_03 0xF16B // provisional: directed parent->valid child, nonce + wrapped new address/latchkey + proof under old latchkey.
+#define GET_LOST_CHILDREN_03 0xF264  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
+#define REPLY_LOST_CHILDREN_03 0xF265 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
 #define SECURITY_INFO_xx	0xF100		// 1 byte length, 1 byte command,
 #define Security_Breach_04 	0xF101		// 1 byte length, 2 byte command, 1 byte Breach type:
 #define   SB_HIJACK 1   // provisional values Dec 14, 2026 - Gary dictionary call    //(hijack) A device sees a message it did not initiate using its own source address.
