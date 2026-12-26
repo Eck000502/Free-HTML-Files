@@ -1181,7 +1181,12 @@ void WHAT_begin(void)
   Serial.println(F("WHAT Auto-addressing enabled"));
   #endif
   // Registration table (flash): one loop instead of 25 call sites.
-  // Order preserved; index 11 is the reusable slot.
+  // The reusable slot is the 0xFFFF holding entry, found BY ID below -
+  // never by position. Dec 26, 2026 bench catch: it was hardcoded
+  // index 11, and inserting GET_LOST/GET_CLEAR handlers shifted
+  // GET_CLEAR_CHALLENGE_05 into index 11, so the join state machine
+  // overwrote its registration and signed clear silently never
+  // dispatched on the parent (F264 worked, F266 vanished).
   {
     struct _Reg { uint16_t id; void (*fn)(WHAT_Packet, uint8_t); };
     static const _Reg _regs[] PROGMEM = {
@@ -1229,7 +1234,7 @@ void WHAT_begin(void)
     {
       _Reg _r; memcpy_P(&_r, &_regs[_i], sizeof(_r));
       uint8_t _slot = RegisterWHATMessage(_r.id, _r.fn);
-      if (_i == 11) gblRegistry.reusableSlot = _slot;
+      if (_r.id == 0xFFFF) gblRegistry.reusableSlot = _slot;   // Holding entry = reusable slot, by ID not position (Dec 26, 2026).
     }
   }
   _LinkLoadEEPROM();   // Table report/migration/stale clearing, before squawk.
@@ -2073,6 +2078,9 @@ static uint8_t WHAT_ClearLostSlot(uint16_t _child){
  return 0xFF;
 }
 void Rx_GET_CLEAR_CHALLENGE_05(WHAT_Packet _pkt,uint8_t _index){
+ Serial.print(F("clear challenge heard from ")); Serial.print(_pkt.sourceaddress,HEX);
+ Serial.print(F(" dst ")); Serial.print(_pkt.destination,HEX);
+ Serial.print(F(" key ")); Serial.println(_st_SecurityHave?F("yes"):F("NO"));
  if(_pkt.destination!=mySourceAddress||!_st_SecurityHave)return;   // Fail closed: no key, no challenge.
  uint16_t child=(_pkt.payload[_index+3]<<8)|_pkt.payload[_index+4];
  if(WHAT_ClearLostSlot(child)==0xFF){
@@ -2125,6 +2133,8 @@ static void WHAT_ClearSendChallenge(void){
  WHAT_Packet tx; uint8_t p=WHAT_TxStart(tx,false,_st_ClearAskParent,mySourceAddress,GET_CLEAR_CHALLENGE_05,6);
  tx.payload[p++]=highByte(_st_ClearAskChild); tx.payload[p++]=lowByte(_st_ClearAskChild);
  WHAT_TransmitPacket(tx);
+ Serial.print(F("clear challenge F266 queued to ")); Serial.print(_st_ClearAskParent,HEX);
+ Serial.print(F(" try ")); Serial.println(_st_ClearTries+1);
  _st_ClearTries++; _st_ClearRetryAt=millis()+3000;
 }
 bool WHAT_SecurityClearLostChild(uint16_t _parent,uint16_t _child){
