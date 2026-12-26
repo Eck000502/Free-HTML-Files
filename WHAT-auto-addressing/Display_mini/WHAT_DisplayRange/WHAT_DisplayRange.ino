@@ -1,47 +1,81 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122601   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26122602   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
+// TOC Declaration
 // TOC Range state
-// TOC Draw tiles
+// TOC Draw pages
 // TOC WHAT member
-// TOC Tap RSSI watch
+// TOC Tap copy watch
 // TOC Virtual button
 // TOC Setup
 // TOC Loop
 // ***************************
 
 // WHAT_DisplayRange Dec 26, 2026: RANGE TESTER on the DisplayMini
-// board (Gary's request). Four tiles, one page, NO blanking - a
-// range tester that blanks is useless, so the backlight stays on.
-//   Tile 1 (top-left):  RGB tile. Bind it in the configurator as
-//     "RGB 1" (endpoint 3, aura LED mirrors it) or as "Tile 1.1"
-//     (endpoint 4) to a CMD_COLOR stream - e.g. a bridge virtual
-//     button's Color Light 1. Unbound = grey "Not Bound"; a bound
-//     stream silent 25 s greys with the last color kept as a chip.
-//   Tile 2 (top-right): RSSI, big. Last heard frame, in dBm (the
-//     C6 driver stores rssi = dBm + 128; bigger byte = stronger),
-//     with source address, parent RSSI, and a strength bar.
-//   Tile 3 (bottom-left): last-heard age counting up, frame count,
-//     weakest/strongest RSSI since reset (BOOT short press resets).
-//   Tile 4 (bottom-right): network state word in lamp color, own
-//     address, parent, PAN. Silver/Amber show here.
+// board, and an EXAMPLE of the declared/undeclared split (Gary's
+// design, Dec 26, 2026):
+//   Page 1 "Tiles"    - DECLARED. DISP 1 = one page of four
+//     generic monitor tiles, endpoints 4..7, bindable in the
+//     configurator, grey "Not Bound" until bound, honored as
+//     monitors if bound. This is the WHAT-convention page.
+//   Page 2 "Range"    - UNDECLARED app page. Normal page
+//     furniture (up/down arrows, same geometry, so touch never
+//     strands the user) but the four tiles are instrument
+//     OUTPUTS, not controls: RGB color, COM5 RSSI, COM9 RSSI,
+//     age/copies. Pressing them means nothing, so they are not
+//     declared and the configurator never offers them.
+//   Page 3 "Settings" - network button/light tile, own address,
+//     parent. The network button lives on the setup screen.
+// Declared = bindable. Undeclared = app meaning. A future app may
+// own the whole glass in a completely app-specific way and pull
+// in only the network button/light and the page frame; this app
+// is the worked example of that boundary.
+//
+// THE WALK TEST this instrument scores (Gary, Dec 26, 2026):
+// COM9 is a child of founder COM5 (0000). The display joins as a
+// child of COM9 (power everything else off, boot display as
+// preemie, press COM9's network button to accept it). Display
+// RGB 1 is bound once in the configurator to COM5's Color Light
+// 1 - COM5's Range app beacons that color every 500 ms whether
+// anyone listens or not, so no configurator or virtual button
+// is needed while walking. Clean rig: COM5 + COM9 + display
+// only (bridge may stay as a leaf; leaves repeat nothing). Any
+// other member with live children would repeat too and make
+// third copies, muddying the proof.
+// Close in, each COM5 color packet arrives TWICE at the display:
+// direct from COM5 first, then COM9's verbatim repeat (same
+// source 0000, same rolling counter, different RSSI - RSSI is
+// measured at this antenna per frame, for whoever physically
+// transmitted that copy). Far out, past COM5 direct range, only
+// COM9's repeat arrives. Filing rule (Gary, Dec 26, 2026 - copy
+// count and order, NEVER an RSSI comparison; RSSI is the
+// measurement, not identification):
+//   two copies of a counter -> first files under COM5,
+//                              second under COM9.
+//   one copy only           -> files under COM9. COM9 has a live
+//     child so it repeats everything it hears; if the display
+//     could hear COM5 direct, COM9 between them would have
+//     heard it too and there would be two copies.
+// A grey COM5 tile beside a live COM9 tile, color still
+// following, is relay proven on glass. One honest hole: if COM9
+// itself misses a frame the display hears direct, that lone
+// direct copy files under COM9 for one cycle; the next counter
+// corrects it. Ages on the tiles show it as a flicker.
 // RSSI reaches the app through the monitor tap (WHAT_SetTapEnabled,
 // WHAT_TapFrame.rssi) - no library change needed. RSSI is
 // diagnostic only, never a parent-choice input (Gary's ruling).
-// Information stays broadcast; this receiver gates on its own link
-// table. The bridge button broadcasts color; Gary configures the
-// binding himself in the configurator.
-// Tiles 2-4 are also honestly bindable monitors (DISP 1 = one
-// 4-tile page, endpoints 4..7): a bound stream shows as a small
-// sub-line under the range readout, same families DisplayMini
-// accepts. Nothing phantom is declared: RGB 1 + DISP 1 only.
-// BOOT: short press resets range stats; hold = network button
-// (join allow / link ritual hold), released = released. Serial
-// a=abandon x=replace-ready n=network press r=reset stats h=help,
-// same as DisplayMini. Touch boards (arriving Dec 27) are a
-// different panel/pins - this app targets the NON-touch board.
+// Information stays broadcast; this receiver gates on its own
+// link table.
+// BOOT: short press cycles pages; hold = network button (join
+// allow / link ritual hold). No stat reset - power cycle is
+// reset enough, and resetting mid-walk would erase the evidence.
+// Serial a=abandon x=replace-ready n=network press h=help, same
+// as DisplayMini. Never blanks: a range tester that goes dark
+// is useless. Touch boards are a different panel/pins - this
+// app targets the NON-touch board; arrows are drawn now so the
+// page frame is touch-ready when that panel gets its own build.
 //
 // BUILD SETTINGS (Arduino IDE):
 //   Board: "ESP32C6 Dev Module", USB CDC On Boot: Enabled
@@ -73,13 +107,57 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       false /*IPS*/, 172, 320,
                                       34, 0, 34, 0);
 
-// Layout (landscape 320x172): 2x2 tiles, full width, no arrow
-// column - one page, nothing to page to while walking.
-#define TILE_W 154
-#define TILE_H 82
+// TOC Declaration
+// WHAT this app declares, and what it deliberately does not:
+//   RGB 1   - endpoint 3, the aura. Bind to COM5 Color Light 1.
+//   DISP 1  - page 1, four generic tiles, endpoints 4..7.
+//   Page 2 (Range instrument) and page 3 (Settings) declare
+//   NOTHING. Their tiles are app outputs; no link entry may
+//   name them, and the validator below refuses any endpoint
+//   outside RGB 1 + the four declared tiles.
+// BOOT_PAGE: the app decides which page shows first. Undefined
+// means page 1. This app boots to the instrument.
+#define BOOT_PAGE 2
+#ifndef BOOT_PAGE
+#define BOOT_PAGE 1
+#endif
+#define PAGE_COUNT 3
+const char *pageNames[PAGE_COUNT] = {"Tiles", "Range", "Settings"};
+int page = BOOT_PAGE - 1;   // 0-based inside; pages are 1-based on glass
+
+// Hardcoded test-rig addresses - the unusual-test exception
+// (Gary, Dec 26, 2026). These name THIS rig, not a WHAT
+// convention; no other app should copy addresses into code.
+// Only the source is needed: copies are filed by count/order.
+#define RANGE_SRC_ADDR 0x0000   // COM5, the founder beaconing color
+#define COPY_WINDOW_MS 100      // repeat lands 0-8 ms after direct;
+                                // 100 ms is plenty inside the 500 ms
+                                // color period
+
+// Layout (landscape 320x172): 2x2 tiles + arrow column on the
+// right, same geometry as DisplayMini. Show_ paints and btn_
+// hit-tests these same coordinates (Gary's Teensy convention).
+#define ARROW_X 254
+#define TILE_W  123
+#define TILE_H  82
 void tileGeometry(int idx, int *x, int *y) {
   *x = 2 + (idx % 2) * (TILE_W + 4);
   *y = 2 + (idx / 2) * (TILE_H + 4);
+}
+// btn_hitTest: edge primitive for the future touch panel - given
+// a touch point on the displayed page, return the tile slot, the
+// arrow hit (4=up, 5=down), or -1. Instrument tiles are outputs,
+// so a tile hit on page 2 does nothing; the arrows always work.
+int btn_hitTest(int tx, int ty) {
+  for (int i = 0; i < 4; i++) {
+    int x, y; tileGeometry(i, &x, &y);
+    if (tx >= x && tx < x + TILE_W && ty >= y && ty < y + TILE_H) return i;
+  }
+  if (tx >= ARROW_X && tx < ARROW_X + 64) {
+    if (ty >= 2 && ty < 2 + TILE_H) return 4;
+    if (ty >= 88 && ty < 88 + TILE_H) return 5;
+  }
+  return -1;
 }
 
 // TOC Range state
@@ -90,35 +168,48 @@ void tileGeometry(int idx, int *x, int *y) {
 #define TILE_ENDPOINT_BASE (NUM_OUTPUTS + 1)  // 4..7: "Tile 1.1".."Tile 1.4"
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 
-// Tile 1 color state.
-bool rgbBound = false;             // an entry names endpoint 3 or 4
+// Page 1 generic monitor tiles (declared DISP 1).
+struct MonitorTile {
+  bool bound;
+  char name[12];          // source address label, or "Not Bound"
+  char sub[8];            // channel label
+  char value[16];
+  unsigned long lastHeardMs;   // 0 = never; grey after 25 s
+};
+MonitorTile tiles[4] = {
+  {false, "Not Bound", "", "--", 0},
+  {false, "Not Bound", "", "--", 0},
+  {false, "Not Bound", "", "--", 0},
+  {false, "Not Bound", "", "--", 0},
+};
+
+// Page 2 RGB output tile (undeclared; paints the RGB 1 stream).
+bool rgbBound = false;             // an entry names endpoint 3
 uint16_t rgbColor565 = 0;          // last color heard
 bool rgbHaveColor = false;
 unsigned long rgbLastHeardMs = 0;  // 0 = never
 uint16_t rgbSource = 0xFFFF;
 
-// Monitor sub-lines for tiles 2-4 (bound stream value, if any).
-char monitorText[3][20] = {"", "", ""};
-unsigned long monitorHeardMs[3] = {0, 0, 0};
+// Copy filing: one pending color frame waiting out its window.
+struct HopStats {
+  uint8_t rssiByte;          // last filed copy (dBm + 128)
+  unsigned long lastFiledMs; // 0 = never filed
+  uint32_t filedCount;
+};
+HopStats hopCom5 = {0, 0, 0};   // direct copies
+HopStats hopCom9 = {0, 0, 0};   // repeat copies (incl. lone copies)
+bool pendingValid = false;
+uint16_t pendingCounter = 0;
+uint8_t pendingRssiByte = 0;
+unsigned long pendingSinceMs = 0;
+uint8_t lastCopies = 0;          // copies of the last settled counter: 1 or 2
+uint32_t extraCopies = 0;        // 3rd+ copies: rig contamination telltale
+uint32_t colorFrames = 0;        // COM5 color frames heard, all copies
+unsigned long lastColorMs = 0;   // last COM5 color frame, any copy
+void fileHop(HopStats &hop, uint8_t rssiByte, unsigned long now);
+void Show_tileHop(int idx, const char *title, HopStats &hop);
 
-// Range statistics from the tap.
-uint32_t frameCount = 0;
-unsigned long lastFrameMs = 0;     // 0 = nothing heard yet
-uint8_t lastRssiByte = 0;
-uint16_t lastSource = 0xFFFF;
-uint8_t minRssiByte = 255;         // weakest since reset
-uint8_t maxRssiByte = 0;           // strongest since reset
-uint8_t parentRssiByte = 0;
-unsigned long parentHeardMs = 0;
-
-void resetRangeStats(void) {
-  frameCount = 0;
-  minRssiByte = 255;
-  maxRssiByte = 0;
-  Serial.println(F("range stats reset"));
-}
-
-// TOC Draw tiles
+// TOC Draw pages
 const char *netStateWord(void);   // defined in WHAT member section
 uint16_t netLampColor(void);
 
@@ -134,126 +225,197 @@ void tileTitle(int idx, const char *title) {
   gfx->setCursor(x + 8, y + 6);
   gfx->print(title);
 }
+void drawArrows(void) {
+  gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
+  gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
+  gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
+  gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
+}
 
-// Tile 1: the RGB tile. Bound+fresh paints the heard color full
-// tile; silent greys but keeps the last color as a chip so the
-// walk-away moment still shows what was last received.
+// Page 1: generic monitor tile. Grey + last value when unbound
+// or silent 25 s (DisplayMini convention).
+void Show_tileMonitor(int idx) {
+  int x, y; tileGeometry(idx, &x, &y);
+  MonitorTile &t = tiles[idx];
+  bool silent = (!t.bound || t.lastHeardMs == 0 ||
+                 millis() - t.lastHeardMs > 25000UL);
+  uint16_t bg = silent ? 0x7BEF : 0x19A7;
+  if (!silent && strcmp(t.value, "ON") == 0) bg = 0x2544;
+  else if (!silent && strcmp(t.value, "OFF") == 0) bg = 0x2104;
+  tileFrame(idx, bg);
+  gfx->setTextSize(2);
+  gfx->setCursor(x + 8, y + 8);
+  gfx->print(t.name);
+  if (t.sub[0]) {
+    gfx->setCursor(x + 8, y + 26);
+    gfx->print(t.sub);
+  }
+  gfx->setTextSize(strlen(t.value) > 6 ? 2 : 3);
+  gfx->setCursor(x + 8, y + 48);
+  gfx->print(t.value);
+}
+
+// The heard color is RGB565, and the aura (extracted channels)
+// paints it true, but this panel swaps red/green when handed
+// the raw 565 word (bench-witnessed Dec 26, 2026: aura green,
+// glass red). Swap the channels back for glass only.
+uint16_t glassColor565(uint16_t c) {
+  uint16_t r = (c >> 11) & 0x1F;
+  uint16_t g = (c >> 5) & 0x3F;
+  uint16_t b = c & 0x1F;
+  return (uint16_t)(((g >> 1) << 11) | (r << 6) | b);
+}
+
+// Page 2 tile 1: RGB output. Bound+fresh paints the heard color
+// full tile; silent greys but keeps the last color as a chip so
+// the walk-away moment still shows what was last received.
 void Show_tileRgb(void) {
   int x, y; tileGeometry(0, &x, &y);
   bool silent = (!rgbBound || !rgbHaveColor ||
                  millis() - rgbLastHeardMs > 25000UL);
-  tileFrame(0, silent ? 0x7BEF : rgbColor565);
-  tileTitle(0, "RGB Tile");
+  tileFrame(0, silent ? 0x7BEF : glassColor565(rgbColor565));
+  tileTitle(0, "RGB");
   gfx->setTextSize(2);
   gfx->setCursor(x + 8, y + 30);
   if (!rgbBound) gfx->print("Not Bound");
-  else if (!rgbHaveColor) gfx->print("waiting...");
+  else if (!rgbHaveColor) gfx->print("waiting..");
   else gfx->printf("from %04X", rgbSource);
   gfx->setCursor(x + 8, y + 54);
   if (rgbBound && rgbHaveColor)
     gfx->printf("%s %lus", silent ? "silent" : "live",
                 (millis() - rgbLastHeardMs) / 1000UL);
   if (silent && rgbHaveColor)   // last color chip
-    gfx->fillRoundRect(x + TILE_W - 40, y + TILE_H - 34, 32, 26, 6, rgbColor565);
+    gfx->fillRoundRect(x + TILE_W - 40, y + TILE_H - 34, 32, 26, 6,
+                       glassColor565(rgbColor565));
 }
 
-// Tile 2: RSSI big, source, parent RSSI, strength bar.
+// Page 2 tiles 2-3: one hop's RSSI. Big dBm, age, filed count,
+// strength bar. Grey when that hop has filed nothing for 25 s -
+// the COM5 tile greying while COM9 stays live IS the relay proof.
 // Bar scale: -100 dBm (byte 28) empty .. -30 dBm (byte 98) full;
 // a display scale only, the number is the truth.
-void Show_tileRssi(void) {
-  int x, y; tileGeometry(1, &x, &y);
-  bool stale = (lastFrameMs == 0 || millis() - lastFrameMs > 25000UL);
-  tileFrame(1, stale ? 0x7BEF : 0x19A7);
-  tileTitle(1, "RSSI dBm");
+void Show_tileHop(int idx, const char *title, HopStats &hop) {
+  int x, y; tileGeometry(idx, &x, &y);
+  bool stale = (hop.lastFiledMs == 0 ||
+                millis() - hop.lastFiledMs > 25000UL);
+  tileFrame(idx, stale ? 0x7BEF : 0x19A7);
+  tileTitle(idx, title);
   gfx->setTextSize(4);
-  gfx->setCursor(x + 8, y + 26);
-  if (lastFrameMs == 0) gfx->print("----");
-  else gfx->printf("%d", (int)lastRssiByte - 128);
+  gfx->setCursor(x + 8, y + 24);
+  if (hop.lastFiledMs == 0) gfx->print("----");
+  else gfx->printf("%d", (int)hop.rssiByte - 128);
   gfx->setTextSize(2);
-  gfx->setCursor(x + 96, y + 30);
-  if (lastFrameMs) gfx->printf("%04X", lastSource);
-  gfx->setCursor(x + 8, y + 58);
-  if (parentHeardMs) gfx->printf("par %d", (int)parentRssiByte - 128);
-  else gfx->print("par --");
-  // Strength bar along the bottom edge.
+  gfx->setCursor(x + 8, y + 56);
+  if (hop.lastFiledMs == 0) gfx->print("never");
+  else gfx->printf("%lus n=%lu", (millis() - hop.lastFiledMs) / 1000UL,
+                   (unsigned long)hop.filedCount);
   int barW = 0;
-  if (lastFrameMs) {
-    int v = (int)lastRssiByte - 28;
+  if (hop.lastFiledMs) {
+    int v = (int)hop.rssiByte - 28;
     if (v < 0) v = 0;
     if (v > 70) v = 70;
     barW = v * (TILE_W - 16) / 70;
   }
   gfx->drawRect(x + 8, y + TILE_H - 10, TILE_W - 16, 6, 0xFFFF);
   if (barW > 0) gfx->fillRect(x + 8, y + TILE_H - 10, barW, 6, 0x07E0);
-  if (monitorText[0][0]) {
-    gfx->setTextSize(1);
-    gfx->setCursor(x + 96, y + 58);
-    gfx->print(monitorText[0]);
-  }
 }
 
-// Tile 3: age + count + weakest/strongest since reset.
+// Page 2 tile 4: age since last COM5 color frame, copies of the
+// last settled counter (2x close in, 1x relay-only), frame and
+// extra-copy counts. Extra copies mean a third repeater is up.
 void Show_tileAge(void) {
-  int x, y; tileGeometry(2, &x, &y);
-  unsigned long ageS = lastFrameMs ? (millis() - lastFrameMs) / 1000UL : 0;
+  int x, y; tileGeometry(3, &x, &y);
+  unsigned long ageS = lastColorMs ? (millis() - lastColorMs) / 1000UL : 0;
   uint16_t bg = 0x19A7;
-  if (lastFrameMs == 0 || ageS > 25) bg = 0xF800;       // lost: red
+  if (lastColorMs == 0 || ageS > 25) bg = 0xF800;       // lost: red
   else if (ageS > 10) bg = 0xB2A0;                      // fading: amber
-  tileFrame(2, bg);
-  tileTitle(2, "Age / Count");
+  tileFrame(3, bg);
+  tileTitle(3, "Age/Copy");
   gfx->setTextSize(4);
-  gfx->setCursor(x + 8, y + 26);
-  if (lastFrameMs == 0) gfx->print("--s");
+  gfx->setCursor(x + 8, y + 24);
+  if (lastColorMs == 0) gfx->print("--s");
   else gfx->printf("%lus", ageS);
+  gfx->setTextSize(3);
+  gfx->setCursor(x + 84, y + 28);
+  if (lastCopies) gfx->printf("%ux", lastCopies);
   gfx->setTextSize(2);
-  gfx->setCursor(x + 8, y + 58);
-  gfx->printf("n=%lu", (unsigned long)frameCount);
-  gfx->setCursor(x + 84, y + 58);
-  if (frameCount) gfx->printf("%d..%d", (int)minRssiByte - 128, (int)maxRssiByte - 128);
-  if (monitorText[1][0]) {
-    gfx->setTextSize(1);
-    gfx->setCursor(x + 96, y + 30);
-    gfx->print(monitorText[1]);
+  gfx->setCursor(x + 8, y + 56);
+  gfx->printf("n=%lu", (unsigned long)colorFrames);
+  if (extraCopies) {
+    gfx->setCursor(x + 72, y + 56);
+    gfx->printf("+%lu", (unsigned long)extraCopies);
   }
 }
 
-// Tile 4: network state in lamp color + address/parent/PAN.
-void Show_tileNet(void) {
-  int x, y; tileGeometry(3, &x, &y);
-  tileFrame(3, netLampColor());
-  tileTitle(3, "Network");
-  gfx->setTextSize(3);
-  gfx->setCursor(x + 8, y + 28);
-  gfx->print(netStateWord());
-  gfx->setTextSize(2);
-  gfx->setCursor(x + 8, y + 58);
-  gfx->printf("%04X par %04X", mySourceAddress, gblNetwork.parentAddress);
-  if (monitorText[2][0]) {
-    gfx->setTextSize(1);
-    gfx->setCursor(x + 96, y + 30);
-    gfx->print(monitorText[2]);
+// Page 3: Settings. Network button/light tile (state word in
+// lamp color), own address/parent, and the serial keys. The
+// network button itself is BOOT hold / serial n for now; on
+// touch it becomes this tile (btn_ hit-tests the same geometry).
+void Show_tileSettings(int idx) {
+  int x, y; tileGeometry(idx, &x, &y);
+  if (idx == 0) {
+    tileFrame(0, netLampColor());
+    tileTitle(0, "Network");
+    gfx->setTextSize(3);
+    gfx->setCursor(x + 8, y + 28);
+    gfx->print(netStateWord());
+    gfx->setTextSize(2);
+    gfx->setCursor(x + 8, y + 56);
+    gfx->printf("%04X par %04X", mySourceAddress, gblNetwork.parentAddress);
+  } else if (idx == 1) {
+    tileFrame(1, 0x19A7);
+    tileTitle(1, "Range");
+    gfx->setTextSize(2);
+    gfx->setCursor(x + 8, y + 30);
+    gfx->printf("src %04X", RANGE_SRC_ADDR);
+    gfx->setCursor(x + 8, y + 54);
+    gfx->printf("copies %ux", lastCopies);
+  } else if (idx == 2) {
+    tileFrame(2, 0x2945);
+    tileTitle(2, "Keys");
+    gfx->setTextSize(2);
+    gfx->setCursor(x + 8, y + 30);
+    gfx->print("a abandon");
+    gfx->setCursor(x + 8, y + 54);
+    gfx->print("x replace");
+  } else {
+    tileFrame(3, 0x2945);
+    tileTitle(3, "BOOT");
+    gfx->setTextSize(2);
+    gfx->setCursor(x + 8, y + 30);
+    gfx->print("tap page");
+    gfx->setCursor(x + 8, y + 54);
+    gfx->print("hold net");
   }
 }
 
 void drawScreen(void) {
   gfx->fillScreen(0x0000);
-  Show_tileRgb();
-  Show_tileRssi();
-  Show_tileAge();
-  Show_tileNet();
+  if (page == 0) {
+    for (int i = 0; i < 4; i++) Show_tileMonitor(i);
+  } else if (page == 1) {
+    Show_tileRgb();
+    Show_tileHop(1, "COM5 dBm", hopCom5);
+    Show_tileHop(2, "COM9 dBm", hopCom9);
+    Show_tileAge();
+  } else {
+    for (int i = 0; i < 4; i++) Show_tileSettings(i);
+  }
+  drawArrows();
+  Serial.printf("page %d (%s)\n", page + 1, pageNames[page]);
 }
 
 // TOC WHAT member
 bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
-  // RGB 1 and Tile 1.1 both take the color stream, channel 1.
-  if ((_output == RGB_ENDPOINT || _output == TILE_ENDPOINT_BASE) &&
+  // RGB 1 takes the color stream, channel 1. Nothing else may
+  // name the instrument: page 2/3 tiles are undeclared outputs.
+  if ((_output == RGB_ENDPOINT) &&
       (_command == CMD_COLOR00_05) && (_channel == 1))
     return true;
-  // Tiles 1.2..1.4 (and 1.1): monitor families, same as DisplayMini.
+  // Declared tiles 1.1..1.4: monitor families, same as DisplayMini.
   if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
-    return (_command == CMD_COLOR00_05) ||
-           (_command == CMD_PWM01_04) || (_command == REPLY_PWM01_04) ||
+    return (_command == CMD_PWM01_04) || (_command == REPLY_PWM01_04) ||
            (_command == CMD_DIG01_04) || (_command == REPLY_DIG01_04) ||
            (_command == CMD_FET01_04) || (_command == REPLY_FET01_04) ||
            (_command == CMD_LIGHTS01_04) || (_command == CMD_TRIAC01_04) ||
@@ -264,8 +426,7 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t
 
 void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
-  if ((_output == RGB_ENDPOINT || _output == TILE_ENDPOINT_BASE) &&
-      (_command == CMD_COLOR00_05)) {
+  if ((_output == RGB_ENDPOINT) && (_command == CMD_COLOR00_05)) {
     rgbColor565 = _value;
     rgbHaveColor = true;
     rgbLastHeardMs = millis();
@@ -273,45 +434,77 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     // Aura mirrors the tile (assignable RGB output, Gary Dec 21).
     neopixelWrite(RGB_LED, ((_value >> 11) & 0x1F) << 3,
                   ((_value >> 5) & 0x3F) << 2, (_value & 0x1F) << 3);
-    Serial.printf("rgb tile <- %04X color %04X\n", _source, _value);
-    Show_tileRgb();
+    if (page == 1) Show_tileRgb();
     return;
   }
-  if (_output > TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
-    int mi = _output - TILE_ENDPOINT_BASE - 1;   // tiles 2..4
-    if (_command == CMD_COLOR00_05)
-      snprintf(monitorText[mi], 20, "%04X #%04X", _source, _value);
+  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
+    int ti = _output - TILE_ENDPOINT_BASE;
+    MonitorTile &t = tiles[ti];
+    t.bound = true;
+    t.lastHeardMs = millis();      // freshness: every match refreshes
+    if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 ||
+        _command == CMD_TRIAC01_04)
+      snprintf(t.value, sizeof(t.value), "%u%%", _value);
     else if (_command == TEMPERATURE01_DEG_F_03)
-      snprintf(monitorText[mi], 20, "%04X %dF", _source, (int)(int8_t)_value);
-    else if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 ||
-             _command == CMD_TRIAC01_04)
-      snprintf(monitorText[mi], 20, "%04X %u%%", _source, _value);
+      snprintf(t.value, sizeof(t.value), "%dF", (int)(int8_t)_value);
     else
-      snprintf(monitorText[mi], 20, "%04X %s", _source, _value ? "ON" : "OFF");
-    monitorHeardMs[mi] = millis();
-    Serial.printf("monitor tile %d <- %04X cmd %02X ch %u val %u\n",
-                  mi + 2, _source, _command, _channel, _value);
+      snprintf(t.value, sizeof(t.value), "%s", _value ? "ON" : "OFF");
+    Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n",
+                  ti, _source, _command, _channel, _value);
+    if (page == 0) Show_tileMonitor(ti);
   }
 }
 
 // Bound state derives from the stored link table, checked once a
 // second so a configurator bind/remove shows live (DisplayMini
-// convention, Dec 23, 2026).
-void refreshRgbBinding(void)
+// convention, Dec 23, 2026). Inherited entries from another app
+// that name declared endpoints are legitimate bindings here and
+// show as such; entries naming undeclared endpoints were never
+// valid in this app and the validator refuses new ones.
+void refreshBindings(void)
 {
-  bool found = false;
+  bool rgbFound = false;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     WHAT_LinkEntry &en = appLinkTable[e];
-    if ((en.output == RGB_ENDPOINT || en.output == TILE_ENDPOINT_BASE) &&
-        en.source != 0xFFFF && en.command == CMD_COLOR00_05) {
-      found = true;
+    if (en.output == RGB_ENDPOINT && en.source != 0xFFFF &&
+        en.command == CMD_COLOR00_05) {
+      rgbFound = true;
       break;
     }
   }
-  if (found != rgbBound) {
-    rgbBound = found;
+  if (rgbFound != rgbBound) {
+    rgbBound = rgbFound;
     Serial.printf("rgb tile %s\n", rgbBound ? "bound" : "Not Bound");
-    Show_tileRgb();
+    if (page == 1) Show_tileRgb();
+  }
+  for (int ti = 0; ti < 4; ti++) {
+    bool found = false;
+    for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+      WHAT_LinkEntry &en = appLinkTable[e];
+      if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF) {
+        if (!tiles[ti].bound) {
+          snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
+          snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
+          snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+          tiles[ti].lastHeardMs = 0;
+          Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n",
+                        ti, en.source, en.command, en.channel);
+        }
+        found = true;
+        break;
+      }
+    }
+    if (!found && tiles[ti].bound) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+      tiles[ti].sub[0] = 0;
+      snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+      tiles[ti].lastHeardMs = 0;
+      Serial.printf("tile %d unbound\n", ti);
+    }
+    if (found != tiles[ti].bound) {
+      tiles[ti].bound = found;
+      if (page == 0) Show_tileMonitor(ti);
+    }
   }
 }
 
@@ -343,38 +536,89 @@ uint16_t netLampColor(void)
   }
 }
 
-// TOC Tap RSSI watch
-// Drain the monitor tap: every frame the radio hears, with RSSI.
-// Count only our PAN (once joined) and never our own transmissions
-// (the tap hears received frames; source check is belt and braces).
-// Before joining, PAN is unset - count anything heard so a preemie
-// walking toward a network still shows life.
-void Loop_TapRssi(void)
+// TOC Tap copy watch
+// Drain the monitor tap: every frame the radio hears, with RSSI,
+// copied before any filtering or counter dedupe. Only COM5's
+// broadcast color frames count here; everything else (COM9's own
+// broadcasts, bridge traffic, directed config) is filtered out
+// by source/command, never by RSSI.
+// Payload blocks: [total][blockLen][cmd][data...] repeated. The
+// color block is [5][CMD_COLOR00_05][mask][colorHi][colorLo];
+// the rolling counter rides as trailing block
+// [5][F1][66][counterLo][counterHi] (ROLLING_COUNTER_03).
+void fileHop(HopStats &hop, uint8_t rssiByte, unsigned long now) {
+  hop.rssiByte = rssiByte;
+  hop.lastFiledMs = now;
+  hop.filedCount++;
+}
+void settleLoneCopy(unsigned long now) {
+  // Window expired (or a newer counter arrived) with one copy:
+  // it belongs to COM9 (see header). COM5's tile ages from here.
+  fileHop(hopCom9, pendingRssiByte, now);
+  lastCopies = 1;
+  pendingValid = false;
+}
+void Loop_TapCopyWatch(void)
 {
+  unsigned long now = millis();
+  if (pendingValid && now - pendingSinceMs > COPY_WINDOW_MS)
+    settleLoneCopy(now);
   while (gblTapRead != gblTapWrite) {
     WHAT_TapFrame &f = gblTapRing[gblTapRead];
     uint16_t src = f.source;
+    uint16_t dst = f.destination;
     uint16_t pan = f.panID;
     uint8_t rssi = f.rssi;
+    uint8_t len = f.length;
+    uint8_t payload[NUM_PAYLOAD_BYTES];
+    memcpy(payload, f.payload, sizeof(payload));
     gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
-    if (src == mySourceAddress) continue;
+    if (src != RANGE_SRC_ADDR || dst != 0xFFFF) continue;
     if (gblNetwork.panID != 0xFFFF && pan != gblNetwork.panID) continue;
-    unsigned long now = millis();
-    frameCount++;
-    lastFrameMs = now;
-    lastRssiByte = rssi;
-    lastSource = src;
-    if (rssi < minRssiByte) minRssiByte = rssi;
-    if (rssi > maxRssiByte) maxRssiByte = rssi;
-    if (src == gblNetwork.parentAddress) {
-      parentRssiByte = rssi;
-      parentHeardMs = now;
+    // Walk the blocks: need color ch1 + rolling counter.
+    bool isColor = false;
+    bool haveCounter = false;
+    uint16_t counter = 0;
+    for (int i = 1; i + 1 < len; ) {
+      uint8_t blockLen = payload[i];
+      if (blockLen < 2 || i + blockLen > len) break;
+      uint8_t cmd = payload[i + 1];
+      if (cmd == CMD_COLOR00_05 && blockLen >= 5 &&
+          (payload[i + 2] & 0x01))
+        isColor = true;
+      if (blockLen >= 5 && payload[i + 1] == highByte(ROLLING_COUNTER_03) &&
+          payload[i + 2] == lowByte(ROLLING_COUNTER_03)) {
+        counter = payload[i + 3] | ((uint16_t)payload[i + 4] << 8);
+        haveCounter = true;
+      }
+      i += blockLen;
+    }
+    if (!isColor || !haveCounter) continue;
+    now = millis();
+    colorFrames++;
+    lastColorMs = now;
+    if (pendingValid && counter == pendingCounter &&
+        now - pendingSinceMs <= COPY_WINDOW_MS) {
+      // Second copy: first was COM5 direct, this is COM9's repeat.
+      fileHop(hopCom5, pendingRssiByte, now);
+      fileHop(hopCom9, rssi, now);
+      lastCopies = 2;
+      pendingValid = false;
+    } else if (!pendingValid && lastCopies == 2 &&
+               counter == pendingCounter) {
+      extraCopies++;   // third repeater up: rig is contaminated
+    } else {
+      if (pendingValid) settleLoneCopy(now);   // older counter, lone
+      pendingValid = true;
+      pendingCounter = counter;
+      pendingRssiByte = rssi;
+      pendingSinceMs = now;
     }
   }
 }
 
 // TOC Virtual button
-// Serial virtual button, same keys as DisplayMini plus r=reset.
+// Serial virtual button, same keys as DisplayMini.
 bool gblVirtualButtonDown = false;
 static uint8_t _abandonStep = 0;
 static unsigned long _abandonAt = 0;
@@ -401,10 +645,8 @@ void Loop_VirtualButton(void)
     } else if (c == 'n' || c == 'N') {
       gblVirtualButtonDown = true; _pressUntil = now + 800;
       Serial.println(F("Network press (800 ms)"));
-    } else if (c == 'r' || c == 'R') {
-      resetRangeStats();
     } else if (c == 'h' || c == 'H' || c == '?') {
-      Serial.println(F("a=abandon x=replace n=network r=reset stats h=help; BOOT short=reset, hold=network"));
+      Serial.println(F("a=abandon x=replace n=network h=help; BOOT tap=page, hold=network"));
     }
   }
 }
@@ -427,17 +669,18 @@ void setup() {
   gfx->invertDisplay(true);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT Display Range").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, 1).apply(); }   // DISP 1 = one 4-tile page
+    ab.name("WHAT Display Range").ability(ABILITY_RGB, 1).ability(ABILITY_DISP, 1).apply(); }   // DISP 1 = page 1 only; Range/Settings undeclared
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
-  WHAT_SetTapEnabled(true);   // RSSI watch: tap frames carry rssi
+  WHAT_SetTapEnabled(true);   // copy watch: tap frames carry rssi + counter
   WHAT_begin();
-  refreshRgbBinding();        // tile follows the stored link table
+  refreshBindings();          // tiles follow the stored link table
   drawScreen();
   ledcWrite(LCD_BL, BL_DUTY); // never blanks: range tester
-  Serial.printf("WHAT_DisplayRange v%d ready (no blanking)\n", WHAT_DISPLAYRANGE_VERSION);
-  Serial.println(F("a=abandon x=replace n=network r=reset stats h=help; BOOT short=reset, hold=network"));
+  Serial.printf("WHAT_DisplayRange v%d ready (boot page %d, no blanking)\n",
+                WHAT_DISPLAYRANGE_VERSION, BOOT_PAGE);
+  Serial.println(F("a=abandon x=replace n=network h=help; BOOT tap=page, hold=network"));
 }
 
 // TOC Loop
@@ -445,43 +688,59 @@ void loop() {
   unsigned long now = millis();
   Loop_VirtualButton();
   Loop_WHAT();
-  Loop_TapRssi();
+  Loop_TapCopyWatch();
 
-  // BOOT: hold = network button (join allow / link ritual),
-  // short press = reset range stats. No paging, no blanking.
+  // BOOT: short press cycles pages, hold = network button (join
+  // allow / link ritual). Hold engages after 600 ms, while held.
   static bool btnDown = false;
   static unsigned long downMs = 0;
   bool down = (digitalRead(BOOT_BTN) == LOW);
   if (down && !btnDown) { btnDown = true; downMs = now; }
   if (!down && btnDown) {
     btnDown = false;
-    if (now - downMs > 40 && now - downMs <= 600) resetRangeStats();
+    if (now - downMs > 40 && now - downMs <= 600) {
+      page = (page + 1) % PAGE_COUNT;
+      drawScreen();
+    }
   }
   gblMailbox.networkButton = gblVirtualButtonDown || (down && now - downMs > 600);
 
-  // Repaint range tiles 4x/second: RSSI moves, age counts up.
+  // Repaint the visible page 4x/second: RSSI moves, ages count up.
   static unsigned long _paintMs = 0;
   if (now - _paintMs >= 250) {
     _paintMs = now;
-    Show_tileRssi();
-    Show_tileAge();
-    Show_tileNet();
-    Show_tileRgb();   // live/silent seconds + grey transition
+    if (page == 0) {
+      for (int i = 0; i < 4; i++) Show_tileMonitor(i);
+    } else if (page == 1) {
+      Show_tileRgb();
+      Show_tileHop(1, "COM5 dBm", hopCom5);
+      Show_tileHop(2, "COM9 dBm", hopCom9);
+      Show_tileAge();
+    } else {
+      Show_tileSettings(0);   // network state word/lamp
+      Show_tileSettings(1);   // copies readout
+    }
   }
   static unsigned long _bindCheckMs = 0;
-  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshRgbBinding(); }
+  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshBindings(); }
 
   // Serial heartbeat for a tethered log: one line per 5 s.
   static unsigned long _logMs = 0;
   if (now - _logMs >= 5000) {
     _logMs = now;
-    Serial.printf("range: state %s addr %04X par %04X rssi %d dBm src %04X age %lus n=%lu min %d max %d rgb %s\n",
+    Serial.printf("range: state %s addr %04X par %04X page %d copies %ux "
+                  "COM5 %d dBm age %lus n=%lu COM9 %d dBm age %lus n=%lu "
+                  "colorAge %lus frames %lu extra %lu rgb %s\n",
                   netStateWord(), mySourceAddress, gblNetwork.parentAddress,
-                  lastFrameMs ? (int)lastRssiByte - 128 : 0, lastSource,
-                  lastFrameMs ? (now - lastFrameMs) / 1000UL : 0UL,
-                  (unsigned long)frameCount,
-                  frameCount ? (int)minRssiByte - 128 : 0,
-                  frameCount ? (int)maxRssiByte - 128 : 0,
+                  page + 1, lastCopies,
+                  hopCom5.lastFiledMs ? (int)hopCom5.rssiByte - 128 : 0,
+                  hopCom5.lastFiledMs ? (now - hopCom5.lastFiledMs) / 1000UL : 0UL,
+                  (unsigned long)hopCom5.filedCount,
+                  hopCom9.lastFiledMs ? (int)hopCom9.rssiByte - 128 : 0,
+                  hopCom9.lastFiledMs ? (now - hopCom9.lastFiledMs) / 1000UL : 0UL,
+                  (unsigned long)hopCom9.filedCount,
+                  lastColorMs ? (now - lastColorMs) / 1000UL : 0UL,
+                  (unsigned long)colorFrames, (unsigned long)extraCopies,
                   rgbBound ? (rgbHaveColor ? "live" : "bound") : "Not Bound");
   }
   delay(10);
