@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122503   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122504   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -113,24 +113,25 @@ struct Tile {
   bool alertActive;       // value currently beyond threshold
   bool alertLatched;      // shown until touched or blank timeout
   unsigned long alertInactiveMs;  // when it went inactive (0=active)
+  bool alertSuppressed;   // dismissed while active: ignore until inactive, then re-arm
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0}
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false}
 };
 struct Tile settingsTiles[4] = {
-  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Network", "grey", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0},
-  {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0}
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Network", "grey", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false},
+  {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 2;   // pre-membership default: Settings (deck ruling)
@@ -255,7 +256,9 @@ void alertDismissHighlighted(void){
   int shown=0;
   for (int i=0;i<TILE_PAGES*4;i++){
     if(!tiles[i].alertLatched) continue;
-    if(shown==alertHighlight){ tiles[i].alertLatched=false; tiles[i].alertActive=false;
+    if(shown==alertHighlight){ tiles[i].alertLatched=false;
+      tiles[i].alertSuppressed = tiles[i].alertActive;  // ignore until inactive
+      tiles[i].alertActive=false;
       Serial.printf("alert dismissed tile %d\n",i); break; }
     shown++;
   }
@@ -270,6 +273,8 @@ void alertScroll(int dir){
 void alertEvaluate(int ti){
   Tile &t=tiles[ti];
   bool beyond=(t.alertHi>=0 && t.lastNumeric>t.alertHi)||(t.alertLo>=0 && t.lastNumeric<t.alertLo);
+  if(!beyond) t.alertSuppressed=false;          // re-arm once inactive
+  if(beyond && t.alertSuppressed) return;       // dismissed: ignore this excursion
   if(beyond && !t.alertLatched){
     t.alertLatched=true; t.alertActive=true; t.alertInactiveMs=0;
     Serial.printf("ALERT tile %d %s value %d\n",ti,t.name,t.lastNumeric);
