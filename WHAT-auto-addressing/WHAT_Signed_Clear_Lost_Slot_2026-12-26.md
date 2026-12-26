@@ -88,3 +88,10 @@ a stale unit *knows* it is stale the moment it sees a newer epoch:
   FullLink = 42. The identity handlers added since Dec 17 had
   already overflowed 36 in FullLink apps; worth a boot-log check
   for the overflow print on units still on the old base.
+
+## Update Dec 26, 2026 evening (Gary's rulings) - base 26122602 / 2.0.25
+
+- **Parent-press gate:** signed clear also requires a physical network-button press on the parent within 30 s. Library stamps every press edge in Loop_WHAT; challenge reply is now REPLY_CLEAR_CHALLENGE_0C with a status byte (0 = press fresh, 1 = press needed). Requester re-asks every 3 s for ~36 s, so click-then-press works; parent re-checks press freshness at clear time. A key or stolen browser session alone cannot retire a slot.
+- **Registry room:** WHAT_MAC_REGISTRY_ENTRIES 44 -> 56 (42 used, 14 spare). App directed registry is separate and app-sized via WHAT_SetAppRegistry - no library cap.
+- **Configurator purge:** page decodes signed ABANDON_ADDRESS F16A, deletes the ghost node record and cached link rows/streams naming it; Resolve confirmation via F264 re-ask purges even if the broadcast was missed. Guard: a node heard alive after the abandon timestamp is never purged (address re-use).
+- Network purge was already in: parent broadcasts signed ABANDON_ADDRESS after blanking; receivers purge link tables (WHAT_LinkClearPeer).
