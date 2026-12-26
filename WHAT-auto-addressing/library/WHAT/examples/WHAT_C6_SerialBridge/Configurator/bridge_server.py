@@ -161,6 +161,19 @@ class Bridge:
             if line:
                 self.broadcast(line)
 
+    def send_clearlost(self, parent, child):
+        """Write one CLEARLOST line (Dec 26, 2026). The bridge signs
+        in firmware; the host only names the slot. Returns (ok, error)."""
+        if self.ser is None:
+            return False, "no unit connected"
+        line = f"CLEARLOST {parent.upper()} {child.upper()}\n"
+        with self.write_lock:
+            try:
+                self.ser.write(line.encode("ascii"))
+            except serial.SerialException as exc:
+                return False, f"serial write failed: {exc}"
+        return True, None
+
     def send_message(self, dst, payload_bytes):
         """Write one SEND line. Returns (ok, error)."""
         if self.ser is None:
@@ -309,6 +322,23 @@ class QuietHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+CLEARLOST_RE = re.compile(r"^CLEARLOST ([0-9A-Fa-f]{4}) ([0-9A-Fa-f]{4})$")
+
+
+def validate_clearlost(body):
+    """Validate a POST /send {"line": "CLEARLOST pppp cccc"} body.
+    Only that exact shape may reach the serial line - no other raw
+    line is ever forwarded. Returns (parent, child, error)."""
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None, None, "body is not JSON"
+    m = CLEARLOST_RE.match(str(data.get("line", "")).strip())
+    if not m:
+        return None, None, "line must be CLEARLOST <parent4> <child4>"
+    return m.group(1).upper(), m.group(2).upper(), None
+
+
 def validate_send(body):
     """Validate a POST /send JSON body. Returns (dst, payload_bytes, error)."""
     try:
@@ -441,6 +471,17 @@ def make_handler(bridge):
                 return
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
+            if b'"line"' in body:
+                parent, child, error = validate_clearlost(body)
+                if error:
+                    self._reply(400, json.dumps({"ok": False, "error": error}))
+                    return
+                ok, error = bridge.send_clearlost(parent, child)
+                if ok:
+                    self._reply(200, json.dumps({"ok": True}))
+                else:
+                    self._reply(503, json.dumps({"ok": False, "error": error}))
+                return
             dst, payload, error = validate_send(body)
             if error:
                 self._reply(400, json.dumps({"ok": False, "error": error}))
