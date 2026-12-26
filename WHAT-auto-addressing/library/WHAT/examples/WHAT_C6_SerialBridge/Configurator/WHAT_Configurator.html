@@ -669,10 +669,38 @@ function renderDevice(){
           '<b>' + esc(nameOf(first.source)) + ", " + esc(inputLabel(first)) + '</b>. Address ' + a4(first.source) +
           " • " + esc(COMMAND_NAMES[first.command] || a4(first.command)) + '</span>';
     }
-    return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →" + summary + "</button>";
+    var alertRow = "";
+    if (o.kind === "Display"){
+      var tileIdx = o.idx - 4;   // tiles start after 3-wide bank + aura
+      var saved = {};
+      try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
+      var cfg = saved[view.addr + ":" + tileIdx] || {};
+      alertRow = '<div class="iorow"><span>Alert ' + esc(o.label) + '</span><span>' +
+        'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + (cfg.hi === undefined ? "" : cfg.hi) + '"> ' +
+        'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + (cfg.lo === undefined ? "" : cfg.lo) + '"> ' +
+        '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button></span></div>';
+    }
+    return '<button class="outbtn" data-output="' + o.idx + '">' + esc(o.label) + " →" + summary + "</button>" + alertRow;
   }).join("");
 }
 document.getElementById("dvOutputs").addEventListener("click", function(e){
+  var abtn = e.target.closest("button[data-alert-set]");
+  if (abtn && view.addr !== null){
+    if (!requireChanges()) return;
+    var ti = parseInt(abtn.getAttribute("data-alert-set"), 10);
+    var hiEl = document.getElementById("alertHi" + ti), loEl = document.getElementById("alertLo" + ti);
+    var hi = hiEl.value === "" ? -1 : parseInt(hiEl.value, 10);
+    var lo = loEl.value === "" ? -1 : parseInt(loEl.value, 10);
+    // Directed SET_ALERT 0xF060: tile, hi int16 LE, lo int16 LE
+    sendMsg(a4(view.addr), [9, 8, 0xF0, 0x60, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
+    try {
+      var saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
+      saved[view.addr + ":" + ti] = { hi: hiEl.value, lo: loEl.value };
+      localStorage.setItem("whatAlertCfg", JSON.stringify(saved));
+    } catch(err){}
+    showMsg("Alert set for tile " + (ti + 1) + ": hi " + hi + " lo " + lo + " (stored on display)");
+    return;
+  }
   var btn = e.target.closest("button[data-output]");
   if (!btn || view.addr === null) return;
   view.output = parseInt(btn.getAttribute("data-output"), 10);
