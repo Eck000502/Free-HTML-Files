@@ -1,59 +1,59 @@
-#define WHAT_TOUCHMINI_VERSION 26122701   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122702   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
 // TOC Panel init (JD9853)
-// TOC Touch read (AXS5106L)
 // TOC Mock tile pages
 // TOC Draw screen
+// TOC Alerts
+// TOC Handle button
 // TOC Handle touch
+// TOC Touch read (AXS5106L)
+// TOC WHAT member
+// TOC Virtual button
 // TOC Setup
 // TOC Loop
 // ***************************
 
-// WHAT_TouchMini slice 1 (Dec 26, 2026): HARDWARE PROOF ONLY.
-// Recovered from the Dec 21, 2026 TouchMini slice-1 build
-// (commit b54f6f3), which was flashed onto the NON-touch board
-// by mistake and never scored on genuine Touch hardware.
-// Display_mini/WHAT_TouchMini stays the non-touch ST7789 app;
-// this folder is the Touch-LCD-1.47 (JD9853 + AXS5106L) app.
-// WHAT network/tile/alert logic merges in after glass+touch pass.
-// Waveshare ESP32-C6-Touch-LCD-1.47 (JD9853 panel, AXS5106L touch).
-// Proves: panel in landscape, touch coordinates, 4-tile pages with
-// up/down arrows wrapping through a settings page, blank after a
-// timeout, first touch wakes and is ignored. Mock tile values only -
-// no WHAT network code yet (slice 2).
+// WHAT_TouchMini merged app (Dec 27, 2026, Gary: "the word!").
+// Summary: the proven DisplayMini app (tiles, configurator binding,
+// WHOAMI names, virtual button, alerts, network mailbox) on the
+// genuine Touch-LCD-1.47 glass. One sketch per board, no compile
+// switches: DisplayMini = non-touch board, TouchMini = this one.
+// Touch slice 1 PASS Dec 27 (v26122701): glass upright, touch
+// mx=rawY my=rawX, rotate flips panel+touch, wake touch ignored.
+// This merge adds: tile tap = onPress (visible page only), arrows
+// page, Network tile tap = network button, alert touch dismiss
+// except scroll arrows, alerts scroll like tile pages (Gary
+// Dec 26), Rotate Display tile persisted in NVS.
+// No aura on this board: RGB ability not declared. Tile endpoints
+// still start at 4 (slot 3 reserved, was aura) so configurator
+// binding and stored link entries mean the same on both displays.
+// Information is broadcast, receiver gates on its link table;
+// directed SET_ALERT/DISMISS_ALERT are config class (F2 page).
 //
 // BUILD SETTINGS (Arduino IDE):
-//   Board: "ESP32C6 Dev Module"
-//   USB CDC On Boot: Enabled
+//   Board: "ESP32C6 Dev Module", USB CDC On Boot: Enabled
 //   Serial Monitor: 115200 baud
-//   Library: "GFX Library for Arduino" (Library Manager)
-//            Waveshare's docs pin v1.5.9; newer should work, tell
-//            Daneel the version if compile complains.
-//
-// WHAT TO SCORE (report each):
-//   1. Screen lights, text readable, not mirrored/upside down.
-//      Note which way the USB connector points when text is upright.
-//   2. Arrows cycle Page1 -> Page2 -> Settings -> Page1 (and reverse).
-//   3. Tile presses toggle the mock value (Kitchen ON/OFF, HallWay
-//      +5% steps, Garage OPEN/CLOSED). Grey tile press does nothing
-//      visible except serial log (silent example).
-//   4. Touch lands where you touched (a white dot flashes at the
-//      mapped point; serial prints raw and mapped coordinates).
-//   5. Screen blanks after 20 s idle; first touch wakes it and does
-//      NOT press the tile under your finger; second touch works.
+//   Libraries: "GFX Library for Arduino" + WHAT library
+//   (junction to repo library; pull updates it)
 
 #include <Arduino.h>
 #include <Wire.h>
 #include <Arduino_GFX_Library.h>
+#define WHAT_RADIO_ESP32C6
+#include <WHAT.h>
+#include <WHAT_Command.h>
+#include <Preferences.h>   // alert thresholds persist (Gary, Dec 25, 2026)
 
 // TOC Pin assignments
-#define LCD_DC   15
-#define LCD_CS   14
+// Genuine Touch-LCD-1.47 (JD9853 panel, AXS5106L touch), proven
+// Dec 27, 2026. No RGB aura on this board.
 #define LCD_SCK  1
 #define LCD_MOSI 2
+#define LCD_CS   14
+#define LCD_DC   15
 #define LCD_RST  22
 #define LCD_BL   23
 #define SD_CS    4    // TF slot shares SPI; keep deselected
@@ -62,13 +62,17 @@
 #define TP_RST   20
 #define TP_INT   21
 #define TP_ADDR  0x63
+#define BOOT_BTN 9    // pressed = low; bench convenience only
 
-#define BLANK_AFTER_MS 20000UL
+#define BLANK_AFTER_MS 180000UL   // 3 minutes (Gary, Dec 23, 2026)
 
 Arduino_DataBus *bus = new Arduino_HWSPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI);
 Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       false /*IPS*/, 172, 320,
                                       34, 0, 34, 0);
+bool rotated180 = false;  // persisted; flips panel+touch (Gary, Dec 27)
+volatile bool touchReady = false;
+void IRAM_ATTR touchIRQ() { touchReady = true; }
 
 // TOC Panel init (JD9853)
 // Waveshare's vendor register load for the JD9853 glass, from their
@@ -139,108 +143,362 @@ void lcd_reg_init(void) {
 }
 
 // TOC Mock tile pages
+// Monitor tiles: 2 pages now, endpoints reserved to 4 pages (16).
+#define TILE_PAGES 2
+#define TILE_ENDPOINT_BASE (NUM_OUTPUTS + 1)   // slot NUM_OUTPUTS+0 reserved (aura on DisplayMini; none here) so tiles stay at 4
+// Tile-as-data (Dec 23, 2026): one row per tile; Show_tile paints
+// any row, btn_ hit-tests the same geometry. onPress is the btn_
+// callback (Gary's Teensy pattern): generic tiles share one,
+// unique controls get their own. Geometry is computed from index
+// on this tiny display; x/y/w/h fields join the row when a large
+// display needs varied shapes.
 struct Tile {
-  const char *name;
+  char name[28];       // WHOAMI (24) or address label; line 1 scrolls
+  char sub[12];        // line 2: channel ("ch1")
   char value[16];
-  bool grey;        // silent-stream example: grey + last value
+  bool bound;
+  unsigned long lastHeardMs;   // 0 = never heard
+  void (*onPress)(int tileIndex);
+  uint8_t sendValue;      // virtual button broadcast value 0..100
+  uint8_t actualValue;    // last monitored output value (sync source)
+  bool haveActual;
+  int16_t alertHi;        // -1 = none; alert when value > hi
+  int16_t alertLo;        // -1 = none; alert when value < lo
+  int16_t lastNumeric;    // last numeric monitored value
+  bool alertActive;       // value currently beyond threshold
+  bool alertLatched;      // shown until touched or blank timeout
+  unsigned long alertInactiveMs;  // when it went inactive (0=active)
+  bool alertSuppressed;   // dismissed while active: ignore until inactive, then re-arm
+  // Hi and Lo are independent alerts (Gary, Dec 25, 2026):
+  // dismissing high never dismisses low.
+  bool hiLatched, hiActive, hiSuppressed; unsigned long hiInactiveMs;
+  bool loLatched, loActive, loSuppressed; unsigned long loInactiveMs;
 };
-Tile pages[3][4] = {
-  { {"HallWay Analog", "55%", false},
-    {"Garage Door", "OPEN", false},
-    {"Kitchen Light", "ON", false},
-    {"Refrigerator", "36F", true} },
-  { {"Basement Analog3", "43%", false},
-    {"Basement Analog4", "37%", false},
-    {"Bedroom Light", "OFF", false},
-    {"Freezer", "30F", false} },
-  { {"Set Alerts", "", false},
-    {"Make Connections", "", false},
-    {"Network Button", "grey", false},
-    {"Rotate Display", "0 deg", false} }
+void btn_TilePress(int tileIndex);   // defined in Handle button
+void broadcastVirtualButtons(bool force);   // defined in Virtual button
+Tile tiles[TILE_PAGES * 4] = {
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0}
+};
+struct Tile settingsTiles[4] = {
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0},
+  {"Rotate Display", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
-int page = 0;
-int hallwayPct = 55;
-bool kitchenOn = true;
-bool garageOpen = true;
+int page = 2;   // pre-membership default: Settings (deck ruling)
 
 bool screenOn = true;
-bool rotated180 = false;  // Settings tile flips panel+touch 180 (Gary, Dec 27)
-unsigned long lastTouchMs = 0;
-volatile bool touchReady = false;
-void IRAM_ATTR touchIRQ() { touchReady = true; }
+unsigned long lastActivityMs = 0;
 
-// Layout (landscape 320x172): arrow column on the right.
-#define ARROW_X 274
-#define TILE_W  133
+// Layout (landscape 320x172): 64 px arrow column on the right,
+// finger-sized (Gary, Dec 21, 2026); touch drives it now.
+#define ARROW_X 254
+#define TILE_W  123
 #define TILE_H  82
 
 // TOC Draw screen
-void drawTile(int idx) {
-  int col = idx % 2, row = idx / 2;
-  int x = 2 + col * (TILE_W + 4);
-  int y = 2 + row * (TILE_H + 4);
-  Tile &t = pages[page][idx];
-  uint16_t bg = t.grey ? 0x4208 : 0x19A7;      // grey vs slate blue
-  uint16_t fg = t.grey ? 0xBDF7 : 0xFFFF;
+const char *netStateWord(void);   // defined in WHAT member section
+uint16_t netLampColor(void);
+// Show_tile: paints slot idx of the displayed page. Geometry here
+// is the single source btn_ hit-testing uses - they cannot drift.
+void tileGeometry(int idx, int *x, int *y) {
+  *x = 2 + (idx % 2) * (TILE_W + 4);
+  *y = 2 + (idx / 2) * (TILE_H + 4);
+}
+bool anyAlertLatched(void);   // defined in Alerts
+void Show_alerts(void);
+void Show_tile(int idx) {
+  if (anyAlertLatched()) return;   // alert screen owns display (Gary, Dec 25)
+  int x, y; tileGeometry(idx, &x, &y);
+  Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
+  // Color language (mock): green=on, amber=open/alert-ish,
+  // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
+  uint16_t bg = 0x19A7;                       // default blue
+  bool silent = (page < TILE_PAGES) &&
+                (!t.bound || t.lastHeardMs == 0 ||
+                 millis() - t.lastHeardMs > 25000UL);
+  if (page < TILE_PAGES && (t.hiSuppressed || t.loSuppressed)) bg = 0xE38E;  // pale red: dismissed but active (Gary, Dec 25)
+  else if (silent) bg = 0x7BEF;                    // grey: unbound/silent
+  else if (strcmp(t.value, "ON") == 0) bg = 0x2544;    // green
+  else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
+  else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
+  uint16_t fg = 0xFFFF;
+  const char *value = t.value;
+  if (page == 2 && idx == 2) { bg = netLampColor(); value = netStateWord(); }
+  if (page == 2 && idx == 3) { value = rotated180 ? "180 deg" : "0 deg"; }
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
-  gfx->setTextSize(2);   // name readable without magnification (Gary, Dec 27)
-  gfx->setCursor(x + 8, y + 6);
-  char _nm[22]; snprintf(_nm, sizeof(_nm), "%.10s", t.name); gfx->print(_nm);
-  if (strlen(t.name) > 10) { gfx->setCursor(x + 8, y + 24); snprintf(_nm, sizeof(_nm), "%.10s", t.name + 10); gfx->print(_nm); }
-  gfx->setTextSize(3);
-  gfx->setCursor(x + 8, y + 44);
-  gfx->print(t.value);
+  // Names larger (Gary Dec 21): built-in font at size 2, wrapped at
+  // the space into two lines. (GFX Library ships no FreeSans header;
+  // v26122105 failed to compile on it - do not re-add.)
+  gfx->setTextSize(2);
+  // Line 1: WHOAMI, first 9 chars mostly stationary, occasional
+  // scroll through the rest, ending back at the first 9 (Gary,
+  // Dec 23, 2026). Cycle: hold 4 s, scroll 350 ms/char, hold 1 s.
+  int nameLen = (int)strlen(t.name);
+  int offset = 0;
+  if (nameLen > 9) {
+    int span = nameLen - 9;
+    unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
+    unsigned long ph = millis() % cycle;
+    if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
+      offset = 1 + (int)((ph - 4000UL) / 350UL);
+    else if (ph >= 4000UL + (unsigned long)span * 350UL)
+      offset = span;
+  }
+  gfx->setCursor(x + 8, y + 8);
+  for (int i = 0; i < 9 && t.name[offset + i]; i++) gfx->write((uint8_t)t.name[offset + i]);
+  // Line 2: channel (Gary, Dec 23, 2026).
+  if (t.sub[0]) {
+    gfx->setCursor(x + 8, y + 26);
+    for (int i = 0; i < 9 && t.sub[i]; i++) gfx->write((uint8_t)t.sub[i]);
+  }
+  gfx->setTextSize(strlen(value) > 6 ? 2 : 3);   // long state words fit
+  gfx->setCursor(x + 8, y + 48);
+  gfx->print(value);
 }
 
 void drawScreen() {
+  if (anyAlertLatched()) { Show_alerts(); return; }
   gfx->fillScreen(0x0000);
-  for (int i = 0; i < 4; i++) drawTile(i);
-  // Arrows: up top half, down bottom half of the right column.
-  gfx->fillRoundRect(ARROW_X, 2, 44, TILE_H, 8, 0x2945);
-  gfx->fillRoundRect(ARROW_X, 88, 44, TILE_H, 8, 0x2945);
-  gfx->fillTriangle(ARROW_X + 22, 22, ARROW_X + 8, 58, ARROW_X + 36, 58, 0xFFFF);
-  gfx->fillTriangle(ARROW_X + 22, 150, ARROW_X + 8, 114, ARROW_X + 36, 114, 0xFFFF);
+  for (int i = 0; i < 4; i++) Show_tile(i);
+  gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
+  gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
+  gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
+  gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
   Serial.printf("page %d (%s)\n", page, pageNames[page]);
 }
 
+// TOC Alerts
+// Alerts (Gary, Dec 25, 2026): time-based hysteresis. Crossing a
+// threshold latches the alert and de-blanks; ACTIVE holds display
+// on indefinitely; inactive stays shown until touched or blank
+// timeout, then clears; re-crossing (even a moment) re-alerts.
+// List up to 15, highlight one, scroll, touch elsewhere dismisses.
+int alertHighlight = 0;
+int alertWindowStart = 0;   // first shown row; scrolls like tile pages (Gary, Dec 26)
+bool anyAlertLatched(void){
+  for (int i=0;i<TILE_PAGES*4;i++) if (tiles[i].hiLatched||tiles[i].loLatched) return true;
+  return false;
+}
+bool anyAlertActive(void){
+  for (int i=0;i<TILE_PAGES*4;i++) if ((tiles[i].hiLatched&&tiles[i].hiActive)||(tiles[i].loLatched&&tiles[i].loActive)) return true;
+  return false;
+}
+void Show_alerts(void){
+  gfx->fillScreen(0xF800);   // red alert screen (deck)
+  gfx->setTextColor(0xFFFF); gfx->setTextWrap(false);
+  gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
+  int total=0;
+  for (int i=0;i<TILE_PAGES*4;i++){ if(tiles[i].hiLatched)total++; if(tiles[i].loLatched)total++; }
+  if (alertHighlight >= total) alertHighlight = total ? total-1 : 0;
+  if (alertHighlight < alertWindowStart) alertWindowStart = alertHighlight;
+  if (alertHighlight > alertWindowStart + 4) alertWindowStart = alertHighlight - 4;
+  int row=0, shown=0;
+  for (int i=0;i<TILE_PAGES*4 && shown<15;i++){
+    for(int dir=0;dir<2 && shown<15;dir++){
+      Tile &t=tiles[i];
+      bool latched = dir? t.loLatched : t.hiLatched;
+      if(!latched) continue;
+      if (shown >= alertWindowStart && row < 5) {
+        bool active = dir? t.loActive : t.hiActive;
+        int y=44+row*24;
+        if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
+        gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
+        gfx->setTextSize(2); gfx->setCursor(8,y);
+        gfx->printf("%s %s %s %s", t.name, t.sub, dir?"LOW":"HIGH", t.value);
+        if (!active) gfx->print(" (clear)");
+        row++;
+      }
+      shown++;
+    }
+  }
+  gfx->fillRoundRect(ARROW_X,2,64,TILE_H,8,0x2945);
+  gfx->fillRoundRect(ARROW_X,88,64,TILE_H,8,0x2945);
+  gfx->fillTriangle(ARROW_X+32,22,ARROW_X+14,58,ARROW_X+50,58,0xFFFF);
+  gfx->fillTriangle(ARROW_X+32,150,ARROW_X+14,114,ARROW_X+50,114,0xFFFF);
+}
+void alertDismissHighlighted(void){
+  int shown=0;
+  for (int i=0;i<TILE_PAGES*4;i++){
+    for(int dir=0;dir<2;dir++){
+      Tile &t=tiles[i];
+      bool &latched = dir? t.loLatched : t.hiLatched;
+      if(!latched) continue;
+      if(shown==alertHighlight){
+        bool &active = dir? t.loActive : t.hiActive;
+        bool &supp = dir? t.loSuppressed : t.hiSuppressed;
+        supp = active; latched=false; active=false;
+        Serial.printf("alert dismissed tile %d %s\n",i,dir?"LOW":"HIGH");
+        if(alertHighlight>0) alertHighlight--;
+        if(anyAlertLatched()) Show_alerts(); else drawScreen();
+        return;
+      }
+      shown++;
+    }
+  }
+}
+void alertScroll(int dir){
+  int count=0; for(int i=0;i<TILE_PAGES*4;i++){ if(tiles[i].hiLatched)count++; if(tiles[i].loLatched)count++; }
+  if(count) alertHighlight=(alertHighlight+dir+count)%count;   // wraps, window follows in Show_alerts
+  Show_alerts();
+}
+void alertEvaluateDir(int ti, int dir){
+  Tile &t=tiles[ti];
+  bool beyond = dir ? (t.alertLo>=0 && t.lastNumeric<t.alertLo)
+                    : (t.alertHi>=0 && t.lastNumeric>t.alertHi);
+  bool &latched = dir? t.loLatched : t.hiLatched;
+  bool &active = dir? t.loActive : t.hiActive;
+  bool &supp = dir? t.loSuppressed : t.hiSuppressed;
+  unsigned long &inactiveMs = dir? t.loInactiveMs : t.hiInactiveMs;
+  if(!beyond) supp=false;
+  if(beyond && supp) return;
+  if(beyond && !latched){
+    latched=true; active=true; inactiveMs=0;
+    Serial.printf("ALERT tile %d %s %s value %d\n",ti,t.name,dir?"LOW":"HIGH",t.lastNumeric);
+    screenOn=true; setBacklight(true); lastActivityMs=millis(); Show_alerts();
+  } else if(beyond){ active=true; inactiveMs=0; if(anyAlertLatched()) Show_alerts(); }
+  else if(latched && active){
+    active=false; inactiveMs=millis();
+    Serial.printf("alert inactive tile %d %s (latched)\n",ti,dir?"LOW":"HIGH");
+    Show_alerts();
+  }
+}
+void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
+// Threshold persistence + configurator set (Gary, Dec 25, 2026):
+// directed SET_ALERT_08 (F2 page): tile, hi int16 LE, lo int16 LE (-1 none).
+void alertSave(void){
+  Preferences prefs; prefs.begin("what-alerts", false);
+  for(int i=0;i<TILE_PAGES*4;i++){
+    char k[8]; snprintf(k,sizeof(k),"hi%d",i); prefs.putShort(k,tiles[i].alertHi);
+    snprintf(k,sizeof(k),"lo%d",i); prefs.putShort(k,tiles[i].alertLo);
+  }
+  prefs.end();
+}
+void alertLoad(void){
+  Preferences prefs; prefs.begin("what-alerts", true);
+  for(int i=0;i<TILE_PAGES*4;i++){
+    char k[8]; snprintf(k,sizeof(k),"hi%d",i); tiles[i].alertHi=prefs.getShort(k,-1);
+    snprintf(k,sizeof(k),"lo%d",i); tiles[i].alertLo=prefs.getShort(k,-1);
+    if(tiles[i].alertHi>=0||tiles[i].alertLo>=0)
+      Serial.printf("alert tile %d hi %d lo %d (stored)\n",i,tiles[i].alertHi,tiles[i].alertLo);
+  }
+  prefs.end();
+}
+void alertBroadcast(void){
+  if (mySourceAddress >= 0xFFFF) return;
+  for(int i=0;i<TILE_PAGES*4;i++) for(int dir=0;dir<2;dir++){
+    Tile &t=tiles[i];
+    bool latched=dir?t.loLatched:t.hiLatched;
+    bool active=dir?t.loActive:t.hiActive;
+    bool supp=dir?t.loSuppressed:t.hiSuppressed;
+    uint8_t state = supp?3:(latched?(active?1:2):0);
+    if(!state) continue;
+    uint8_t data[5]={(uint8_t)i,(uint8_t)dir,state,
+      (uint8_t)(t.lastNumeric&0xFF),(uint8_t)((t.lastNumeric>>8)&0xFF)};
+    WHAT_TxAddBroadcast(ALERT_STATE_08,data,5);
+  }
+}
+void Loop_Alerts(void){
+  static unsigned long _alertBcMs=0;
+  if(millis()-_alertBcMs>10000UL){ _alertBcMs=millis(); alertBroadcast(); }
+  if (anyAlertActive()) {   // ACTIVE holds display on + de-blanks
+    if (!screenOn) { screenOn=true; setBacklight(true); Show_alerts();
+      Serial.println(F("alert woke display")); }
+    lastActivityMs = millis();
+  }
+  // Inactive latched alerts clear after blank timeout (Gary rule 2/4).
+  bool changed=false;
+  for(int i=0;i<TILE_PAGES*4;i++){
+    Tile &t=tiles[i];
+    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && millis()-t.hiInactiveMs>BLANK_AFTER_MS){
+      t.hiLatched=false; changed=true; Serial.printf("alert HIGH cleared by blank timeout tile %d\n",i);
+    }
+    if(t.loLatched && !t.loActive && t.loInactiveMs && millis()-t.loInactiveMs>BLANK_AFTER_MS){
+      t.loLatched=false; changed=true; Serial.printf("alert LOW cleared by blank timeout tile %d\n",i);
+    }
+  }
+  if(changed){ if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen(); }
+}
+
+void setBacklight(bool on) {
+  digitalWrite(LCD_BL, on ? HIGH : LOW);   // proven on touch glass Dec 27
+}
+
+// TOC Handle button
+// btn_TilePress: generic tile callback. Slice 4 (virtual button
+// broadcast) lands here; for now it reports the press. Only ever
+// called for a tile on the displayed page (visibility rule,
+// Gary Dec 23: a button not visible is not touchable).
+void btn_TilePress(int tileIndex) {
+  // Virtual button (slice 4): press means the opposite of what the
+  // monitored output is doing now (sync rule, Dec 20, 2026). The
+  // broadcast is CMD_PWM channel tile+1 from this device; outputs
+  // gate on their link tables (adopt entry for feedback-bound).
+  Tile &t = tiles[tileIndex];
+  uint8_t base = t.haveActual ? t.actualValue : t.sendValue;
+  t.sendValue = (base >= 50) ? 0 : 100;
+  Serial.printf("tile %d press (%s) -> send %u%%\n", tileIndex, t.name, t.sendValue);
+  broadcastVirtualButtons(true);
+}
+// btn_hitTest: edge primitive for the future touch panel - given a
+// touch point, return the displayed-page slot hit, or -1. Uses
+// tileGeometry, the same coordinates Show_tile paints.
+int btn_hitTest(int tx, int ty) {
+  for (int i = 0; i < 4; i++) {
+    int x, y; tileGeometry(i, &x, &y);
+    if (tx >= x && tx < x + TILE_W && ty >= y && ty < y + TILE_H) return i;
+  }
+  return -1;
+}
+void alertDismissHighlighted(void);   // defined in Alerts
+void networkPress(void);              // defined in Virtual button
 // TOC Handle touch
-void handleTouch(int x, int y) {
-  if (x >= ARROW_X) {
-    if (y < 86) page = (page + 2) % 3;        // up: previous, wraps
-    else        page = (page + 1) % 3;        // down: next, wraps
+// One tap, one action, visible page only (Gary, Dec 23, 2026).
+// Alerts own the screen: arrows scroll, any other touch dismisses
+// the highlighted alert (Gary rule 6, Dec 25, 2026).
+void handleTouch(int tx, int ty) {
+  lastActivityMs = millis();
+  if (anyAlertLatched()) {
+    if (tx >= ARROW_X) alertScroll(ty < 86 ? -1 : 1);
+    else alertDismissHighlighted();
+    return;
+  }
+  if (tx >= ARROW_X) {
+    page = (ty < 86) ? (page + 2) % 3 : (page + 1) % 3;   // wrap
     drawScreen();
     return;
   }
-  int col = (x > 137) ? 1 : 0;
-  int row = (y > 86) ? 1 : 0;
-  int idx = row * 2 + col;
-  Serial.printf("tile press page %d idx %d (%s)\n", page, idx, pages[page][idx].name);
-  if (page == 0 && idx == 0) {                // analog increment mock
-    hallwayPct += 5; if (hallwayPct > 100) hallwayPct = 100;
-    snprintf(pages[0][0].value, 16, "%d%%", hallwayPct);
-  } else if (page == 0 && idx == 1) {
-    garageOpen = !garageOpen;
-    snprintf(pages[0][1].value, 16, "%s", garageOpen ? "OPEN" : "CLOSED");
-  } else if (page == 2 && idx == 3) {          // rotate 180
+  int idx = btn_hitTest(tx, ty);
+  if (idx < 0) return;
+  Serial.printf("touch tile page %d idx %d\n", page, idx);
+  if (page < TILE_PAGES) {
+    int ti = page * 4 + idx;
+    if (tiles[ti].onPress) tiles[ti].onPress(ti);
+  } else if (idx == 2) {
+    networkPress();                 // Network tile = network button
+  } else if (idx == 3) {
     rotated180 = !rotated180;
     gfx->setRotation(rotated180 ? 3 : 1);
-    snprintf(pages[2][3].value, 16, "%s", rotated180 ? "180 deg" : "0 deg");
-    drawScreen(); return;
-  } else if (page == 0 && idx == 2) {
-    kitchenOn = !kitchenOn;
-    snprintf(pages[0][2].value, 16, "%s", kitchenOn ? "ON" : "OFF");
+    Preferences prefs; prefs.begin("what-touch", false);
+    prefs.putBool("rot180", rotated180); prefs.end();
+    Serial.printf("rotate %s (stored)\n", rotated180 ? "180" : "0");
+    drawScreen();
+  } else {
+    Serial.printf("settings tile %d (%s): not built yet\n", idx, settingsTiles[idx].name);
   }
-  drawTile(idx);
 }
-
 // TOC Touch read (AXS5106L)
-// Read 14 bytes from register 0x01 after INT falls (Waveshare demo
-// protocol). Raw coordinates are portrait: x 0..171, y 0..319.
-// Mapped here for landscape rotation 1; serial logs both so a wrong
-// mapping is one bench report away from fixed.
+// Proven Dec 27, 2026: mx=rawY, my=rawX; rotate flips both.
 bool readTouch(int &mx, int &my) {
   uint8_t data[14];
   Wire.beginTransmission(TP_ADDR);
@@ -248,14 +506,307 @@ bool readTouch(int &mx, int &my) {
   if (Wire.endTransmission() != 0) return false;
   if (Wire.requestFrom((uint8_t)TP_ADDR, (uint8_t)14) != 14) return false;
   for (int i = 0; i < 14; i++) data[i] = Wire.read();
-  if (data[1] == 0) return false;             // no touch points
+  if (data[1] == 0) return false;
   int rawX = ((data[2] & 0x0F) << 8) | data[3];
   int rawY = ((data[4] & 0x0F) << 8) | data[5];
-  mx = rawY;                                  // 0..319 across
-  my = rawX;                                  // bench Dec 27: was top/bottom mirrored
+  mx = rawY;
+  my = rawX;
   if (rotated180) { mx = 319 - mx; my = 171 - my; }
   Serial.printf("touch raw (%d,%d) mapped (%d,%d)\n", rawX, rawY, mx, my);
   return (mx >= 0 && mx < 320 && my >= 0 && my < 172);
+}
+
+// TOC WHAT member
+#define APP_LINK_ENTRIES 32
+static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
+bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
+{
+  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 16) {
+    return (_command == CMD_PWM01_04) || (_command == REPLY_PWM01_04) ||
+           (_command == CMD_DIG01_04) || (_command == REPLY_DIG01_04) || (_command == REPLY_FET01_04) ||
+           (_command == CMD_FET01_04) || (_command == CMD_LIGHTS01_04) ||
+           (_command == CMD_TRIAC01_04) || (_command == TEMPERATURE01_DEG_F_03);
+  }
+  return false;
+}
+void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
+{
+  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) {
+    int ti = _output - TILE_ENDPOINT_BASE;
+    Tile &tile = tiles[ti];
+    tile.bound = true;
+    tile.lastHeardMs = millis();      // freshness: every match refreshes
+    if (_command == REPLY_PWM01_04 || _command == REPLY_DIG01_04 || _command == REPLY_FET01_04) {
+      // Sync: sent value tracks the actual output, so a press means
+      // the opposite of now. Unchanged rebroadcast has no vote at
+      // adopt entries, so tracking cannot phantom-toggle.
+      tile.actualValue = (_command == REPLY_PWM01_04) ? (uint8_t)_value : (_value ? 100 : 0);
+      tile.haveActual = true;
+      tile.sendValue = tile.actualValue;
+    }
+    if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 || _command == CMD_TRIAC01_04)
+      snprintf(tile.value, 16, "%u%%", _value);
+    else if (_command == TEMPERATURE01_DEG_F_03)
+      snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
+    else
+      snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
+    tile.lastNumeric = (_command == TEMPERATURE01_DEG_F_03) ? (int)(int8_t)_value : (int)_value;
+    Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n", ti, _source, _command, _channel, _value);
+    alertEvaluate(ti);
+    if (!anyAlertLatched() && screenOn && page == ti / 4) Show_tile(ti % 4);
+  }
+}
+// WHOAMI name cache (Dec 23, 2026): address -> name, learned by
+// directed ask (WHAT_AskWhoami) and by watching directed
+// SET_WHOAMI / REPLY_WHOAMI traffic to linked devices on the tap
+// (Gary, Dec 23: a rename sent to a linked device updates tiles).
+#define NAME_CACHE_ENTRIES 16
+struct NameEntry { uint16_t addr; char name[25]; unsigned long askedMs; uint8_t asks; };
+static NameEntry nameCache[NAME_CACHE_ENTRIES];
+const char *cachedName(uint16_t addr) {
+  for (int i = 0; i < NAME_CACHE_ENTRIES; i++)
+    if (nameCache[i].addr == addr && nameCache[i].name[0]) return nameCache[i].name;
+  return nullptr;
+}
+void learnName(uint16_t addr, const char *name) {
+  if (!name || !name[0]) return;
+  int slot = -1;
+  for (int i = 0; i < NAME_CACHE_ENTRIES; i++) {
+    if (nameCache[i].addr == addr) { slot = i; break; }
+    if (slot < 0 && nameCache[i].addr == 0) slot = i;
+  }
+  if (slot < 0) slot = 0;
+  if (nameCache[slot].addr == addr && strcmp(nameCache[slot].name, name) == 0) return;
+  nameCache[slot].addr = addr;
+  snprintf(nameCache[slot].name, sizeof(nameCache[slot].name), "%s", name);
+  Serial.printf("whoami %04X = %s\n", addr, name);
+  // Refresh any visible tile bound to this source.
+  for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
+    if (!tiles[ti].bound) continue;
+    for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+      if (appLinkTable[e].output == TILE_ENDPOINT_BASE + ti &&
+          appLinkTable[e].source == addr) {
+        snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", name);
+        if (screenOn && page == ti / 4) Show_tile(ti % 4);
+        break;
+      }
+    }
+  }
+}
+void App_OnWhoami(uint16_t source, const char *name) { learnName(source, name); }
+bool isLinkedSource(uint16_t addr) {
+  for (int e = 0; e < APP_LINK_ENTRIES; e++)
+    if (appLinkTable[e].source == addr &&
+        appLinkTable[e].output >= TILE_ENDPOINT_BASE &&
+        appLinkTable[e].output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) return true;
+  return false;
+}
+// Tap watch: directed rename/reply traffic involving linked
+// devices. Payload: [0]=length [1]=block len [2..3]=MID [4..]=name.
+void Loop_NameWatch(void) {
+  while (gblTapRead != gblTapWrite) {
+    WHAT_TapFrame &f = gblTapRing[gblTapRead];
+    gblTapRead = (gblTapRead + 1) % WHAT_TAP_RING_DEPTH;
+    if (f.length < 5) continue;
+    uint16_t mid = ((uint16_t)f.payload[2] << 8) | f.payload[3];
+    if (mid == DISMISS_ALERT_05 && f.destination == mySourceAddress && f.length >= 6) {
+      int ti=f.payload[4], dir=f.payload[5];
+      if(ti>=0 && ti<TILE_PAGES*4){
+        Tile &t=tiles[ti];
+        if(dir==0){ t.hiSuppressed=t.hiActive; t.hiLatched=false; t.hiActive=false; }
+        else { t.loSuppressed=t.loActive; t.loLatched=false; t.loActive=false; }
+        Serial.printf("alert dismissed tile %d %s (configurator)\n",ti,dir?"LOW":"HIGH");
+        if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen();
+        alertBroadcast();
+      }
+      continue;
+    }
+    if (mid == SET_ALERT_08 && f.destination == mySourceAddress && f.length >= 9) {
+      int ti = f.payload[4];
+      if (ti >= 0 && ti < TILE_PAGES * 4) {
+        tiles[ti].alertHi = (int16_t)(f.payload[5] | (f.payload[6] << 8));
+        tiles[ti].alertLo = (int16_t)(f.payload[7] | (f.payload[8] << 8));
+        tiles[ti].hiSuppressed=false; tiles[ti].loSuppressed=false;
+        alertSave();
+        Serial.printf("alert set tile %d hi %d lo %d (configurator)\n", ti, tiles[ti].alertHi, tiles[ti].alertLo);
+        alertEvaluate(ti);
+      }
+      continue;
+    }
+    char name[25]; int n = 0;
+    for (int i = 4; i < f.length && n < 24 && f.payload[i]; i++) name[n++] = (char)f.payload[i];
+    name[n] = 0;
+    if (!n) continue;
+    if (mid == SET_WHOAMI_03 && isLinkedSource(f.destination))
+      learnName(f.destination, name);          // rename sent to a linked device
+    else if (mid == REPLY_WHOAMI_03 && isLinkedSource(f.source))
+      learnName(f.source, name);               // overheard reply/squawk
+  }
+}
+// Ask linked sources we cannot name yet: once Alive, paced, few retries.
+void Loop_NameAsk(void) {
+  if (gblMailbox.networkState != WHAT_NET_ALIVE) return;
+  static unsigned long lastAskMs = 0;
+  unsigned long now = millis();
+  if (now - lastAskMs < 700) return;
+  for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+    uint16_t src = appLinkTable[e].source;
+    if (src == 0xFFFF || appLinkTable[e].output < TILE_ENDPOINT_BASE ||
+        appLinkTable[e].output >= TILE_ENDPOINT_BASE + TILE_PAGES * 4) continue;
+    if (cachedName(src)) continue;
+    int slot = -1;
+    for (int i = 0; i < NAME_CACHE_ENTRIES; i++) {
+      if (nameCache[i].addr == src) { slot = i; break; }
+      if (slot < 0 && nameCache[i].addr == 0) slot = i;
+    }
+    if (slot < 0) return;
+    if (nameCache[slot].addr != src) { nameCache[slot].addr = src; nameCache[slot].name[0] = 0; nameCache[slot].asks = 0; nameCache[slot].askedMs = 0; }
+    if (nameCache[slot].asks >= 3) continue;
+    if (now - nameCache[slot].askedMs < 3000) continue;
+    nameCache[slot].askedMs = now; nameCache[slot].asks++;
+    lastAskMs = now;
+    Serial.printf("asking whoami %04X (try %u)\n", src, nameCache[slot].asks);
+    WHAT_AskWhoami(src);
+    return;   // one ask per pacing interval
+  }
+}
+
+// Derive tile bound/name from the link table (Dec 23, 2026):
+// configurator-written entries are the truth; a tile with no entry
+// is grey Not Bound. Address/channel label for now (Gary Dec 23).
+// Called at setup and once a second, so configurator bind/remove
+// shows live without reboot.
+void refreshTileBindings(void)
+{
+  for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
+    bool found = false;
+    for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+      WHAT_LinkEntry &en = appLinkTable[e];
+      if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF) {
+        if (!tiles[ti].bound) {
+          const char *nm = cachedName(en.source);
+          if (nm) snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", nm);
+          else snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
+          snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
+          snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+          tiles[ti].lastHeardMs = 0;
+          Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n", ti, en.source, en.command, en.channel);
+        }
+        found = true;
+        break;
+      }
+    }
+    if (!found && tiles[ti].bound) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+      tiles[ti].sub[0] = 0;
+      snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
+      tiles[ti].lastHeardMs = 0;
+      Serial.printf("tile %d unbound\n", ti);
+    }
+    if (found != tiles[ti].bound) {
+      tiles[ti].bound = found;
+      if (screenOn && page == ti / 4) Show_tile(ti % 4);
+    }
+  }
+}
+const char *netStateWord(void)
+{
+  if (gblMailbox.parentLost) return "SILVER";
+  if (gblMailbox.childLost) return "AMBER";
+  switch (gblMailbox.networkState) {
+    case WHAT_NET_ALIVE: return "Alive";
+    case WHAT_PREEMIE_NETWORK_SEARCH:
+    case WHAT_PRE_PREEMIE_NETWORK_SEARCH: return "Preemie";
+    case WHAT_NETWORK_SEEN:
+    case WHAT_NETWORK_SEEN_WAIT: return "Seen";
+    case WHAT_NETWORK_CREATING: return "Founding";
+    case WHAT_NETWORK_JOINING: return "Joining";
+    default: return "Net...";
+  }
+}
+uint16_t netLampColor(void)
+{
+  uint8_t b = gblMailbox.networkStateBrightness;
+  switch (gblMailbox.networkStateColor) {
+    case WHAT_LIGHT_RED:   return ((uint16_t)(b >> 3) << 11);
+    case WHAT_LIGHT_GREEN: return ((uint16_t)(b >> 2) << 5);
+    case WHAT_LIGHT_BLUE:  return (b >> 3);
+    case WHAT_LIGHT_WHITE: return 0xFFFF;
+    case WHAT_LIGHT_YELLOW:return ((uint16_t)(b >> 3) << 11) | ((uint16_t)((b * 40 / 100) >> 2) << 5);
+    default: return 0x2104;
+  }
+}
+
+// TOC Virtual button
+// Virtual button broadcasts (slice 4, Dec 23, 2026): every tile is
+// a source, CMD_PWM channel tile+1, all in a single transmit where
+// possible (Gary's output-broadcast ruling applied to inputs):
+// on press (force) and 10 s refresh. Declared as AI abilities so
+// the configurator offers them as bindable inputs.
+void broadcastVirtualButtons(bool force) {
+  if (mySourceAddress >= 0xFFFF) return;   // not joined: stay silent
+  static unsigned long lastSendMs = 0;
+  unsigned long now = millis();
+  if (!force && now - lastSendMs < 10000UL) return;
+  lastSendMs = now;
+  // Pre-buffer (Gary, Dec 23, 2026): cram every tile in; overflow
+  // sends and starts fresh. Press flushes now; refresh drains paced.
+  for (int i = 0; i < TILE_PAGES * 4; i++)
+    WHAT_TxAddBroadcastByte(CMD_PWM01_04, (uint8_t)(i + 1), tiles[i].sendValue);
+  if (force) WHAT_TxFlush();
+  if (force) Serial.println(F("virtual buttons broadcast"));
+}
+bool gblVirtualButtonDown = false;
+void networkPress(void);   // fwd: press state lives below
+static uint8_t _abandonStep = 0;
+static unsigned long _abandonAt = 0;
+static unsigned long _pressUntil = 0;
+void networkPress(void) {
+  gblVirtualButtonDown = true;
+  _pressUntil = millis() + 800;
+  Serial.println(F("Network press (800 ms)"));
+}
+void Loop_VirtualButton(void)
+{
+  unsigned long now = millis();
+  if (_abandonStep != 0 && now >= _abandonAt) {
+    _abandonStep++; _abandonAt = now + 800;
+    if (_abandonStep == 2) gblVirtualButtonDown = false;
+    else if (_abandonStep == 3) gblVirtualButtonDown = true;
+    else { gblVirtualButtonDown = false; _abandonStep = 0; }
+  }
+  if (_pressUntil && now >= _pressUntil) { gblVirtualButtonDown = false; _pressUntil = 0; }
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == 'a' || c == 'A') {
+      gblVirtualButtonDown = true;
+      if (WHAT_RequestPreemieReset()) { _abandonStep = 1; _abandonAt = now + 800;
+        Serial.println(F("Abandon: hold-release-press playing")); }
+      else { gblVirtualButtonDown = false; Serial.println(F("Abandon: already preemie")); }
+    } else if (c == 'x' || c == 'X') {
+      Serial.println(WHAT_RequestReplaceReady() ? F("Replace-ready") : F("Replace-ready refused"));
+    } else if (c == 'n' || c == 'N') {
+      networkPress();
+    } else if (c >= '1' && c <= '8') {
+      int ti = c - '1';
+      if (ti < TILE_PAGES * 4 && tiles[ti].onPress) tiles[ti].onPress(ti);
+    } else if (c == '+') {
+      tiles[0].alertHi = 50; alertSave(); Serial.println(F("alert: tile0 hi=50 (bench, stored)"));
+      alertEvaluate(0);
+    } else if (c == '-') {
+      tiles[0].alertHi = -1; alertSave(); tiles[0].hiLatched=false; tiles[0].loLatched=false;
+      Serial.println(F("alert: tile0 cleared (bench)")); if(screenOn) drawScreen();
+    } else if (c == 'd' || c == 'D') {
+      if (anyAlertLatched()) alertDismissHighlighted();
+    } else if (c == 'u' || c == 'U') {
+      if (anyAlertLatched()) alertScroll(-1);
+    } else if (c == 'j' || c == 'J') {
+      if (anyAlertLatched()) alertScroll(1);
+    } else if (c == 'h' || c == 'H' || c == '?') {
+      Serial.println(F("a=abandon x=replace n=network 1-8=tile +=alert hi50 tile0 -=clear d=dismiss u/j=scroll h=help"));
+    }
+  }
+  gblMailbox.networkButton = gblVirtualButtonDown;
 }
 
 // TOC Setup
@@ -263,14 +814,18 @@ void setup() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);   // native USB CDC: never block the loop
   pinMode(SD_CS, OUTPUT); digitalWrite(SD_CS, HIGH);
-  pinMode(LCD_BL, OUTPUT); digitalWrite(LCD_BL, LOW);
+  pinMode(BOOT_BTN, INPUT_PULLUP);
+  pinMode(LCD_BL, OUTPUT); setBacklight(false);
+
+  { Preferences prefs; prefs.begin("what-touch", true);
+    rotated180 = prefs.getBool("rot180", false); prefs.end(); }
 
   if (!gfx->begin()) {
     Serial.println("LCD begin failed");
     while (true) delay(1000);
   }
-  lcd_reg_init();
-  gfx->setRotation(1);        // landscape 320x172
+  lcd_reg_init();             // JD9853 vendor register load
+  gfx->setRotation(rotated180 ? 3 : 1);
   gfx->invertDisplay(true);
 
   Wire.begin(TP_SDA, TP_SCL);
@@ -282,36 +837,118 @@ void setup() {
   pinMode(TP_INT, INPUT);
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
 
+  { WHAT_AbilitiesBuilder ab;
+    ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; DISP = 4-tile pages
+  WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
+  WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
+  WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
+  WHAT_SetWhoamiRoutine(&App_OnWhoami);
+  WHAT_SetTapEnabled(true);   // watch renames to linked devices
+  WHAT_begin();
+  alertLoad();             // thresholds survive power cycles
+  refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
-  digitalWrite(LCD_BL, HIGH);
-  lastTouchMs = millis();
-  Serial.printf("WHAT_TouchMini slice1 v%d ready\n", WHAT_TOUCHMINI_VERSION);
+  setBacklight(true);
+  lastActivityMs = millis();
+  Serial.printf("WHAT_TouchMini v%d ready (rotate %s)\n", WHAT_TOUCHMINI_VERSION, rotated180 ? "180" : "0");
 }
 
 // TOC Loop
 void loop() {
-  static unsigned long lastTapMs = 0;
   unsigned long now = millis();
+  Loop_VirtualButton();
+  Loop_WHAT();
+  Loop_NameWatch();
+  Loop_NameAsk();
+  broadcastVirtualButtons(false);
+  Loop_Alerts();
+  static WHAT_State _lastState = WHAT_STARTUP;
+  static WHAT_LedColor _lastColor = WHAT_LIGHT_OFF;
+  static bool _lastAmber = false, _lastSilver = false;
+  if (gblMailbox.networkState != _lastState || gblMailbox.networkStateColor != _lastColor ||
+      gblMailbox.childLost != _lastAmber || gblMailbox.parentLost != _lastSilver) {
+    _lastState = gblMailbox.networkState; _lastColor = gblMailbox.networkStateColor;
+    _lastAmber = gblMailbox.childLost; _lastSilver = gblMailbox.parentLost;
+    Serial.printf("net state %d color %d amber %d silver %d word %s addr %04X\n",
+                  (int)_lastState, (int)_lastColor, _lastAmber, _lastSilver, netStateWord(),
+                  mySourceAddress);
+    if (_lastAmber || _lastSilver) {   // Amber/Silver wake + show Settings
+      if (!screenOn) { screenOn = true; setBacklight(true); }
+      lastActivityMs = now; page = 2; drawScreen();
+    } else if (screenOn && page == 2) {
+      Show_tile(2);                     // NetAlive etc: update in place, never wake
+    }
+  }
 
-  if (screenOn && now - lastTouchMs > BLANK_AFTER_MS) {
+  // Name scroll: repaint visible long-name tiles as window moves.
+  static unsigned long _scrollMs = 0;
+  if (screenOn && now - _scrollMs > 350) {
+    _scrollMs = now;
+    for (int i = 0; i < 4; i++) {
+      Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
+      if (strlen(t.name) > 9) Show_tile(i);
+    }
+  }
+  static unsigned long _bindCheckMs = 0;
+  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshTileBindings(); }
+
+  // Grey transition: redraw a visible tile crossing 25 s silence.
+  static unsigned long _greyCheckMs = 0;
+  if (screenOn && page < TILE_PAGES && now - _greyCheckMs > 1000) {
+    _greyCheckMs = now;
+    static bool _wasSilent[8] = {true,true,true,true,true,true,true,true};
+    for (int i = 0; i < 4; i++) {
+      Tile &tile = tiles[page * 4 + i];
+      int ti = page * 4 + i;
+      bool silent = (!tile.bound || tile.lastHeardMs == 0 ||
+                     now - tile.lastHeardMs > 25000UL);
+      if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; Show_tile(i); }
+    }
+  }
+
+  // No blanking during MAC operations (Gary Dec 21): only a settled
+  // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
+  bool macBusy = (gblMailbox.networkState != WHAT_NET_ALIVE) ||
+                 gblMailbox.childLost || gblMailbox.parentLost;
+  if (screenOn && !macBusy && !anyAlertActive() && now - lastActivityMs > BLANK_AFTER_MS) {
     screenOn = false;
-    digitalWrite(LCD_BL, LOW);
+    setBacklight(false);
     Serial.println("blanked");
   }
 
+  // Touch: wake touch ignored (deck ruling), then one tap one action.
+  static unsigned long _lastTapMs = 0;
   if (touchReady) {
     touchReady = false;
-    int x, y;
-    if (readTouch(x, y) && now - lastTapMs > 300) {
-      lastTapMs = now;
-      lastTouchMs = now;
-      if (!screenOn) {                        // wake touch is ignored
+    int tx, ty;
+    if (readTouch(tx, ty) && now - _lastTapMs > 300) {
+      _lastTapMs = now;
+      lastActivityMs = now;
+      if (!screenOn) {
         screenOn = true;
-        digitalWrite(LCD_BL, HIGH);
+        drawScreen();                 // repaint: values moved while blank
+        setBacklight(true);
         Serial.println("woke (touch ignored)");
       } else {
-        handleTouch(x, y);
-        gfx->fillCircle(x, y, 4, 0xFFFF);     // where it thought you touched
+        handleTouch(tx, ty);
+      }
+    }
+  }
+
+  // BOOT short press: bench convenience, dismisses highlighted alert.
+  static bool btnDown = false;
+  static unsigned long downMs = 0;
+  bool down = (digitalRead(BOOT_BTN) == LOW);
+  if (down && !btnDown) { btnDown = true; downMs = now; }
+  else if (!down && btnDown) {
+    btnDown = false;
+    if (now - downMs > 40 && now - downMs < 600) {
+      lastActivityMs = now;
+      if (!screenOn) {
+        screenOn = true; drawScreen(); setBacklight(true);
+        Serial.println("woke (press ignored)");
+      } else if (anyAlertLatched()) {
+        alertDismissHighlighted();
       }
     }
   }
