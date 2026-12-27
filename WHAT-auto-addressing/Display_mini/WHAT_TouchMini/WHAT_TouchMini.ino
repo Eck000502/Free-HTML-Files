@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122601   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122701   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -156,7 +156,7 @@ Tile pages[3][4] = {
   { {"Set Alerts", "", false},
     {"Make Connections", "", false},
     {"Network Button", "grey", false},
-    {"Add Monitor Page", "", false} }
+    {"Rotate Display", "0 deg", false} }
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
 int page = 0;
@@ -165,6 +165,7 @@ bool kitchenOn = true;
 bool garageOpen = true;
 
 bool screenOn = true;
+bool rotated180 = false;  // Settings tile flips panel+touch 180 (Gary, Dec 27)
 unsigned long lastTouchMs = 0;
 volatile bool touchReady = false;
 void IRAM_ATTR touchIRQ() { touchReady = true; }
@@ -185,11 +186,12 @@ void drawTile(int idx) {
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
-  gfx->setTextSize(1);
-  gfx->setCursor(x + 8, y + 10);
-  gfx->print(t.name);
+  gfx->setTextSize(2);   // name readable without magnification (Gary, Dec 27)
+  gfx->setCursor(x + 8, y + 6);
+  char _nm[22]; snprintf(_nm, sizeof(_nm), "%.10s", t.name); gfx->print(_nm);
+  if (strlen(t.name) > 10) { gfx->setCursor(x + 8, y + 24); snprintf(_nm, sizeof(_nm), "%.10s", t.name + 10); gfx->print(_nm); }
   gfx->setTextSize(3);
-  gfx->setCursor(x + 8, y + 34);
+  gfx->setCursor(x + 8, y + 44);
   gfx->print(t.value);
 }
 
@@ -222,6 +224,11 @@ void handleTouch(int x, int y) {
   } else if (page == 0 && idx == 1) {
     garageOpen = !garageOpen;
     snprintf(pages[0][1].value, 16, "%s", garageOpen ? "OPEN" : "CLOSED");
+  } else if (page == 2 && idx == 3) {          // rotate 180
+    rotated180 = !rotated180;
+    gfx->setRotation(rotated180 ? 3 : 1);
+    snprintf(pages[2][3].value, 16, "%s", rotated180 ? "180 deg" : "0 deg");
+    drawScreen(); return;
   } else if (page == 0 && idx == 2) {
     kitchenOn = !kitchenOn;
     snprintf(pages[0][2].value, 16, "%s", kitchenOn ? "ON" : "OFF");
@@ -245,7 +252,8 @@ bool readTouch(int &mx, int &my) {
   int rawX = ((data[2] & 0x0F) << 8) | data[3];
   int rawY = ((data[4] & 0x0F) << 8) | data[5];
   mx = rawY;                                  // 0..319 across
-  my = 171 - rawX;                            // 0..171 down
+  my = rawX;                                  // bench Dec 27: was top/bottom mirrored
+  if (rotated180) { mx = 319 - mx; my = 171 - my; }
   Serial.printf("touch raw (%d,%d) mapped (%d,%d)\n", rawX, rawY, mx, my);
   return (mx >= 0 && mx < 320 && my >= 0 && my < 172);
 }
