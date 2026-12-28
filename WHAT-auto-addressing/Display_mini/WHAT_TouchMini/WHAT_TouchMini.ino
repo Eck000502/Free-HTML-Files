@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122807   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122808   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -10,7 +10,7 @@
 // TOC Handle button
 // TOC Handle touch
 // TOC Touch read (AXS5106L)
-// TOC Boot hold (Network tile)
+// TOC Service page
 // TOC WHAT member
 // TOC Virtual button
 // TOC Setup
@@ -221,9 +221,11 @@ void tileGeometry(int idx, int *x, int *y) {
   *y = 2 + (idx / 2) * (TILE_H + 4);
 }
 bool anyAlertLatched(void);   // defined in Alerts
+bool serviceActive = false;   // service page owns display (Gary Dec 28, 2026)
+void Show_service(void);      // defined in Service page
 void Show_alerts(void);
 void Show_tile(int idx) {
-  if (anyAlertLatched()) return;   // alert screen owns display (Gary, Dec 25)
+  if (anyAlertLatched() || serviceActive) return;   // alert screen owns display (Gary, Dec 25)
   int x, y; tileGeometry(idx, &x, &y);
   Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
   // Color language (mock): green=on, amber=open/alert-ish,
@@ -282,6 +284,7 @@ void Show_tile(int idx) {
 
 void drawScreen() {
   if (anyAlertLatched()) { Show_alerts(); return; }
+  if (serviceActive) { Show_service(); return; }
   gfx->fillScreen(0x0000);
   for (int i = 0; i < 4; i++) Show_tile(i);
   gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
@@ -487,6 +490,7 @@ void networkPress(void);              // defined in Virtual button
 // the highlighted alert (Gary rule 6, Dec 25, 2026).
 void handleTouch(int tx, int ty) {
   lastActivityMs = millis();
+  if (serviceActive) return;   // Loop_Service polls level: hold/flash/second-touch
   if (anyAlertLatched()) {
     if (tx >= ARROW_X) alertScroll(ty < 86 ? -1 : 1);
     else alertDismissHighlighted();
@@ -504,7 +508,8 @@ void handleTouch(int tx, int ty) {
     int ti = page * 4 + idx;
     if (tiles[ti].onPress) tiles[ti].onPress(ti);
   } else if (idx == 2) {
-    networkPress();                 // Network tile = network button
+    // Network tile: Loop_Service polls level - lift <5 s = 800 ms
+    // network press, hold 5 s = service page (Gary Dec 28, 2026).
   } else if (idx == 3) {
     rotated180 = !rotated180;
     gfx->setRotation(rotated180 ? 3 : 1);
@@ -536,105 +541,185 @@ bool readTouch(int &mx, int &my, bool quiet = false) {
 }
 
 
-// TOC Boot hold (Network tile)
-// Gary Dec 28, 2026: BOOT (GPIO9) held at power-up is ROM
-// download mode on ESP32-C6, so the boot gesture here is a
-// finger held on the Network tile location (Settings slot 2)
-// while powering up. Sampled after touch reset, before
-// WHAT_begin, and fed to the library as networkButton held:
-// preemie -> WHAT_REPLACE_INTENT_CHECK -> replacement intent;
-// member -> reset ritual (hold, release, press within 10 s
-// abandons). The hold is tracked until the finger lifts; the
-// lift itself is never delivered as a tap (that would fake
-// the ritual's second press).
-bool bootHoldActive = false;       // finger on Network tile, still down
-bool bootTouchDetected = false;    // any finger at boot -> Settings page
-bool bootTouchActive = false;      // any boot finger still down
-unsigned long bootHoldSuppressUntil = 0;  // ignore taps until then
-bool fingerOnNetworkTile(void) {
-  int mx, my;
-  if (!readTouch(mx, my, true)) return false;
-  int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
-  return (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H);
-}
-// Raw level read for boot narration: reports I2C status, touch
-// count, event bits and INT level whether or not a finger reads.
-// Round-2 FAIL (26122806, silent 600 ms poll): a finger held
-// through TP_RST may be absorbed into the controller baseline
-// and never report until lift/re-press, so the window below is
-// long, the Settings screen is lit first, and every raw read
-// shape is narrated for the bench log.
-bool bootTouchRaw(int &mx, int &my, bool narrate) {
-  uint8_t data[14] = {0};
-  Wire.beginTransmission(TP_ADDR);
-  Wire.write(0x01);
-  uint8_t err = Wire.endTransmission();
-  int got = 0;
-  if (err == 0) {
-    got = Wire.requestFrom((uint8_t)TP_ADDR, (uint8_t)14);
-    for (int i = 0; i < got && i < 14; i++) data[i] = Wire.read();
+// TOC Service page
+// Gary Dec 28, 2026: boot-touch window removed. Hold the Network
+// tile 5 s anytime -> service page OUTSIDE the page rotation:
+// Make Preemie / Make Replacement / Normal Operation. 30 s
+// untouched returns to normal. Full Link is NOT a display option.
+// Make Preemie/Replacement mirror the library reset ritual on the
+// tile itself: press/hold flashes red/white/blue/green, release
+// fast-green-blinks (armed), second touch executes. The gesture
+// feeds gblMailbox.networkButton, so the library abandon
+// handshake (bounded retries, wipe incl. link table, whoami
+// survives) is the mechanism - no parallel path. Replacement is
+// a full feature even as a member: abandon, then an NVS flag
+// consumed at boot declares replace intent, comes up white.
+#define APP_LINK_ENTRIES 32
+static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
+bool svcButtonDown = false;          // service gesture -> networkButton
+static int svcReturnPage = 0;
+static unsigned long svcLastTouchMs = 0;
+static uint8_t svcAction = 0;        // 0 none, 1 preemie, 2 replacement
+static uint8_t svcPhase = 0;         // 0 idle, 1 holding, 2 armed, 3 executing
+static unsigned long svcPhaseMs = 0;
+static unsigned long svcSuppressUntil = 0;
+static bool svcFingerDown = false;
+static int svcFingerIdx = -1;
+static unsigned long svcFingerMs = 0;
+static bool svcNetHoldFired = false;
+static uint8_t svcPendingReboot = 0; // action awaiting preemie state
+void networkPress(void);             // defined in Virtual button
+
+static const char *svcNames[4] = {"Make", "Make", "Normal", "Service"};
+static const char *svcSub[4] = {"Preemie", "Replacement", "Operation", "hold 5s = here"};
+void Show_service(void) {
+  gfx->fillScreen(0x0000);
+  static const uint16_t flashCols[4] = {0xF800, 0xFFFF, 0x001F, 0x07E0};
+  for (int i = 0; i < 4; i++) {
+    int x, y; tileGeometry(i, &x, &y);
+    uint16_t bg = (i == 2) ? 0x2544 : (i == 3) ? 0x2945 : 0x19A7;
+    if (svcPhase == 1 && svcAction == i + 1)
+      bg = flashCols[(millis() / 250) % 4];            // red/white/blue/green
+    if (svcPhase == 2 && svcAction == i + 1)
+      bg = ((millis() / 150) % 2) ? 0x07E0 : 0x2104;   // fast green blink
+    if (svcPhase == 3 && svcAction == i + 1) bg = 0x07E0;
+    uint16_t fg = (bg == 0xFFFF) ? 0x0000 : 0xFFFF;
+    gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
+    gfx->setTextWrap(false); gfx->setTextColor(fg); gfx->setTextSize(2);
+    gfx->setCursor(x + 8, y + 8);  gfx->print(svcNames[i]);
+    gfx->setCursor(x + 8, y + 26); gfx->print(svcSub[i]);
+    gfx->setTextSize(2); gfx->setCursor(x + 8, y + 52);
+    if (svcPhase == 1 && svcAction == i + 1) gfx->print("release..");
+    else if (svcPhase == 2 && svcAction == i + 1) gfx->print("touch again");
+    else if (svcPhase == 3 && svcAction == i + 1) gfx->print("working..");
   }
-  int rawX = ((data[2] & 0x0F) << 8) | data[3];
-  int rawY = ((data[4] & 0x0F) << 8) | data[5];
-  mx = rawY; my = rawX;
-  if (rotated180) { mx = 319 - mx; my = 171 - my; }
-  if (narrate) Serial.printf("boot-touch raw: i2cErr=%u got=%d count=%u ev=%u raw=(%d,%d) mapped=(%d,%d) INT=%d\n",
-                            err, got, data[1], (unsigned)(data[2] >> 6), rawX, rawY, mx, my,
-                            digitalRead(TP_INT));
-  return (err == 0 && got == 14 && data[1] > 0 &&
-          mx >= 0 && mx < 320 && my >= 0 && my < 172);
 }
-void checkBootHold(void) {
-  // Gary Dec 28, 2026: check touch BEFORE page selection. Any
-  // finger at boot -> Setup/Settings display; finger on the
-  // Network tile location also acts as the physical network
-  // button held. Settings is drawn and lit first, then level-
-  // polled (never edge/INT) for 2.5 s so a finger that was
-  // absorbed at reset can lift/re-press, or simply press once
-  // the panel lights, and still be caught before WHAT_begin.
-  page = 2;
+static void svcEnter(void) {
+  svcReturnPage = page; serviceActive = true;
+  svcAction = 0; svcPhase = 0; svcLastTouchMs = millis();
+  lastActivityMs = millis();
+  Serial.println(F("service: page open (30 s untouched timeout)"));
   drawScreen();
-  setBacklight(true);
-  Serial.println(F("boot-touch: window open 2500 ms - hold Network tile for boot gesture"));
-  unsigned long start = millis();
-  unsigned long lastNarrate = 0;
-  while (millis() - start < 2500UL) {
-    int mx, my;
-    bool narrate = (millis() - lastNarrate >= 500UL);
-    if (narrate) lastNarrate = millis();
-    if (bootTouchRaw(mx, my, narrate)) {
-      bootTouchRaw(mx, my, true);   // narrate the catching read
-      bootTouchDetected = true;
-      bootTouchActive = true;
-      page = 2;   // Settings, before boot-page choice
-      int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
-      if (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H) {
-        bootHoldActive = true;
-        Serial.println(F("boot-hold: finger on Network tile - Settings + network button held"));
-      } else {
-        Serial.printf("boot-touch: finger at (%d,%d) - Settings page\n", mx, my);
-      }
-      return;
-    }
-    delay(25);
-  }
-  Serial.println(F("boot-hold: not detected"));
 }
-void Loop_BootHold(void) {
-  if (!bootTouchActive && !bootHoldActive) return;
-  int mx, my;
-  if (!readTouch(mx, my, true)) {
-    bootTouchActive = false;
-    bootHoldActive = false;
-    bootHoldSuppressUntil = millis() + 500;
-    touchReady = false;   // the lift is not a tap
-    Serial.println(F("boot-hold: released"));
+static void svcExit(const char *why) {
+  serviceActive = false; svcAction = 0; svcPhase = 0; svcButtonDown = false;
+  page = svcReturnPage; lastActivityMs = millis();
+  Serial.printf("service: exit (%s) -> page %d\n", why, page);
+  drawScreen();
+}
+static void svcEraseBindings(void) {
+  int n = 0;
+  for (int e = 0; e < APP_LINK_ENTRIES; e++) {
+    WHAT_LinkEntry &en = appLinkTable[e];
+    if (en.source != 0xFFFF &&
+        WHAT_LinkRemove(en.endpointCommand, en.endpointIndex, en.source, en.command, en.channel)) n++;
   }
+  Serial.printf("service: erased %d binding(s)\n", n);
+}
+static void svcFinishReboot(uint8_t action) {
+  if (action == 2) {
+    Preferences prefs; prefs.begin("what-touch", false);
+    prefs.putBool("svcReplace", true); prefs.end();
+    Serial.println(F("service: replacement flag stored - rebooting white"));
+  } else {
+    Serial.println(F("service: rebooting as preemie, bindings erased"));
+  }
+  Serial.flush(); delay(100); ESP.restart();
+}
+static void svcExecute(void) {
+  // Second touch: button press completes the library ritual
+  // (member) or executes directly (already preemie).
+  svcPhase = 3; svcPhaseMs = millis(); Show_service();
+  if (mySourceAddress < 0xFFFF) {
+    svcButtonDown = true;             // second press: abandon handshake
+    svcPendingReboot = svcAction;
+    Serial.printf("service: %s confirmed - abandon handshake running\n",
+                  svcAction == 2 ? "Make Replacement" : "Make Preemie");
+  } else {
+    svcEraseBindings();               // preemie: bindings still erased
+    svcFinishReboot(svcAction);
+  }
+}
+void Loop_Service(void) {
+  unsigned long now = millis();
+  // Pending reboot: library wipe done when address is preemie again.
+  if (svcPendingReboot && mySourceAddress >= 0xFFFF) {
+    uint8_t a = svcPendingReboot; svcPendingReboot = 0;
+    svcButtonDown = false;
+    Serial.println(F("service: abandon complete, preemie restored"));
+    svcFinishReboot(a);
+  }
+  if (svcPhase == 3 && now - svcPhaseMs > 15000UL) {
+    svcPendingReboot = 0; svcButtonDown = false;
+    svcExit("execute timeout - check network state");
+    return;
+  }
+  // Level poll (never IRQ edge) at ~50 ms: hold timing lives here.
+  static unsigned long lastPollMs = 0;
+  if (now - lastPollMs < 50UL) {
+    if (serviceActive && (svcPhase == 1 || svcPhase == 2)) Show_service();
+    return;
+  }
+  lastPollMs = now;
+  int mx, my;
+  bool down = screenOn && !anyAlertLatched() && readTouch(mx, my, true);
+  int idx = down ? btn_hitTest(mx, my) : -1;
+  if (down) { lastActivityMs = now; if (serviceActive) svcLastTouchMs = now; }
+
+  if (!serviceActive) {
+    // Network tile (Settings slot 2): lift <5 s = normal 800 ms
+    // press; hold 5 s = service page. Other pages: no gesture.
+    if (down && page == 2 && idx == 2) {
+      if (!svcFingerDown) { svcFingerDown = true; svcFingerIdx = 2; svcFingerMs = now; svcNetHoldFired = false; }
+      else if (!svcNetHoldFired && now - svcFingerMs >= 5000UL) {
+        svcNetHoldFired = true; svcSuppressUntil = now + 1000;
+        Serial.println(F("service: Network held 5 s"));
+        svcEnter();
+      }
+    } else {
+      if (svcFingerDown && !svcNetHoldFired && page == 2) {
+        Serial.println(F("service: Network tap -> network press"));
+        networkPress();
+      }
+      svcFingerDown = false; svcFingerIdx = -1;
+    }
+    return;
+  }
+
+  // Service page active.
+  if (svcPhase == 0 && now - svcLastTouchMs > 30000UL) { svcExit("30 s untouched"); return; }
+  if (svcPhase == 2 && now - svcPhaseMs > 10000UL) {
+    svcButtonDown = false; svcAction = 0; svcPhase = 0;
+    Serial.println(F("service: armed wait expired - back to choices"));
+    Show_service(); return;
+  }
+  if (down && !svcFingerDown) {
+    svcFingerDown = true; svcFingerIdx = idx;
+    if (svcPhase == 2 && idx == svcAction - 1) { svcExecute(); return; }
+    if (svcPhase == 0 && (idx == 0 || idx == 1)) {
+      svcAction = (uint8_t)(idx + 1); svcPhase = 1; svcPhaseMs = now;
+      if (mySourceAddress < 0xFFFF) {
+        WHAT_RequestPreemieReset();   // arm library ritual
+        svcButtonDown = true;         // hold = ritual first press
+      }
+      Serial.printf("service: holding %s - flashing, release to arm\n",
+                    svcAction == 2 ? "Make Replacement" : "Make Preemie");
+      Show_service();
+    } else if (svcPhase == 0 && idx == 2) {
+      svcExit("Normal Operation");
+    }
+  } else if (!down && svcFingerDown) {
+    svcFingerDown = false; svcSuppressUntil = now + 500;
+    if (svcPhase == 1) {
+      svcPhase = 2; svcPhaseMs = now; svcButtonDown = false;  // release arms
+      Serial.println(F("service: released - fast green blink, touch again to confirm"));
+      Show_service();
+    }
+  }
+  if (svcPhase == 1 || svcPhase == 2) Show_service();   // flash/blink repaint
 }
 
 // TOC WHAT member
-#define APP_LINK_ENTRIES 32
-static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 // No aura here, so no entry is ever an aura entry; the helper keeps
 // the tile scans identical to DisplayMini.
 static bool isAuraEntry(uint8_t, uint8_t, uint16_t, uint8_t) { return false; }
@@ -1000,7 +1085,7 @@ void Loop_VirtualButton(void)
       Serial.println(F("a=abandon x=replace n=network 1-8=tile +=alert hi50 tile0 -=clear d=dismiss u/j=scroll h=help"));
     }
   }
-  gblMailbox.networkButton = gblVirtualButtonDown || bootHoldActive;
+  gblMailbox.networkButton = gblVirtualButtonDown || svcButtonDown;
 }
 
 // TOC Setup
@@ -1030,8 +1115,6 @@ void setup() {
   digitalWrite(TP_RST, HIGH); delay(300);
   pinMode(TP_INT, INPUT);
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
-  checkBootHold();   // before WHAT_begin: library reads held button at STARTUP
-  if (bootHoldActive) { gblVirtualButtonDown = true; gblMailbox.networkButton = true; }
 
   { WHAT_AbilitiesBuilder ab;
     ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
@@ -1041,6 +1124,14 @@ void setup() {
   WHAT_SetWhoamiRoutine(&App_OnWhoami);
   WHAT_SetTapEnabled(true);   // watch renames to linked devices
   WHAT_begin();
+  { Preferences prefs; prefs.begin("what-touch", false);
+    if (prefs.getBool("svcReplace", false)) {
+      prefs.putBool("svcReplace", false);   // consumed once
+      Serial.println(WHAT_RequestReplaceReady()
+        ? F("service: replacement intent declared - searching white")
+        : F("service: replacement flag but not preemie - refused"));
+    }
+    prefs.end(); }
   alertLoad();             // thresholds survive power cycles
   refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
@@ -1052,8 +1143,7 @@ void setup() {
 // TOC Loop
 void loop() {
   unsigned long now = millis();
-  Loop_BootHold();
-  if (bootHoldActive) gblVirtualButtonDown = true;   // hold until finger lifts
+  Loop_Service();
   Loop_VirtualButton();
   Loop_WHAT();
   Loop_NameWatch();
@@ -1072,14 +1162,14 @@ void loop() {
                   mySourceAddress);
     if (bootPagePending && _lastState != WHAT_STARTUP) {
       bootPagePending = false;
-      page = (bootTouchDetected || _lastState != WHAT_NET_ALIVE || _lastAmber || _lastSilver) ? 2 : 0;
+      page = (_lastState != WHAT_NET_ALIVE || _lastAmber || _lastSilver) ? 2 : 0;
       Serial.printf("boot page %d (%s)\n", page, pageNames[page]);
       if (screenOn) drawScreen();
     }
-    if (_lastAmber || _lastSilver) {   // Amber/Silver wake + show Settings
+    if ((_lastAmber || _lastSilver) && !serviceActive) {   // Amber/Silver wake + show Settings
       if (!screenOn) { screenOn = true; setBacklight(true); }
       lastActivityMs = now; page = 2; drawScreen();
-    } else if (screenOn && page == 2) {
+    } else if (screenOn && page == 2 && !serviceActive) {
       Show_tile(2);                     // NetAlive etc: update in place, never wake
     }
   }
@@ -1088,7 +1178,7 @@ void loop() {
   static unsigned long _scrollMs = 0;
   if (screenOn && now - _scrollMs > 350) {
     _scrollMs = now;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 4 && !serviceActive; i++) {
       Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
       if (strlen(t.name) > 9) Show_tile(i);
     }
@@ -1112,7 +1202,7 @@ void loop() {
 
   // No blanking during MAC operations (Gary Dec 21): only a settled
   // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
-  bool macBusy = (gblMailbox.networkState != WHAT_NET_ALIVE) ||
+  bool macBusy = serviceActive || (gblMailbox.networkState != WHAT_NET_ALIVE) ||
                  gblMailbox.childLost || gblMailbox.parentLost;
   if (screenOn && !macBusy && !anyAlertActive() && now - lastActivityMs > BLANK_AFTER_MS) {
     screenOn = false;
@@ -1125,8 +1215,8 @@ void loop() {
   if (touchReady) {
     touchReady = false;
     int tx, ty;
-    if (bootTouchActive || bootHoldActive || now < bootHoldSuppressUntil) {
-      touchReady = false;   // boot-hold finger/lift is not a tap
+    if (serviceActive || now < svcSuppressUntil || (page == 2 && svcFingerDown)) {
+      touchReady = false;   // service/Network-hold finger is not a tap
     } else if (readTouch(tx, ty) && now - _lastTapMs > 300) {
       _lastTapMs = now;
       lastActivityMs = now;
