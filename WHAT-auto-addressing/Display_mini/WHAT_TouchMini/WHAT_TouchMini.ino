@@ -1,8 +1,9 @@
-#define WHAT_TOUCHMINI_VERSION 26122808   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122809   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
+// TOC Blank timeout
 // TOC Panel init (JD9853)
 // TOC Mock tile pages
 // TOC Draw screen
@@ -67,7 +68,14 @@
 #define TP_ADDR  0x63
 #define BOOT_BTN 9    // pressed = low; bench convenience only
 
-#define BLANK_AFTER_MS 180000UL   // 3 minutes (Gary, Dec 23, 2026)
+// TOC Blank timeout
+// Gary Dec 28, 2026: Settings tile cycles 30s/1m/3m/5m/10m/Never,
+// persisted in NVS, default 3 min. Never = 0 = no blanking. MAC
+// states and active alerts still hold the display on (Dec 21/25).
+static const unsigned long blankChoicesMs[6] = {30000UL, 60000UL, 180000UL, 300000UL, 600000UL, 0UL};
+static const char *blankChoiceLabels[6] = {"30 sec", "1 min", "3 min", "5 min", "10 min", "Never"};
+uint8_t blankChoice = 2;   // default 3 min until NVS loads
+unsigned long blankAfterMs(void) { return blankChoicesMs[blankChoice]; }
 
 Arduino_DataBus *bus = new Arduino_HWSPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI);
 Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
@@ -194,7 +202,7 @@ Tile tiles[TILE_PAGES * 4] = {
 };
 struct Tile settingsTiles[4] = {
   {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
+  {"Blank Timeout", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Rotate Display", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
@@ -247,6 +255,7 @@ void Show_tile(int idx) {
     fg = (((t.rgbValue >> 5) & 0x3F) > 32) ? 0x0000 : 0xFFFF;
   }
   const char *value = t.value;
+  if (page == 2 && idx == 1) { value = blankChoiceLabels[blankChoice]; }
   if (page == 2 && idx == 2) { bg = netLampColor(); value = netStateWord(); }
   if (page == 2 && idx == 3) { value = rotated180 ? "180 deg" : "0 deg"; }
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
@@ -441,10 +450,10 @@ void Loop_Alerts(void){
   bool changed=false;
   for(int i=0;i<TILE_PAGES*4;i++){
     Tile &t=tiles[i];
-    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && millis()-t.hiInactiveMs>BLANK_AFTER_MS){
+    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && blankAfterMs() && millis()-t.hiInactiveMs>blankAfterMs()){
       t.hiLatched=false; changed=true; Serial.printf("alert HIGH cleared by blank timeout tile %d\n",i);
     }
-    if(t.loLatched && !t.loActive && t.loInactiveMs && millis()-t.loInactiveMs>BLANK_AFTER_MS){
+    if(t.loLatched && !t.loActive && t.loInactiveMs && blankAfterMs() && millis()-t.loInactiveMs>blankAfterMs()){
       t.loLatched=false; changed=true; Serial.printf("alert LOW cleared by blank timeout tile %d\n",i);
     }
   }
@@ -510,6 +519,12 @@ void handleTouch(int tx, int ty) {
   } else if (idx == 2) {
     // Network tile: Loop_Service polls level - lift <5 s = 800 ms
     // network press, hold 5 s = service page (Gary Dec 28, 2026).
+  } else if (idx == 1) {
+    blankChoice = (blankChoice + 1) % 6;
+    Preferences prefs; prefs.begin("what-touch", false);
+    prefs.putUChar("blankChoice", blankChoice); prefs.end();
+    Serial.printf("blank timeout %s (stored)\n", blankChoiceLabels[blankChoice]);
+    drawScreen();
   } else if (idx == 3) {
     rotated180 = !rotated180;
     gfx->setRotation(rotated180 ? 3 : 1);
@@ -1097,7 +1112,10 @@ void setup() {
   pinMode(LCD_BL, OUTPUT); setBacklight(false);
 
   { Preferences prefs; prefs.begin("what-touch", true);
-    rotated180 = prefs.getBool("rot180", false); prefs.end(); }
+    rotated180 = prefs.getBool("rot180", false);
+    blankChoice = prefs.getUChar("blankChoice", 2);
+    if (blankChoice > 5) blankChoice = 2;
+    prefs.end(); }
 
   if (!gfx->begin()) {
     Serial.println("LCD begin failed");
@@ -1137,7 +1155,7 @@ void setup() {
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
-  Serial.printf("WHAT_TouchMini v%d ready (rotate %s)\n", WHAT_TOUCHMINI_VERSION, rotated180 ? "180" : "0");
+  Serial.printf("WHAT_TouchMini v%d ready (rotate %s, blank %s)\n", WHAT_TOUCHMINI_VERSION, rotated180 ? "180" : "0", blankChoiceLabels[blankChoice]);
 }
 
 // TOC Loop
@@ -1204,7 +1222,7 @@ void loop() {
   // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
   bool macBusy = serviceActive || (gblMailbox.networkState != WHAT_NET_ALIVE) ||
                  gblMailbox.childLost || gblMailbox.parentLost;
-  if (screenOn && !macBusy && !anyAlertActive() && now - lastActivityMs > BLANK_AFTER_MS) {
+  if (screenOn && !macBusy && !anyAlertActive() && blankAfterMs() && now - lastActivityMs > blankAfterMs()) {
     screenOn = false;
     setBacklight(false);
     Serial.println("blanked");
