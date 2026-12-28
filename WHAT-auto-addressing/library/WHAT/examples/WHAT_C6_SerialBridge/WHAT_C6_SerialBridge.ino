@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26122602   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122801   // Dec 28, 2026: ability-family redesign (bridge declares RGB 1 = virtual color source A5 via configurator engine).   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
