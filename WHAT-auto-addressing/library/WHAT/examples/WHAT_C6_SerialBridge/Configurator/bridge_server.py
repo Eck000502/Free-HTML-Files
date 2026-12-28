@@ -208,7 +208,12 @@ class Bridge:
             self.clients.discard(q)
 
 
-VIRTUAL_FAMILIES = {"color":0x89,"pwm":0xA0,"digital":0x78,"lights":0x81,"fet":0x90,"triac":0x98}
+# Bridge virtual outputs are VIRTUAL commands (Ax page, Gary,
+# Dec 28, 2026): low nibble = ability, channel byte = index
+# 1-254, block [len][cmd][channel][value...]. No mask banks.
+# color=VCMD_RGB_05, pwm=VCMD_PWM_04, digital=VCMD_DI_04,
+# lights=VCMD_LED_04, fet=VCMD_FET_LOW_04, triac=VCMD_TRIAC_04.
+VIRTUAL_FAMILIES = {"color":0xA5,"pwm":0xA9,"digital":0xA2,"lights":0xA4,"fet":0xA6,"triac":0xA8}
 VIRTUAL_COLORS = {"black":"#000000","white":"#ffffff","red":"#ff0000","green":"#00ff00",
   "blue":"#0000ff","yellow":"#ffff00","cyan":"#00ffff","magenta":"#ff00ff","orange":"#ff8000"}
 def _rgb565(hexcolor):
@@ -216,16 +221,17 @@ def _rgb565(hexcolor):
     except ValueError: n = 0xFFFFFF
     return (((n>>16)&0xFF)>>3)<<11 | (((n>>8)&0xFF)>>2)<<5 | ((n&0xFF)>>3)
 def _vo_payload(vo):
-    fam = vo.get("family","color"); ch = int(vo.get("channel",1)); bit = 1 << ((ch-1)%8)
+    fam = vo.get("family","color")
+    ch = max(1, min(254, int(vo.get("channel",1))))   # channel byte, not a mask
     if fam == "named":
         mid = int(vo.get("namedMid",0))
         if mid in (5,6): return [4,3,mid,max(0,min(255,round(vo.get("percent",0))))]
         return [3,2,mid]
-    mid = 0xA0 if fam=="pwm" else VIRTUAL_FAMILIES.get(fam,0x89) + (ch-1)//8
+    mid = VIRTUAL_FAMILIES.get(fam,0xA5)
     if fam == "color":
-        c = _rgb565(vo.get("color","#ffffff")); return [6,5,mid,bit,c&0xFF,(c>>8)&0xFF]
+        c = _rgb565(vo.get("color","#ffffff")); return [6,5,mid,ch,c&0xFF,(c>>8)&0xFF]   # RGB565 LE
     if fam == "pwm": return [5,4,mid,ch,max(0,min(100,round(vo.get("percent",0))))]
-    return [5,4,mid,bit,bit if vo.get("on") else 0]
+    return [5,4,mid,ch,100 if vo.get("on") else 0]   # uint8 percent/state
 def _vo_states(vo):
     out=[]
     for raw in str(vo.get("statesText","")).split(","):
