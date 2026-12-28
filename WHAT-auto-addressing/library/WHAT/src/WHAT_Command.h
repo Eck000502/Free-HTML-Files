@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122806   // Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly.
+#define WHAT_COMMAND_VERSION 26122806   // Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
