@@ -36,6 +36,7 @@
 // TOC Message type
 // TOC Link table
 // TOC Link match callback
+// TOC Ability family decoders
 // TOC App message registry
 // TOC Monitor tap
 // TOC Bridge window mode
@@ -620,7 +621,7 @@ bool WHAT_LinkFillFromPeer(uint16_t _peer)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM01_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
   return _ok;
 }
 // TOC Link match callback
@@ -639,7 +640,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
     if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
     uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
-    if (!_always && (_e.lastValue == _byteValue) && (_command != CMD_COLOR00_05))
+    if (!_always && (_e.lastValue == _byteValue) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))
     {
       // FRESHNESS (Gary, Dec 22, 2026): every message matching the
       // link table refreshes the receiver's timeout, changed or not.
@@ -686,52 +687,34 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
   _linkDeferredCount = 0;
   if (_persist) _LinkStoreEEPROM();
 }
-static void Rx_CMD_PWM01_04(WHAT_Packet _pkt, uint8_t _index)
-{
-  if (_pkt.destination != 0xFFFF) return;   // Broadcast information only.
-  _LinkDecode(_pkt.sourceaddress, CMD_PWM01_04, _pkt.payload[_index + 2], _pkt.payload[_index + 3], false);
-}
-static void __attribute__((noinline)) _LinkDecodeMask(WHAT_Packet& _pkt, uint8_t _index, uint16_t _command, uint16_t _value, bool _always)
-{
-  if (_pkt.destination != 0xFFFF) return;
-  uint8_t _mask = _pkt.payload[_index + 2];
-  for (uint8_t _ch = 1; _ch <= 8; _ch++)
-    if (_mask & (1 << (_ch - 1)))
-      _LinkDecode(_pkt.sourceaddress, _command, _ch,
-                  (_command == CMD_DIG01_04) ? ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0) : _value,
-                  _always);
-}
-static void Rx_CMD_DIG01_04(WHAT_Packet _pkt, uint8_t _index) { _LinkDecodeMask(_pkt, _index, CMD_DIG01_04, 0, false); }
-// OUTPUT STATE (Gary, Dec 22, 2026): REPLY family broadcasts confirm
-// what an output is actually doing, so indicators/virtual buttons
-// can verify effect (X-way truth). Same link-table gating.
-static void Rx_REPLY_PWM01_04(WHAT_Packet _pkt, uint8_t _index)
+// TOC Ability family decoders
+// ABILITY FAMILY DECODERS (Gary, Dec 28, 2026): one decoder shape for
+// 7x/8x/Ax/Bx. Block [len][cmd][channel][value]. Broadcast information
+// only; receiver gates on its link table. Value delivered uint16:
+// percent/state, RGB565, tmptr degF (int8 sign-extended via uint16
+// cast - apps cast back to int8), physical AI centivolts.
+static void Rx_FamilyByte(WHAT_Packet _pkt, uint8_t _index)
 {
   if (_pkt.destination != 0xFFFF) return;
-  _LinkDecode(_pkt.sourceaddress, REPLY_PWM01_04, _pkt.payload[_index + 2], _pkt.payload[_index + 3], false);
-}
-static void Rx_REPLY_DIG01_04(WHAT_Packet _pkt, uint8_t _index)
-{
-  if (_pkt.destination != 0xFFFF) return;
-  uint8_t _mask = _pkt.payload[_index + 2];
-  for (uint8_t _ch = 1; _ch <= 8; _ch++)
-    if (_mask & (1 << (_ch - 1)))
-      _LinkDecode(_pkt.sourceaddress, REPLY_DIG01_04, _ch,
-                  ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0), false);
-}
-static void Rx_REPLY_FET01_04(WHAT_Packet _pkt, uint8_t _index)
-{
-  if (_pkt.destination != 0xFFFF) return;
-  uint8_t _mask = _pkt.payload[_index + 2];
-  for (uint8_t _ch = 1; _ch <= 8; _ch++)
-    if (_mask & (1 << (_ch - 1)))
-      _LinkDecode(_pkt.sourceaddress, REPLY_FET01_04, _ch,
-                  ((_pkt.payload[_index + 3] & (1 << (_ch - 1))) ? 100 : 0), false);
-}
-static void Rx_CMD_COLOR00_05(WHAT_Packet _pkt, uint8_t _index)
-{
-  _LinkDecodeMask(_pkt, _index, CMD_COLOR00_05,
-                  _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8), true);
+  uint8_t _cmd = _pkt.payload[_index + 1];
+  uint8_t _channel = _pkt.payload[_index + 2];
+  if ((_channel == 0) || (_channel == 255)) return;   // Reserved/none.
+  if (WHAT_CMD_ABILITY(_cmd) == ABILITY_RGB)
+  {
+    _LinkDecode(_pkt.sourceaddress, _cmd, _channel,
+                _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8), true);
+  }
+  else if ((_cmd == CMD_AI_07) || (_cmd == REPLY_AI_07))
+  {
+    float _volts; memcpy(&_volts, &_pkt.payload[_index + 3], 4);
+    int32_t _cv = (int32_t)(_volts * 100.0f);
+    if (_cv < 0) _cv = 0; if (_cv > 65535) _cv = 65535;
+    _LinkDecode(_pkt.sourceaddress, _cmd, _channel, (uint16_t)_cv, false);
+  }
+  else
+  {
+    _LinkDecode(_pkt.sourceaddress, _cmd, _channel, _pkt.payload[_index + 3], false);
+  }
 }
 static void Rx_NamedCommand(WHAT_Packet _pkt, uint8_t _index)
 {
@@ -1208,12 +1191,50 @@ void WHAT_begin(void)
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
       {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
       {0xFFFF, &holdingFunction},
-      {CMD_PWM01_04, &Rx_CMD_PWM01_04},
-      {CMD_DIG01_04, &Rx_CMD_DIG01_04},
-      {REPLY_PWM01_04, &Rx_REPLY_PWM01_04},
-      {REPLY_DIG01_04, &Rx_REPLY_DIG01_04},
-      {REPLY_FET01_04, &Rx_REPLY_FET01_04},
-      {CMD_COLOR00_05, &Rx_CMD_COLOR00_05},
+      {CMD_TMPTR_04, &Rx_FamilyByte},
+      {CMD_AI_07, &Rx_FamilyByte},
+      {CMD_DI_04, &Rx_FamilyByte},
+      {CMD_DO_04, &Rx_FamilyByte},
+      {CMD_LED_04, &Rx_FamilyByte},
+      {CMD_RGB_05, &Rx_FamilyByte},
+      {CMD_FET_LOW_04, &Rx_FamilyByte},
+      {CMD_FET_HI_04, &Rx_FamilyByte},
+      {CMD_TRIAC_04, &Rx_FamilyByte},
+      {CMD_PWM_04, &Rx_FamilyByte},
+      {CMD_DISP_04, &Rx_FamilyByte},
+      {REPLY_TMPTR_04, &Rx_FamilyByte},
+      {REPLY_AI_07, &Rx_FamilyByte},
+      {REPLY_DI_04, &Rx_FamilyByte},
+      {REPLY_DO_04, &Rx_FamilyByte},
+      {REPLY_LED_04, &Rx_FamilyByte},
+      {REPLY_RGB_05, &Rx_FamilyByte},
+      {REPLY_FET_LOW_04, &Rx_FamilyByte},
+      {REPLY_FET_HI_04, &Rx_FamilyByte},
+      {REPLY_TRIAC_04, &Rx_FamilyByte},
+      {REPLY_PWM_04, &Rx_FamilyByte},
+      {REPLY_DISP_04, &Rx_FamilyByte},
+      {VCMD_TMPTR_04, &Rx_FamilyByte},
+      {VCMD_AI_04, &Rx_FamilyByte},
+      {VCMD_DI_04, &Rx_FamilyByte},
+      {VCMD_DO_04, &Rx_FamilyByte},
+      {VCMD_LED_04, &Rx_FamilyByte},
+      {VCMD_RGB_05, &Rx_FamilyByte},
+      {VCMD_FET_LOW_04, &Rx_FamilyByte},
+      {VCMD_FET_HI_04, &Rx_FamilyByte},
+      {VCMD_TRIAC_04, &Rx_FamilyByte},
+      {VCMD_PWM_04, &Rx_FamilyByte},
+      {VCMD_DISP_04, &Rx_FamilyByte},
+      {VREPLY_TMPTR_04, &Rx_FamilyByte},
+      {VREPLY_AI_04, &Rx_FamilyByte},
+      {VREPLY_DI_04, &Rx_FamilyByte},
+      {VREPLY_DO_04, &Rx_FamilyByte},
+      {VREPLY_LED_04, &Rx_FamilyByte},
+      {VREPLY_RGB_05, &Rx_FamilyByte},
+      {VREPLY_FET_LOW_04, &Rx_FamilyByte},
+      {VREPLY_FET_HI_04, &Rx_FamilyByte},
+      {VREPLY_TRIAC_04, &Rx_FamilyByte},
+      {VREPLY_PWM_04, &Rx_FamilyByte},
+      {VREPLY_DISP_04, &Rx_FamilyByte},
       {GOODMORNING_02, &Rx_NamedCommand},
       {GOODNIGHT_02, &Rx_NamedCommand},
       {I_ARRIVEDHOME_02, &Rx_NamedCommand},
