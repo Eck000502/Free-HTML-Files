@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122804   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -124,9 +124,7 @@ WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
 const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Range"};
 // TOC Abilities builder
 // APP ABILITIES BUILDER (Gary, Dec 11, 2026): declare only what this app
-// registers/handles. Named-command can-respond mask is zero: this app has
-// no named-command registry routines yet, so the configurator hard-gates
-// Add Command for this device.
+// registers/handles. Named commands: all declared via builder (Dec 28, 2026); library decodes seen=100, INVERT=Turn Off.
 // Endpoint identity (Gary, Dec 28, 2026 endpoint-command ruling):
 // RGB 1 = CMD_PHYS_RGB_05 index 1 (75/1); the primary bank is
 // CMD_PHYS_FET_LOW_04 index 1..3 (FET_LOW 3 = 76/3). The old
@@ -140,7 +138,7 @@ void Setup_Abilities(void)
     .ability(ABILITY_DO, WHAT_COUNT_DO).ability(ABILITY_LED, WHAT_COUNT_LED).ability(ABILITY_RGB, WHAT_COUNT_RGB)
     .ability(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW).ability(ABILITY_FET_HI, WHAT_COUNT_FET_HI).ability(ABILITY_TRIAC, WHAT_COUNT_TRIAC)
     .ability(ABILITY_PWM, WHAT_COUNT_PWM).ability(ABILITY_DISP, WHAT_COUNT_DISP)
-    .respondsToNamed(WHAT_NAMED_COMMAND_RESPOND_MASK)
+    .allNamed()   // FET/RGB outputs respond to all named commands; Turn On/Off via INVERT flag
     .apply();
 }
 
@@ -195,8 +193,9 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
     return (_channel == 1);
   if ((_endpointCommand == CMD_PHYS_FET_LOW_04) &&
       (_endpointIndex >= 1) && (_endpointIndex <= NUM_OUTPUTS))   // FET_LOW 1..3.
-    return WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
-           (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) && (_channel >= 1) && (_channel <= 254);
+    return ((_command <= ARRIVE_FROM_VACATION_02) ||   // Named commands: seen=100, INVERT=Turn Off.
+            (WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))) &&
+           ((_command <= ARRIVE_FROM_VACATION_02) || (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR)) && (_channel >= 1) && (_channel <= 254);
   return false;
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
