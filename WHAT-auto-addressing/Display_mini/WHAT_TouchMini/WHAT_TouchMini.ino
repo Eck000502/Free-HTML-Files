@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122806   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122807   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -557,17 +557,56 @@ bool fingerOnNetworkTile(void) {
   int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
   return (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H);
 }
+// Raw level read for boot narration: reports I2C status, touch
+// count, event bits and INT level whether or not a finger reads.
+// Round-2 FAIL (26122806, silent 600 ms poll): a finger held
+// through TP_RST may be absorbed into the controller baseline
+// and never report until lift/re-press, so the window below is
+// long, the Settings screen is lit first, and every raw read
+// shape is narrated for the bench log.
+bool bootTouchRaw(int &mx, int &my, bool narrate) {
+  uint8_t data[14] = {0};
+  Wire.beginTransmission(TP_ADDR);
+  Wire.write(0x01);
+  uint8_t err = Wire.endTransmission();
+  int got = 0;
+  if (err == 0) {
+    got = Wire.requestFrom((uint8_t)TP_ADDR, (uint8_t)14);
+    for (int i = 0; i < got && i < 14; i++) data[i] = Wire.read();
+  }
+  int rawX = ((data[2] & 0x0F) << 8) | data[3];
+  int rawY = ((data[4] & 0x0F) << 8) | data[5];
+  mx = rawY; my = rawX;
+  if (rotated180) { mx = 319 - mx; my = 171 - my; }
+  if (narrate) Serial.printf("boot-touch raw: i2cErr=%u got=%d count=%u ev=%u raw=(%d,%d) mapped=(%d,%d) INT=%d\n",
+                            err, got, data[1], (unsigned)(data[2] >> 6), rawX, rawY, mx, my,
+                            digitalRead(TP_INT));
+  return (err == 0 && got == 14 && data[1] > 0 &&
+          mx >= 0 && mx < 320 && my >= 0 && my < 172);
+}
 void checkBootHold(void) {
   // Gary Dec 28, 2026: check touch BEFORE page selection. Any
   // finger at boot -> Setup/Settings display; finger on the
   // Network tile location also acts as the physical network
-  // button held. Poll briefly: finger may land as panel lights.
-  for (int i = 0; i < 12; i++) {
+  // button held. Settings is drawn and lit first, then level-
+  // polled (never edge/INT) for 2.5 s so a finger that was
+  // absorbed at reset can lift/re-press, or simply press once
+  // the panel lights, and still be caught before WHAT_begin.
+  page = 2;
+  drawScreen();
+  setBacklight(true);
+  Serial.println(F("boot-touch: window open 2500 ms - hold Network tile for boot gesture"));
+  unsigned long start = millis();
+  unsigned long lastNarrate = 0;
+  while (millis() - start < 2500UL) {
     int mx, my;
-    if (readTouch(mx, my, true)) {
+    bool narrate = (millis() - lastNarrate >= 500UL);
+    if (narrate) lastNarrate = millis();
+    if (bootTouchRaw(mx, my, narrate)) {
+      bootTouchRaw(mx, my, true);   // narrate the catching read
       bootTouchDetected = true;
       bootTouchActive = true;
-      page = 2;   // Settings, before first draw / boot-page choice
+      page = 2;   // Settings, before boot-page choice
       int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
       if (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H) {
         bootHoldActive = true;
@@ -577,7 +616,7 @@ void checkBootHold(void) {
       }
       return;
     }
-    delay(50);
+    delay(25);
   }
   Serial.println(F("boot-hold: not detected"));
 }
