@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122603   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -17,7 +17,7 @@
 // board, and an EXAMPLE of the declared/undeclared split (Gary's
 // design, Dec 26, 2026):
 //   Page 1 "Tiles"    - DECLARED. DISP 1 = one page of four
-//     generic monitor tiles, endpoints 4..7, bindable in the
+//     generic monitor tiles, virtual endpoints 1..4, bindable in the
 //     configurator, grey "Not Bound" until bound, honored as
 //     monitors if bound. This is the WHAT-convention page.
 //   Page 2 "Range"    - UNDECLARED app page. Normal page
@@ -110,7 +110,7 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 // TOC Declaration
 // WHAT this app declares, and what it deliberately does not:
 //   RGB 1   - endpoint 3, the aura. Bind to COM5 Color Light 1.
-//   DISP 1  - page 1, four generic tiles, endpoints 4..7.
+//   DISP 1  - page 1, four generic tiles, virtual endpoints 1..4.
 //   Page 2 (Range instrument) and page 3 (Settings) declare
 //   NOTHING. Their tiles are app outputs; no link entry may
 //   name them, and the validator below refuses any endpoint
@@ -162,10 +162,10 @@ int btn_hitTest(int tx, int ty) {
 
 // TOC Range state
 // Endpoints (configurator numbering, Gary Dec 22-23, 2026):
-// primary bank is 3 wide, RGB aura = endpoint 3, tiles from 4.
+// RGB aura = physical endpoint 3, tiles virtual endpoints from 1 (Dec 28, 2026).
 #define APP_LINK_ENTRIES 32
 #define RGB_ENDPOINT (NUM_OUTPUTS + 0)        // 3: "RGB 1"
-#define TILE_ENDPOINT_BASE (NUM_OUTPUTS + 1)  // 4..7: "Tile 1.1".."Tile 1.4"
+#define TILE_ENDPOINT_BASE 1  // Virtual endpoints 1..4: "Tile 1.1".."Tile 1.4" (Dec 28, 2026; aura physical endpoint 3 separate space)
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 
 // Page 1 generic monitor tiles (declared DISP 1).
@@ -410,23 +410,19 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t
 {
   // RGB 1 takes the color stream, channel 1. Nothing else may
   // name the instrument: page 2/3 tiles are undeclared outputs.
-  if ((_output == RGB_ENDPOINT) &&
-      (_command == CMD_COLOR00_05) && (_channel == 1))
+  if ((_output == RGB_ENDPOINT) && WHAT_CMD_IS_FAMILY(_command) &&
+      (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1))
     return true;
   // Declared tiles 1.1..1.4: monitor families, same as DisplayMini.
   if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
-    return (_command == CMD_PWM01_04) || (_command == REPLY_PWM01_04) ||
-           (_command == CMD_DIG01_04) || (_command == REPLY_DIG01_04) ||
-           (_command == CMD_FET01_04) || (_command == REPLY_FET01_04) ||
-           (_command == CMD_LIGHTS01_04) || (_command == CMD_TRIAC01_04) ||
-           (_command == TEMPERATURE01_DEG_F_03);
+    return WHAT_CMD_IS_FAMILY(_command);   // Any ability family, physical/virtual cmd/reply.
   }
   return false;
 }
 
 void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
-  if ((_output == RGB_ENDPOINT) && (_command == CMD_COLOR00_05)) {
+  if ((_output == RGB_ENDPOINT) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB)) {
     rgbColor565 = _value;
     rgbHaveColor = true;
     rgbLastHeardMs = millis();
@@ -442,10 +438,10 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     MonitorTile &t = tiles[ti];
     t.bound = true;
     t.lastHeardMs = millis();      // freshness: every match refreshes
-    if (_command == CMD_PWM01_04 || _command == REPLY_PWM01_04 ||
-        _command == CMD_TRIAC01_04)
+    if (WHAT_CMD_ABILITY(_command) == ABILITY_PWM || WHAT_CMD_ABILITY(_command) == ABILITY_TRIAC ||
+        WHAT_CMD_ABILITY(_command) == ABILITY_AI)
       snprintf(t.value, sizeof(t.value), "%u%%", _value);
-    else if (_command == TEMPERATURE01_DEG_F_03)
+    else if (WHAT_CMD_ABILITY(_command) == ABILITY_TMPTR)
       snprintf(t.value, sizeof(t.value), "%dF", (int)(int8_t)_value);
     else
       snprintf(t.value, sizeof(t.value), "%s", _value ? "ON" : "OFF");
@@ -467,7 +463,7 @@ void refreshBindings(void)
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     WHAT_LinkEntry &en = appLinkTable[e];
     if (en.output == RGB_ENDPOINT && en.source != 0xFFFF &&
-        en.command == CMD_COLOR00_05) {
+        WHAT_CMD_ABILITY(en.command) == ABILITY_RGB) {
       rgbFound = true;
       break;
     }
@@ -543,7 +539,7 @@ uint16_t netLampColor(void)
 // broadcasts, bridge traffic, directed config) is filtered out
 // by source/command, never by RSSI.
 // Payload blocks: [total][blockLen][cmd][data...] repeated. The
-// color block is [5][CMD_COLOR00_05][mask][colorHi][colorLo];
+// color block is [5][VCMD_RGB_05][channel][colorLo][colorHi];
 // the rolling counter rides as trailing block
 // [5][F1][66][counterLo][counterHi] (ROLLING_COUNTER_03).
 void fileHop(HopStats &hop, uint8_t rssiByte, unsigned long now) {
@@ -583,8 +579,8 @@ void Loop_TapCopyWatch(void)
       uint8_t blockLen = payload[i];
       if (blockLen < 2 || i + blockLen > len) break;
       uint8_t cmd = payload[i + 1];
-      if (cmd == CMD_COLOR00_05 && blockLen >= 5 &&
-          (payload[i + 2] & 0x01))
+      if (WHAT_CMD_IS_FAMILY(cmd) && WHAT_CMD_ABILITY(cmd) == ABILITY_RGB && blockLen >= 5 &&
+          (payload[i + 2] == 1))
         isColor = true;
       if (blockLen >= 5 && payload[i + 1] == highByte(ROLLING_COUNTER_03) &&
           payload[i + 2] == lowByte(ROLLING_COUNTER_03)) {
