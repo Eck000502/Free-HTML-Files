@@ -235,7 +235,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122801";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122802";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -407,31 +407,30 @@ function decodeAbilities(counts){
 // facets of the primary output bank, not separate banks to add together
 // (the Remote's DO 3 + FET_LOW 3 is three PWM FETs, not six outputs).
 //
-// ENDPOINT DERIVATION (Dec 28, 2026 redesign): the link entry's
-// endpoint is a single byte, and endpoint spaces are corralled PER
-// FAMILY by ability - the same byte in two families is two different
-// outputs, and the app validates which space a binding lands in.
-// NEVER derive an endpoint by walking banks in declaration order
-// (that walk is what put Tile 1.1 at endpoint 4 and lit the wrong
-// tile). The derivations used here, per family:
-//   primary bank (DO/FET_LOW/FET_HI/TRIAC/PWM facets): endpoint =
-//     0-based sequential index within the bank, as before. Range
-//     FETs are endpoints 0,1,2. (Stream channels are 1-based; the
-//     endpoint is NOT the channel byte.)
-//   LED: after the primary bank, as before (bankBase + index), with
-//     bankBase floored at 3 (NUM_OUTPUTS) so a no-primary device
-//     still lands LED/RGB where its app expects.
-//   RGB: bankBase + LED count + index. Display aura = 3 and Range
-//     RGB = 3 - both 3 by app convention (aura: bankBase floor 3,
-//     no LED; Range: 3-wide FET bank, no LED), NOT by a general
-//     rule: a device with a wider primary bank or any LEDs shifts
-//     its RGB endpoint under this derivation. Flagged for Gary.
-//   DISP tiles: endpoint = tile index 1..(pages*4), labeled
-//     Tile p.s (page.slot). Tile 1.1 = endpoint 1. This overlaps
-//     the RGB aura byte (Tile 1.3 and aura are both endpoint 3) -
-//     per-family spaces, so the UI carries kind alongside the byte
-//     (view.outputKind) and entryForOutput() tells their link
-//     entries apart by the bound stream's family.
+// ENDPOINT DERIVATION (Gary ruling, Dec 28, 2026): the link entry's
+// endpoint is a single byte whose TOP 2 BITS are the space and whose
+// LOW 6 BITS are the index 1..63 (0 = none, in any space):
+//   00 physical (0x01..0x3F), 01 virtual (0x41..0x7F),
+//   10 Expansion1 (0x81..0xBF), 11 Expansion2 (0xC1..0xFF).
+// The endpoint byte is therefore UNIQUE across spaces - exact byte
+// match is the whole test, no family discriminator. NEVER derive an
+// endpoint by walking banks in declaration order (that walk is what
+// put Tile 1.1 at endpoint 4 and lit the wrong tile). Derivations:
+//   primary bank (DO/FET_LOW/FET_HI/TRIAC/PWM facets): PHYSICAL
+//     endpoint = 1-based index within the bank. Range FETs are
+//     endpoints 1,2,3 (were 0,1,2 before this ruling; 0 is none).
+//   LED: physical, bankBase + index, bankBase = max(primary, 3)
+//     kept as before (floor 3 so a no-primary device still lands
+//     LED/RGB where its app expects).
+//   RGB: physical, bankBase + LED count + index. DisplayMini aura
+//     (primary 0, LED 0) lands on 0x03 by the floor; Range RGB
+//     (primary 3, LED 0) also lands on 3. SCORPION: on Range that
+//     3 now COLLIDES with the third primary FET endpoint (also 3,
+//     same physical space) - kept per ruling, flagged for Gary; a
+//     wider primary bank or any LEDs likewise shifts RGB here.
+//   DISP tiles: VIRTUAL endpoint = 0x40 + tile index (1-based),
+//     labeled Tile p.s (page.slot). Tile 1.1 = 0x41, Tile 2.4 =
+//     0x48. No overlap with the physical aura 0x03 any more.
 function outputKinds(rec){
   var fet = abilityCount(rec, 6) + abilityCount(rec, 7);
   var primary = Math.max(abilityCount(rec, 3), fet, abilityCount(rec, 8), abilityCount(rec, 9));
@@ -439,30 +438,29 @@ function outputKinds(rec){
   if (primary){
     var kind = (fet || abilityCount(rec, 9)) ? "FET" : (abilityCount(rec, 8) ? "TRIAC" : "Digital");
     var label = kind === "FET" ? "PWM FET" : (kind === "TRIAC" ? "TRIAC" : "Digital Output");
-    for (var i = 0; i < primary; i++) out.push({ idx: i, kind: kind, label: label + " " + (i + 1) });
+    for (var i = 0; i < primary; i++) out.push({ idx: i + 1, kind: kind, label: label + " " + (i + 1) });   // physical endpoint 1.. (0 = none)
   }
   var bankBase = Math.max(primary, 3);
   for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: bankBase + l, kind: "LED", label: "LED " + (l + 1) });
   for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: bankBase + abilityCount(rec, 4) + r, kind: "RGB", label: "RGB " + (r + 1) });
   // DISP count = 4-tile PAGES (Gary, Dec 23, 2026): each page is
-  // 4 tile endpoints, endpoint = tile index from 1 (Dec 28, 2026).
-  for (var d = 0; d < abilityCount(rec, 10) * 4; d++) out.push({ idx: d + 1, kind: "Display", label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
+  // 4 tile endpoints in the VIRTUAL space (top bits 01): endpoint
+  // = 0x40 + 1-based tile index, so Tile 1.1 = 0x41 (Dec 28, 2026).
+  for (var d = 0; d < abilityCount(rec, 10) * 4; d++) out.push({ idx: 0x40 + d + 1, kind: "Display", label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
   if (!out.length){
-    for (var u = 0; u < 3; u++) out.push({ idx: u, kind: "FET", label: "Output " + (u + 1) });
+    for (var u = 0; u < 3; u++) out.push({ idx: u + 1, kind: "FET", label: "Output " + (u + 1) });   // physical 1..3 fallback (0 = none)
   }
   return out.slice(0, 24);
 }
-// Does a stored link entry belong to output o? Endpoint bytes repeat
-// across family spaces (aura 3 vs Tile 1.3), so the bound stream's
-// family is the discriminator the configurator has: a color stream
-// bound at byte 3 is the aura's, anything else at byte 3 is the
-// tile's. Named-command (FLAG_VALUE) entries carry no stream family;
-// they are offered only on Digital/LED/FET/Display, never RGB.
+// Does a stored link entry belong to output o? Since the Dec 28,
+// 2026 space ruling the endpoint byte is unique across spaces
+// (physical aura 0x03 vs virtual Tile 1.3 = 0x43), so exact byte
+// match is the whole test - the old color-stream discriminator
+// that separated aura 3 from Tile 1.3 is gone. (Named-command
+// FLAG_VALUE entries are still offered only on Digital/LED/FET/
+// Display, never RGB - that gate lives in renderOutput.)
 function entryForOutput(e, o){
-  if (e.output !== o.idx) return false;
-  var isColor = streamFamily(e.command) === "color";
-  if (o.kind === "RGB") return isColor;
-  return !isColor;
+  return e.output === o.idx;
 }
 function nameOf(addr){
   var r = nodes.get(addr);
@@ -823,7 +821,7 @@ function renderDevice(){
     }
     var alertRow = "";
     if (o.kind === "Display"){
-      var tileIdx = o.idx - 1;   // SET_ALERT tile field is 0-based; tile endpoint = tileIdx + 1 (Dec 28, 2026)
+      var tileIdx = (o.idx & 0x3F) - 1;   // SET_ALERT tile field is 0-based internal index = endpoint low-6 index - 1 (tile endpoint 0x41..0x48, Dec 28, 2026)
       var saved = {};
       try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
       var cfg = saved[view.addr + ":" + tileIdx] || {};
@@ -1248,7 +1246,7 @@ function renderOutput(){
   var kinds = outputKinds(rec);
   var mine = kinds.filter(function(o){ return o.idx === view.output && o.kind === view.outputKind; })[0] ||
              kinds.filter(function(o){ return o.idx === view.output; })[0] ||
-             { idx: view.output, label: "Output " + (view.output + 1), kind: "FET" };
+             { idx: view.output, label: "Output " + (view.output & 0x3F), kind: "FET" };   // label = low-6 index; endpoint itself carries the space bits
   document.getElementById("ovTitle").textContent = mine.label + " — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
   var entries = Array.from(rec.linkRows.values()).filter(function(e){ return entryForOutput(e, mine); })
     .sort(function(x, y){ return x.entry - y.entry; });
