@@ -235,7 +235,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122802";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122803";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -247,23 +247,32 @@ var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIA
 // DI/DO/LED/FET_LOW/FET_HI/TRIAC/PWM/DISP uint8 percent/state _04;
 // RGB uint16 RGB565 little-endian _05. Suffix = total block bytes.
 // No mask banks any more: the channel byte is the index.
+// Names say the page: CMD_PHYS_/RPLY_PHYS_ (7x/8x), CMD_VIRT_/
+// RPLY_VIRT_ (Ax/Bx), then the ability (0 TMPTR,1 AI,2 DI,3 DO,
+// 4 LED,5 RGB,6 FET_LOW,7 FET_HI,8 TRIAC,9 PWM,A DISP).
+// ESCAPE LAW (Gary, Dec 28, 2026): a command byte > 0xEF means
+// ANOTHER command byte follows it (two-byte command, e.g. the
+// F2 61 of SET_LINK_ENTRY). Ability commands (70-7A, 80-8A,
+// A0-AA, B0-BA) are single-byte; the law is what lets a link
+// entry's endpoint-command field (below) grow a second byte
+// without a new layout - see handleLinkReply / setEntry.
 var COMMAND_NAMES = {
-  0x0070:"CMD_TMPTR_04",   0x0071:"CMD_AI_07",      0x0072:"CMD_DI_04",
-  0x0073:"CMD_DO_04",      0x0074:"CMD_LED_04",     0x0075:"CMD_RGB_05",
-  0x0076:"CMD_FET_LOW_04", 0x0077:"CMD_FET_HI_04",  0x0078:"CMD_TRIAC_04",
-  0x0079:"CMD_PWM_04",     0x007A:"CMD_DISP_04",
-  0x0080:"REPLY_TMPTR_04",   0x0081:"REPLY_AI_07",      0x0082:"REPLY_DI_04",
-  0x0083:"REPLY_DO_04",      0x0084:"REPLY_LED_04",     0x0085:"REPLY_RGB_05",
-  0x0086:"REPLY_FET_LOW_04", 0x0087:"REPLY_FET_HI_04",  0x0088:"REPLY_TRIAC_04",
-  0x0089:"REPLY_PWM_04",     0x008A:"REPLY_DISP_04",
-  0x00A0:"VCMD_TMPTR_04",   0x00A1:"VCMD_AI_04",      0x00A2:"VCMD_DI_04",
-  0x00A3:"VCMD_DO_04",      0x00A4:"VCMD_LED_04",     0x00A5:"VCMD_RGB_05",
-  0x00A6:"VCMD_FET_LOW_04", 0x00A7:"VCMD_FET_HI_04",  0x00A8:"VCMD_TRIAC_04",
-  0x00A9:"VCMD_PWM_04",     0x00AA:"VCMD_DISP_04",
-  0x00B0:"VREPLY_TMPTR_04",   0x00B1:"VREPLY_AI_04",      0x00B2:"VREPLY_DI_04",
-  0x00B3:"VREPLY_DO_04",      0x00B4:"VREPLY_LED_04",     0x00B5:"VREPLY_RGB_05",
-  0x00B6:"VREPLY_FET_LOW_04", 0x00B7:"VREPLY_FET_HI_04",  0x00B8:"VREPLY_TRIAC_04",
-  0x00B9:"VREPLY_PWM_04",     0x00BA:"VREPLY_DISP_04",
+  0x0070:"CMD_PHYS_TMPTR_04",   0x0071:"CMD_PHYS_AI_07",      0x0072:"CMD_PHYS_DI_04",
+  0x0073:"CMD_PHYS_DO_04",      0x0074:"CMD_PHYS_LED_04",     0x0075:"CMD_PHYS_RGB_05",
+  0x0076:"CMD_PHYS_FET_LOW_04", 0x0077:"CMD_PHYS_FET_HI_04",  0x0078:"CMD_PHYS_TRIAC_04",
+  0x0079:"CMD_PHYS_PWM_04",     0x007A:"CMD_PHYS_DISP_04",
+  0x0080:"RPLY_PHYS_TMPTR_04",   0x0081:"RPLY_PHYS_AI_07",      0x0082:"RPLY_PHYS_DI_04",
+  0x0083:"RPLY_PHYS_DO_04",      0x0084:"RPLY_PHYS_LED_04",     0x0085:"RPLY_PHYS_RGB_05",
+  0x0086:"RPLY_PHYS_FET_LOW_04", 0x0087:"RPLY_PHYS_FET_HI_04",  0x0088:"RPLY_PHYS_TRIAC_04",
+  0x0089:"RPLY_PHYS_PWM_04",     0x008A:"RPLY_PHYS_DISP_04",
+  0x00A0:"CMD_VIRT_TMPTR_04",   0x00A1:"CMD_VIRT_AI_04",      0x00A2:"CMD_VIRT_DI_04",
+  0x00A3:"CMD_VIRT_DO_04",      0x00A4:"CMD_VIRT_LED_04",     0x00A5:"CMD_VIRT_RGB_05",
+  0x00A6:"CMD_VIRT_FET_LOW_04", 0x00A7:"CMD_VIRT_FET_HI_04",  0x00A8:"CMD_VIRT_TRIAC_04",
+  0x00A9:"CMD_VIRT_PWM_04",     0x00AA:"CMD_VIRT_DISP_04",
+  0x00B0:"RPLY_VIRT_TMPTR_04",   0x00B1:"RPLY_VIRT_AI_04",      0x00B2:"RPLY_VIRT_DI_04",
+  0x00B3:"RPLY_VIRT_DO_04",      0x00B4:"RPLY_VIRT_LED_04",     0x00B5:"RPLY_VIRT_RGB_05",
+  0x00B6:"RPLY_VIRT_FET_LOW_04", 0x00B7:"RPLY_VIRT_FET_HI_04",  0x00B8:"RPLY_VIRT_TRIAC_04",
+  0x00B9:"RPLY_VIRT_PWM_04",     0x00BA:"RPLY_VIRT_DISP_04",
   0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02",
   0x0004:"EVERYONELEAVING_02", 0x0005:"ALL_AWAY_X_HOURS_03", 0x0006:"ALL_AWAY_X_DAYS_03",
   0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02"};
@@ -281,14 +290,14 @@ var NAMED_COMMANDS = [
 ];
 var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SET_WHOAMI:0xF23A,
             GET_LOST_CHILDREN:0xF264, REPLY_LOST_CHILDREN:0xF265, ABANDON_ADDRESS:0xF16A, SET_LINK_ENTRY:0xF261, GET_LINK_ENTRY:0xF262, REPLY_LINK_ENTRY:0xF263,
-            CMD_TMPTR:0x0070, CMD_AI:0x0071, CMD_DI:0x0072, CMD_DO:0x0073, CMD_LED:0x0074, CMD_RGB:0x0075,
-            CMD_FET_LOW:0x0076, CMD_FET_HI:0x0077, CMD_TRIAC:0x0078, CMD_PWM:0x0079, CMD_DISP:0x007A,
-            REPLY_TMPTR:0x0080, REPLY_AI:0x0081, REPLY_DI:0x0082, REPLY_DO:0x0083, REPLY_LED:0x0084, REPLY_RGB:0x0085,
-            REPLY_FET_LOW:0x0086, REPLY_FET_HI:0x0087, REPLY_TRIAC:0x0088, REPLY_PWM:0x0089, REPLY_DISP:0x008A,
-            VCMD_TMPTR:0x00A0, VCMD_AI:0x00A1, VCMD_DI:0x00A2, VCMD_DO:0x00A3, VCMD_LED:0x00A4, VCMD_RGB:0x00A5,
-            VCMD_FET_LOW:0x00A6, VCMD_FET_HI:0x00A7, VCMD_TRIAC:0x00A8, VCMD_PWM:0x00A9, VCMD_DISP:0x00AA,
-            VREPLY_TMPTR:0x00B0, VREPLY_AI:0x00B1, VREPLY_DI:0x00B2, VREPLY_DO:0x00B3, VREPLY_LED:0x00B4, VREPLY_RGB:0x00B5,
-            VREPLY_FET_LOW:0x00B6, VREPLY_FET_HI:0x00B7, VREPLY_TRIAC:0x00B8, VREPLY_PWM:0x00B9, VREPLY_DISP:0x00BA };
+            CMD_PHYS_TMPTR:0x0070, CMD_PHYS_AI:0x0071, CMD_PHYS_DI:0x0072, CMD_PHYS_DO:0x0073, CMD_PHYS_LED:0x0074, CMD_PHYS_RGB:0x0075,
+            CMD_PHYS_FET_LOW:0x0076, CMD_PHYS_FET_HI:0x0077, CMD_PHYS_TRIAC:0x0078, CMD_PHYS_PWM:0x0079, CMD_PHYS_DISP:0x007A,
+            RPLY_PHYS_TMPTR:0x0080, RPLY_PHYS_AI:0x0081, RPLY_PHYS_DI:0x0082, RPLY_PHYS_DO:0x0083, RPLY_PHYS_LED:0x0084, RPLY_PHYS_RGB:0x0085,
+            RPLY_PHYS_FET_LOW:0x0086, RPLY_PHYS_FET_HI:0x0087, RPLY_PHYS_TRIAC:0x0088, RPLY_PHYS_PWM:0x0089, RPLY_PHYS_DISP:0x008A,
+            CMD_VIRT_TMPTR:0x00A0, CMD_VIRT_AI:0x00A1, CMD_VIRT_DI:0x00A2, CMD_VIRT_DO:0x00A3, CMD_VIRT_LED:0x00A4, CMD_VIRT_RGB:0x00A5,
+            CMD_VIRT_FET_LOW:0x00A6, CMD_VIRT_FET_HI:0x00A7, CMD_VIRT_TRIAC:0x00A8, CMD_VIRT_PWM:0x00A9, CMD_VIRT_DISP:0x00AA,
+            RPLY_VIRT_TMPTR:0x00B0, RPLY_VIRT_AI:0x00B1, RPLY_VIRT_DI:0x00B2, RPLY_VIRT_DO:0x00B3, RPLY_VIRT_LED:0x00B4, RPLY_VIRT_RGB:0x00B5,
+            RPLY_VIRT_FET_LOW:0x00B6, RPLY_VIRT_FET_HI:0x00B7, RPLY_VIRT_TRIAC:0x00B8, RPLY_VIRT_PWM:0x00B9, RPLY_VIRT_DISP:0x00BA };
 var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
 var MAX_ENTRIES = 32;   // Link table capacity (Gary, Dec 12, 2026: 32-entry table; marker flags byte reports the device's real capacity).
@@ -403,64 +412,69 @@ function decodeAbilities(counts){
   }
   return parts.length ? parts.join(", ") : "(none)";
 }
-// Outputs this device offers, from its abilities. DO/FET/PWM/TRIAC are
-// facets of the primary output bank, not separate banks to add together
-// (the Remote's DO 3 + FET_LOW 3 is three PWM FETs, not six outputs).
+// Outputs this device offers, from its abilities.
 //
-// ENDPOINT DERIVATION (Gary ruling, Dec 28, 2026): the link entry's
-// endpoint is a single byte whose TOP 2 BITS are the space and whose
-// LOW 6 BITS are the index 1..63 (0 = none, in any space):
-//   00 physical (0x01..0x3F), 01 virtual (0x41..0x7F),
-//   10 Expansion1 (0x81..0xBF), 11 Expansion2 (0xC1..0xFF).
-// The endpoint byte is therefore UNIQUE across spaces - exact byte
-// match is the whole test, no family discriminator. NEVER derive an
-// endpoint by walking banks in declaration order (that walk is what
-// put Tile 1.1 at endpoint 4 and lit the wrong tile). Derivations:
-//   primary bank (DO/FET_LOW/FET_HI/TRIAC/PWM facets): PHYSICAL
-//     endpoint = 1-based index within the bank. Range FETs are
-//     endpoints 1,2,3 (were 0,1,2 before this ruling; 0 is none).
-//   LED: physical, bankBase + index, bankBase = max(primary, 3)
-//     kept as before (floor 3 so a no-primary device still lands
-//     LED/RGB where its app expects).
-//   RGB: physical, bankBase + LED count + index. DisplayMini aura
-//     (primary 0, LED 0) lands on 0x03 by the floor; Range RGB
-//     (primary 3, LED 0) also lands on 3. SCORPION: on Range that
-//     3 now COLLIDES with the third primary FET endpoint (also 3,
-//     same physical space) - kept per ruling, flagged for Gary; a
-//     wider primary bank or any LEDs likewise shifts RGB here.
-//   DISP tiles: VIRTUAL endpoint = 0x40 + tile index (1-based),
-//     labeled Tile p.s (page.slot). Tile 1.1 = 0x41, Tile 2.4 =
-//     0x48. No overlap with the physical aura 0x03 any more.
+// ENDPOINT-COMMAND RULING (Gary, Dec 28, 2026): a link entry names
+// its output by (endpoint-command, endpoint-index) - the IDENTITY
+// family command plus a 1-254 index within that family. The old
+// space bits are GONE (tiles are no longer endpoint 0x41, the aura
+// is no longer endpoint 3). Derivation is direct, no bank
+// arithmetic (bankBase is dead): endpoint-command from the
+// ability, index from the count, 1-based:
+//   DO       CMD_PHYS_DO      0x73 / index   LED  0x74 / index
+//   RGB      CMD_PHYS_RGB     0x75 / index   (aura = RGB 1 = 75/01)
+//   FET_LOW  CMD_PHYS_FET_LOW 0x76 / index   (FET_LOW3 = 76/03)
+//   FET_HI   CMD_PHYS_FET_HI  0x77 / index
+//   TRIAC    CMD_PHYS_TRIAC   0x78 / index
+//   PWM      CMD_PHYS_PWM     0x79 / index
+//   DISP     CMD_VIRT_DISP    0xAA / tile    (Tile 1.1 = AA/01,
+//            Tile 1.3 = AA/03; DISP count = 4-tile pages, so tiles
+//            run 1..count*4, labeled Tile page.slot)
+// Each declared ability yields its own rows. SCORPION: a device
+// that co-declares two facets of the same pins (e.g. DO 3 +
+// FET_LOW 3) now shows both families as separate rows, and a
+// binding stored under 73/01 does not show under 76/01 - exact
+// (command, index) match is the whole test, by design.
 function outputKinds(rec){
-  var fet = abilityCount(rec, 6) + abilityCount(rec, 7);
-  var primary = Math.max(abilityCount(rec, 3), fet, abilityCount(rec, 8), abilityCount(rec, 9));
   var out = [];
-  if (primary){
-    var kind = (fet || abilityCount(rec, 9)) ? "FET" : (abilityCount(rec, 8) ? "TRIAC" : "Digital");
-    var label = kind === "FET" ? "PWM FET" : (kind === "TRIAC" ? "TRIAC" : "Digital Output");
-    for (var i = 0; i < primary; i++) out.push({ idx: i + 1, kind: kind, label: label + " " + (i + 1) });   // physical endpoint 1.. (0 = none)
+  function add(count, epCmd, kind, label){
+    for (var i = 1; i <= count; i++)
+      out.push({ epCmd: epCmd, epIdx: i, kind: kind, label: label + " " + i });
   }
-  var bankBase = Math.max(primary, 3);
-  for (var l = 0; l < abilityCount(rec, 4); l++) out.push({ idx: bankBase + l, kind: "LED", label: "LED " + (l + 1) });
-  for (var r = 0; r < abilityCount(rec, 5); r++) out.push({ idx: bankBase + abilityCount(rec, 4) + r, kind: "RGB", label: "RGB " + (r + 1) });
-  // DISP count = 4-tile PAGES (Gary, Dec 23, 2026): each page is
-  // 4 tile endpoints in the VIRTUAL space (top bits 01): endpoint
-  // = 0x40 + 1-based tile index, so Tile 1.1 = 0x41 (Dec 28, 2026).
-  for (var d = 0; d < abilityCount(rec, 10) * 4; d++) out.push({ idx: 0x40 + d + 1, kind: "Display", label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
+  add(abilityCount(rec, 3), MID.CMD_PHYS_DO, "Digital", "Digital Output");
+  add(abilityCount(rec, 4), MID.CMD_PHYS_LED, "LED", "LED");
+  add(abilityCount(rec, 5), MID.CMD_PHYS_RGB, "RGB", "RGB");
+  add(abilityCount(rec, 6), MID.CMD_PHYS_FET_LOW, "FET", "FET Low");
+  add(abilityCount(rec, 7), MID.CMD_PHYS_FET_HI, "FET", "FET Hi");
+  add(abilityCount(rec, 8), MID.CMD_PHYS_TRIAC, "TRIAC", "TRIAC");
+  add(abilityCount(rec, 9), MID.CMD_PHYS_PWM, "FET", "PWM");
+  // DISP count = 4-tile PAGES (Gary, Dec 23, 2026): tile index is
+  // 1-based across pages, Tile 1.1 = CMD_VIRT_DISP/01 (Dec 28, 2026).
+  for (var d = 0; d < abilityCount(rec, 10) * 4; d++)
+    out.push({ epCmd: MID.CMD_VIRT_DISP, epIdx: d + 1, kind: "Display",
+               label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
   if (!out.length){
-    for (var u = 0; u < 3; u++) out.push({ idx: u + 1, kind: "FET", label: "Output " + (u + 1) });   // physical 1..3 fallback (0 = none)
+    for (var u = 1; u <= 3; u++)
+      out.push({ epCmd: MID.CMD_PHYS_FET_LOW, epIdx: u, kind: "FET", label: "Output " + u });   // fallback before abilities are known
   }
   return out.slice(0, 24);
 }
-// Does a stored link entry belong to output o? Since the Dec 28,
-// 2026 space ruling the endpoint byte is unique across spaces
-// (physical aura 0x03 vs virtual Tile 1.3 = 0x43), so exact byte
-// match is the whole test - the old color-stream discriminator
-// that separated aura 3 from Tile 1.3 is gone. (Named-command
-// FLAG_VALUE entries are still offered only on Digital/LED/FET/
-// Display, never RGB - that gate lives in renderOutput.)
+// Human name for an endpoint identity, e.g. CMD_VIRT_DISP/01,
+// CMD_PHYS_FET_LOW/03. Unknown (escaped) commands show as hex.
+function endpointLabel(epCmd, epIdx){
+  var name = COMMAND_NAMES[epCmd];
+  if (name) name = name.replace(/_0[0-9A-F]$/, "");
+  else name = epCmd > 0xFF ? a4(epCmd) : b2(epCmd);
+  return name + "/" + b2(epIdx);
+}
+// Does a stored link entry belong to output o? Exact match on BOTH
+// endpoint-command and endpoint-index (Dec 28, 2026) - 75/01 (aura)
+// is not AA/01 (Tile 1.1), and 76/03 is not 73/03. No family or
+// space-bit discriminator remains. (Named-command FLAG_VALUE
+// entries are still offered only on Digital/LED/FET/Display,
+// never RGB - that gate lives in renderOutput.)
 function entryForOutput(e, o){
-  return e.output === o.idx;
+  return e.epCmd === o.epCmd && e.epIdx === o.epIdx;
 }
 function nameOf(addr){
   var r = nodes.get(addr);
@@ -551,7 +565,7 @@ function handleTap(src, dst, pan, rssi, payload){
       var name = "";
       for (var i = 0; i < data.length && data[i] !== 0; i++) name += String.fromCharCode(data[i]);
       rec.name = name;
-    } else if (mid === MID.REPLY_LINK_ENTRY && data.length >= 8){
+    } else if (mid === MID.REPLY_LINK_ENTRY && data.length >= 9){   // F2 63, same 9-byte layout as SET_LINK data (escape: 10)
       handleLinkReply(rec, data);
     } else if (streamFamily(mid) && data.length >= 2){
       // Ability-family block (Dec 28, 2026): data = [channel, value...].
@@ -561,7 +575,7 @@ function handleTap(src, dst, pan, rssi, payload){
         var degF = data[1] > 127 ? data[1] - 256 : data[1];   // int8 degF
         rec.tempF = degF;
         recordStream(rec, mid, channel, "Last value " + degF + " \u00B0F");
-      } else if (mid === MID.CMD_AI || mid === MID.REPLY_AI){
+      } else if (mid === MID.CMD_PHYS_AI || mid === MID.RPLY_PHYS_AI){
         if (data.length >= 5){
           // Physical AI: float32 volts after the channel byte,
           // little-endian (native memcpy on the ESP32).
@@ -639,7 +653,7 @@ function logLine(text, cls){
 }
 
 // ---- navigation --------------------------------------------------------------
-var view = { name: "main", addr: null, output: null, outputKind: null };
+var view = { name: "main", addr: null, output: null, outputCmd: null, outputKind: null };   // output = endpoint-index, outputCmd = endpoint-command
 var tempUnit = "F";
 function show(name){
   view.name = name;
@@ -813,15 +827,18 @@ function renderDevice(){
       .sort(function(x, y){ return x.entry - y.entry; })[0];
     var summary = "";
     if (first){
+      // First-connection summary on the new fields: endpoint
+      // identity (epCmd/epIdx) + exact stream command/channel.
       summary = (first.flags & FLAG_VALUE)
-        ? ' <span class="hint">Responds to ' + esc(commandLabel(first.command)) + '</span>'
-        : ' <span class="hint">' + ((first.flags & FLAG_TOGGLE) ? "Toggles from " : ((first.flags & FLAG_INVERT) ? "Follows inverted " : "Follows ")) +
+        ? ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + ' responds to ' + esc(commandLabel(first.command)) + '</span>'
+        : ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + " " +
+          ((first.flags & FLAG_TOGGLE) ? "toggles from " : ((first.flags & FLAG_INVERT) ? "follows inverted " : "follows ")) +
           '<b>' + esc(nameOf(first.source)) + ", " + esc(inputLabel(first)) + '</b>. Address ' + a4(first.source) +
-          " • " + esc(COMMAND_NAMES[first.command] || a4(first.command)) + '</span>';
+          " • " + esc(COMMAND_NAMES[first.command] || a4(first.command)) + " ch " + first.channel + '</span>';
     }
     var alertRow = "";
     if (o.kind === "Display"){
-      var tileIdx = (o.idx & 0x3F) - 1;   // SET_ALERT tile field is 0-based internal index = endpoint low-6 index - 1 (tile endpoint 0x41..0x48, Dec 28, 2026)
+      var tileIdx = o.epIdx - 1;   // SET_ALERT tile field is 0-based: endpoint-index - 1 for CMD_VIRT_DISP tiles (AA/01 -> tile 0, Dec 28, 2026)
       var saved = {};
       try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
       var cfg = saved[view.addr + ":" + tileIdx] || {};
@@ -834,7 +851,8 @@ function renderDevice(){
         '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
         '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
     }
-    return '<button class="outbtn" data-output="' + o.idx + '" data-output-kind="' + esc(o.kind) + '">' + esc(o.label) + " →" + summary + "</button>" + alertRow;
+    return '<button class="outbtn" data-output="' + o.epIdx + '" data-output-cmd="' + o.epCmd + '" data-output-kind="' + esc(o.kind) + '">' +
+      esc(o.label) + ' <span class="hint">' + esc(endpointLabel(o.epCmd, o.epIdx)) + "</span> →" + summary + "</button>" + alertRow;
   }).join("");
 }
 document.getElementById("dvLost").addEventListener("click", function(e){
@@ -910,7 +928,8 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
   }
   var btn = e.target.closest("button[data-output]");
   if (!btn || view.addr === null) return;
-  view.output = parseInt(btn.getAttribute("data-output"), 10);
+  view.output = parseInt(btn.getAttribute("data-output"), 10);          // endpoint-index
+  view.outputCmd = parseInt(btn.getAttribute("data-output-cmd"), 10);   // endpoint-command
   view.outputKind = btn.getAttribute("data-output-kind");
   show("output");
   askLinks(view.addr);
@@ -1023,7 +1042,7 @@ document.getElementById("ritualCancelBtn").addEventListener("click", function(){
 // entry the page failed to hear.
 function linkDumpSignature(rows){
   return Array.from(rows.values()).sort(function(a, b){ return a.entry - b.entry; })
-    .map(function(e){ return [e.entry, e.output, e.source, e.command, e.channel, e.flags, e.value].join(":"); }).join("|");
+    .map(function(e){ return [e.entry, e.epCmd, e.epIdx, e.source, e.command, e.channel, e.flags, e.value].join(":"); }).join("|");
 }
 function linkReadDone(rec, how){
   rec.linkRows = new Map(rec.linkReadCurrent);
@@ -1109,16 +1128,42 @@ function handleLinkReply(rec, data){
   var entry = data[0];
   if (entry !== 0xFF){
     rec.linkReadProbed.add(entry);
-    var source = data[2] | (data[3] << 8);
+    // REPLY_LINK_ENTRY (F2 63) data, same layout as SET_LINK_ENTRY
+    // (F2 61) data (Gary, Dec 28, 2026):
+    //   entry#, endpoint-command, endpoint-index (1-254),
+    //   sourceLo, sourceHi, streamCmdLo, streamCmdHi, channel, flags
+    // ESCAPE LAW: an endpoint-command byte > 0xEF means another
+    // command byte follows it, shifting the rest by one. Parse it
+    // (never misread the shifted fields); an unknown escaped
+    // command is logged and stored so the used-count still
+    // verifies, but it matches no known output, so it is skipped
+    // in every display. A truncated escape/layout is logged and
+    // the row skipped (slot counts as probed).
+    var epCmd = data[1], off = 2;
+    if (epCmd > 0xEF){
+      if (data.length < 10){
+        logLine("REPLY_LINK entry " + entry + ": truncated escaped endpoint-command 0x" + b2(epCmd) + " - row skipped", "err");
+        return;
+      }
+      epCmd = (data[1] << 8) | data[2]; off = 3;
+      logLine("REPLY_LINK entry " + entry + ": unknown escaped endpoint-command " + a4(epCmd) + " - stored for count, matches no output", "err");
+    }
+    if (data.length < off + 7){
+      logLine("REPLY_LINK entry " + entry + ": short layout (" + data.length + " data bytes) - row skipped", "err");
+      return;
+    }
+    var source = data[off + 1] | (data[off + 2] << 8);
     if (source !== 0xFFFF)   // blank slot reply (single-entry probe): probed, not a row
-      rec.linkReadCurrent.set(entry, { entry: entry, output: data[1],
-        source: source, command: data[4] | (data[5] << 8),
-        channel: data[6], flags: data[7], value: data.length >= 9 ? data[8] : null });
+      rec.linkReadCurrent.set(entry, { entry: entry, epCmd: epCmd, epIdx: data[off],
+        source: source, command: data[off + 3] | (data[off + 4] << 8),
+        channel: data[off + 5], flags: data[off + 6],
+        value: data.length > off + 7 ? data[off + 7] : null });   // trailing value only if a future layout carries one
     return;
   }
-  // End marker: channel byte = used count, flags byte = capacity
+  // End marker (entry 0xFF, same 9-byte layout): channel byte
+  // (position 7) = used count, flags byte (position 8) = capacity
   // (firmware base 26121207+). Capacity zero = old firmware, no count.
-  var used = data[6], capacity = data[7];
+  var used = data[7], capacity = data[8];
   if (capacity > 0){
     rec.linkReadExpected = used; rec.linkReadCapacity = capacity;
     if (rec.linkReadCurrent.size >= used){ linkReadDone(rec, "count"); return; }
@@ -1159,12 +1204,31 @@ function freeEntry(rec){
   for (var i = 0; i < cap; i++) if (!rec.linkRows.has(i)) return i;
   return -1;
 }
-function setEntry(addr, entry, output, source, command, channel, flags, value){
-  var data = [entry, output, source & 0xFF, (source >> 8) & 0xFF, command & 0xFF, (command >> 8) & 0xFF, channel, flags, value];
+// SET_LINK_ENTRY (F2 61) data (Gary, Dec 28, 2026), exactly:
+//   entry#, endpoint-command, endpoint-index (1-254),
+//   sourceLo, sourceHi, streamCmdLo, streamCmdHi, channel, flags
+// GET_LINK_ENTRY (F2 62) query is unchanged: [entry# or 0xFF].
+// ESCAPE LAW: an endpoint-command > 0xEF is sent as two command
+// bytes (high first, e.g. F2 61), shifting the rest by one; the
+// identity families here (73-79, AA) are single-byte. The stream
+// command is always the 16-bit streamCmdLo/Hi pair, so an exact
+// stream (CMD_PHYS_ vs CMD_VIRT_ vs RPLY_*, plus channel) is what
+// is stored and matched - never family alone.
+// SCORPION: there is no value byte in this layout (named-command
+// value storage was already a later slice; the old trailing value
+// byte is gone). `value` stays a UI parameter only - Turn On /
+// Turn Off write the same FLAG_VALUE entry until value storage
+// lands, and readback value stays null ("not read back").
+function setEntry(addr, entry, epCmd, epIdx, source, command, channel, flags, value){
+  var data = [entry];
+  if (epCmd > 0xEF) data.push((epCmd >> 8) & 0xFF, epCmd & 0xFF);   // escape: second command byte follows
+  else data.push(epCmd & 0xFF);
+  data.push(epIdx & 0xFF, source & 0xFF, (source >> 8) & 0xFF,
+            command & 0xFF, (command >> 8) & 0xFF, channel & 0xFF, flags & 0xFF);
   return sendMsg(a4(addr), buildPayload(MID.SET_LINK_ENTRY, data));
 }
 function clearEntry(addr, entry){
-  return setEntry(addr, entry, 0, 0xFFFF, 0, 0, 0, 0);
+  return setEntry(addr, entry, 0, 0, 0xFFFF, 0, 0, 0, 0);
 }
 function commandLabel(mid){
   for (var i = 0; i < NAMED_COMMANDS.length; i++) if (NAMED_COMMANDS[i].mid === mid) return NAMED_COMMANDS[i].label;
@@ -1180,24 +1244,24 @@ function declaredStreams(rec){
       evidence: "Declared", detail: "From abilities · not heard yet", heardAt: 0 });
   }
   // Declared candidates (Dec 28, 2026 scheme): input abilities
-  // declare their CMD stream (the value they broadcast); output
-  // abilities declare their REPLY stream (actual state, X-way
-  // truth) - not the CMD stream that drives them. Channel = index
+  // declare their CMD_PHYS stream (the value they broadcast);
+  // output abilities declare their RPLY_PHYS stream (actual state, X-way
+  // truth) - not the CMD_PHYS stream that drives them. Channel = index
   // within the family, 1..count. DISP declares no candidate stream
-  // here: what a tile broadcasts as a source (VCMD_DISP vs a
+  // here: what a tile broadcasts as a source (CMD_VIRT_DISP vs a
   // percent family) is not settled, so the catalog does not invent
   // one; heard tile streams still appear via the tap.
   var i;
-  for (i = 1; i <= abilityCount(rec, 0); i++) add(MID.CMD_TMPTR, i);
-  for (i = 1; i <= abilityCount(rec, 1); i++) add(MID.CMD_AI, i);
-  for (i = 1; i <= abilityCount(rec, 2); i++) add(MID.CMD_DI, i);
-  for (i = 1; i <= abilityCount(rec, 3); i++) add(MID.REPLY_DO, i);
-  for (i = 1; i <= abilityCount(rec, 4); i++) add(MID.REPLY_LED, i);
-  for (i = 1; i <= abilityCount(rec, 5); i++) add(MID.REPLY_RGB, i);
-  for (i = 1; i <= abilityCount(rec, 6); i++) add(MID.REPLY_FET_LOW, i);
-  for (i = 1; i <= abilityCount(rec, 7); i++) add(MID.REPLY_FET_HI, i);
-  for (i = 1; i <= abilityCount(rec, 8); i++) add(MID.REPLY_TRIAC, i);
-  for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.REPLY_PWM, i);
+  for (i = 1; i <= abilityCount(rec, 0); i++) add(MID.CMD_PHYS_TMPTR, i);
+  for (i = 1; i <= abilityCount(rec, 1); i++) add(MID.CMD_PHYS_AI, i);
+  for (i = 1; i <= abilityCount(rec, 2); i++) add(MID.CMD_PHYS_DI, i);
+  for (i = 1; i <= abilityCount(rec, 3); i++) add(MID.RPLY_PHYS_DO, i);
+  for (i = 1; i <= abilityCount(rec, 4); i++) add(MID.RPLY_PHYS_LED, i);
+  for (i = 1; i <= abilityCount(rec, 5); i++) add(MID.RPLY_PHYS_RGB, i);
+  for (i = 1; i <= abilityCount(rec, 6); i++) add(MID.RPLY_PHYS_FET_LOW, i);
+  for (i = 1; i <= abilityCount(rec, 7); i++) add(MID.RPLY_PHYS_FET_HI, i);
+  for (i = 1; i <= abilityCount(rec, 8); i++) add(MID.RPLY_PHYS_TRIAC, i);
+  for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.RPLY_PHYS_PWM, i);
   return out;
 }
 function catalogStreams(){
@@ -1244,10 +1308,10 @@ function renderOutput(){
   if (view.addr === null || view.output === null) return;
   var rec = nodeRec(view.addr);
   var kinds = outputKinds(rec);
-  var mine = kinds.filter(function(o){ return o.idx === view.output && o.kind === view.outputKind; })[0] ||
-             kinds.filter(function(o){ return o.idx === view.output; })[0] ||
-             { idx: view.output, label: "Output " + (view.output & 0x3F), kind: "FET" };   // label = low-6 index; endpoint itself carries the space bits
-  document.getElementById("ovTitle").textContent = mine.label + " — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
+  var mine = kinds.filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] ||
+             kinds.filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output; })[0] ||
+             { epCmd: view.outputCmd, epIdx: view.output, label: "Output " + endpointLabel(view.outputCmd, view.output), kind: view.outputKind || "FET" };
+  document.getElementById("ovTitle").textContent = mine.label + " (" + endpointLabel(mine.epCmd, mine.epIdx) + ") — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
   var entries = Array.from(rec.linkRows.values()).filter(function(e){ return entryForOutput(e, mine); })
     .sort(function(x, y){ return x.entry - y.entry; });
   var st = document.getElementById("ovLinksStatus");
@@ -1270,7 +1334,7 @@ function renderOutput(){
         var mode = (e.flags & FLAG_TOGGLE) ? "toggles from" : ((e.flags & FLAG_INVERT) ? "follows inverted" : "follows");
         label = (mode === "toggles from" ? "Toggles from " : (mode === "follows inverted" ? "Follows inverted " : "Follows ")) +
           "<b>" + esc(nameOf(e.source)) + ", " + esc(inputLabel(e)) + "</b>." +
-          ' <span class="hint">Address ' + a4(e.source) + " • " + esc(COMMAND_NAMES[e.command] || a4(e.command)) + "</span>";
+          ' <span class="hint">' + esc(endpointLabel(e.epCmd, e.epIdx)) + " • Address " + a4(e.source) + " • " + esc(COMMAND_NAMES[e.command] || a4(e.command)) + " ch " + e.channel + "</span>";
       }
       return '<div class="linkrow"><span>' + label + '</span><span class="actions">' +
         '<button class="small remove" data-clear="' + e.entry + '"' + (canEdit ? "" : " disabled") + '>REMOVE</button></span></div>';
@@ -1334,13 +1398,13 @@ function renderOutput(){
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
-    "Same-device streams are app-side connections, not configurator candidates. Output-state REPLY streams are candidates (X-way truth); time, schedule, and network/security messages are not.";
+    "Same-device streams are app-side connections, not configurator candidates. Output-state RPLY_PHYS/RPLY_VIRT streams are candidates (X-way truth); time, schedule, and network/security messages are not. A binding matches the exact stream command and channel shown.";
 }
 function writeBinding(existing, source, command, channel, flags, value, successText){
   var rec = nodeRec(view.addr);
   var slot = existing ? existing.entry : freeEntry(rec);
   if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
-  setEntry(view.addr, slot, view.output, source, command, channel, flags, value).then(function(ok){
+  setEntry(view.addr, slot, view.outputCmd, view.output, source, command, channel, flags, value).then(function(ok){
     if (ok){ showMsg(successText + " (entry " + slot + ")."); askLinks(view.addr); }
   });
 }
@@ -1362,7 +1426,7 @@ document.getElementById("addLinkList").addEventListener("click", function(e){
   var r = rows[parseInt((addBtn || removeBtn).getAttribute(addBtn ? "data-addlink" : "data-remove-link"), 10)];
   if (!r) return;
   var rec = nodeRec(view.addr);
-  var _mine = outputKinds(rec).filter(function(o){ return o.idx === view.output && o.kind === view.outputKind; })[0] || { idx: view.output, kind: view.outputKind };
+  var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
   var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
   var existing = entryFor(entries, function(x){
     return !(x.flags & FLAG_VALUE) && x.source === r.src && x.command === r.command && x.channel === r.channel;
@@ -1381,7 +1445,7 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
   if ((!cmdBtn && !removeBtn) || view.addr === null || !requireChanges()) return;
   var mid = parseInt((cmdBtn || removeBtn).getAttribute(cmdBtn ? "data-cmd" : "data-remove-command"), 10);
   var rec = nodeRec(view.addr);
-  var _mine = outputKinds(rec).filter(function(o){ return o.idx === view.output && o.kind === view.outputKind; })[0] || { idx: view.output, kind: view.outputKind };
+  var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
   var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
   var existing = entryFor(entries, function(x){ return (x.flags & FLAG_VALUE) && x.command === mid; });
   if (removeBtn){
@@ -1402,17 +1466,18 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
 // Doubles as the range/relay test instrument. Broadcasts never
 // persist across page/server restart; settings are fresh each load.
 var VIRTUAL_MAX = 16;   // Gary, Dec 23, 2026: at least 16 buttons
-// Bridge virtual outputs are VIRTUAL commands (Ax page, Dec 28,
-// 2026): one command per family, channel byte = index 1-254,
-// no mask banks. Receivers bind the VCMD stream in their link
+// Bridge virtual outputs are CMD_VIRT commands (Ax page, Dec 28,
+// 2026; Ax unchanged by the endpoint-command ruling): one command
+// per family, channel byte = index 1-254,
+// no mask banks. Receivers bind the CMD_VIRT stream in their link
 // tables exactly as for a physical source.
 var VIRTUAL_FAMILIES = [
-  { id: "color", label: "Color Light (VCMD_RGB)", base: 0xA5 },
-  { id: "pwm", label: "PWM percent (VCMD_PWM)", base: 0xA9 },
-  { id: "digital", label: "Digital Input (VCMD_DI)", base: 0xA2 },
-  { id: "lights", label: "Light (VCMD_LED)", base: 0xA4 },
-  { id: "fet", label: "FET Low (VCMD_FET_LOW)", base: 0xA6 },
-  { id: "triac", label: "Triac (VCMD_TRIAC)", base: 0xA8 },
+  { id: "color", label: "Color Light (CMD_VIRT_RGB)", base: 0xA5 },
+  { id: "pwm", label: "PWM percent (CMD_VIRT_PWM)", base: 0xA9 },
+  { id: "digital", label: "Digital Input (CMD_VIRT_DI)", base: 0xA2 },
+  { id: "lights", label: "Light (CMD_VIRT_LED)", base: 0xA4 },
+  { id: "fet", label: "FET Low (CMD_VIRT_FET_LOW)", base: 0xA6 },
+  { id: "triac", label: "Triac (CMD_VIRT_TRIAC)", base: 0xA8 },
   { id: "named", label: "Named command", base: 0x00 }
 ];
 var VIRTUAL_COLORS = { black:"#000000", white:"#ffffff", red:"#ff0000", green:"#00ff00",
