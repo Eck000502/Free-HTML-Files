@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122805   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122806   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -547,7 +547,9 @@ bool readTouch(int &mx, int &my, bool quiet = false) {
 // abandons). The hold is tracked until the finger lifts; the
 // lift itself is never delivered as a tap (that would fake
 // the ritual's second press).
-bool bootHoldActive = false;       // finger still down from boot
+bool bootHoldActive = false;       // finger on Network tile, still down
+bool bootTouchDetected = false;    // any finger at boot -> Settings page
+bool bootTouchActive = false;      // any boot finger still down
 unsigned long bootHoldSuppressUntil = 0;  // ignore taps until then
 bool fingerOnNetworkTile(void) {
   int mx, my;
@@ -556,12 +558,23 @@ bool fingerOnNetworkTile(void) {
   return (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H);
 }
 void checkBootHold(void) {
-  // Poll briefly: finger may land as the panel lights. No finger
-  // costs ~600 ms of boot; a finger anywhere else is ignored.
+  // Gary Dec 28, 2026: check touch BEFORE page selection. Any
+  // finger at boot -> Setup/Settings display; finger on the
+  // Network tile location also acts as the physical network
+  // button held. Poll briefly: finger may land as panel lights.
   for (int i = 0; i < 12; i++) {
-    if (fingerOnNetworkTile()) {
-      bootHoldActive = true;
-      Serial.println(F("boot-hold: finger on Network tile - network button held"));
+    int mx, my;
+    if (readTouch(mx, my, true)) {
+      bootTouchDetected = true;
+      bootTouchActive = true;
+      page = 2;   // Settings, before first draw / boot-page choice
+      int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
+      if (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H) {
+        bootHoldActive = true;
+        Serial.println(F("boot-hold: finger on Network tile - Settings + network button held"));
+      } else {
+        Serial.printf("boot-touch: finger at (%d,%d) - Settings page\n", mx, my);
+      }
       return;
     }
     delay(50);
@@ -569,8 +582,10 @@ void checkBootHold(void) {
   Serial.println(F("boot-hold: not detected"));
 }
 void Loop_BootHold(void) {
-  if (!bootHoldActive) return;
-  if (!fingerOnNetworkTile()) {
+  if (!bootTouchActive && !bootHoldActive) return;
+  int mx, my;
+  if (!readTouch(mx, my, true)) {
+    bootTouchActive = false;
     bootHoldActive = false;
     bootHoldSuppressUntil = millis() + 500;
     touchReady = false;   // the lift is not a tap
@@ -1018,7 +1033,7 @@ void loop() {
                   mySourceAddress);
     if (bootPagePending && _lastState != WHAT_STARTUP) {
       bootPagePending = false;
-      page = (_lastState == WHAT_NET_ALIVE && !_lastAmber && !_lastSilver) ? 0 : 2;
+      page = (bootTouchDetected || _lastState != WHAT_NET_ALIVE || _lastAmber || _lastSilver) ? 2 : 0;
       Serial.printf("boot page %d (%s)\n", page, pageNames[page]);
       if (screenOn) drawScreen();
     }
@@ -1071,7 +1086,7 @@ void loop() {
   if (touchReady) {
     touchReady = false;
     int tx, ty;
-    if (bootHoldActive || now < bootHoldSuppressUntil) {
+    if (bootTouchActive || bootHoldActive || now < bootHoldSuppressUntil) {
       touchReady = false;   // boot-hold finger/lift is not a tap
     } else if (readTouch(tx, ty) && now - _lastTapMs > 300) {
       _lastTapMs = now;
