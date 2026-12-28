@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122801   // Dec 28, 2026 (Gary): command/endpoint redesign - low nibble = ability, pages 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254.
+#define WHAT_COMMAND_VERSION 26122802   // Dec 28, 2026 (Gary): command/endpoint redesign - low nibble = ability, pages 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254; endpoint spaces - top2 bits space (00 physical/01 virtual/10 Expansion1/11 Expansion2), low6 index 1-63, 0=none (macros in WHAT.h).
 
 // ***************************
 // TableOfContents:
