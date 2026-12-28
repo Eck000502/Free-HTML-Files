@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122810   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122811   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -751,7 +751,7 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
   // command or reply (7x/8x/Ax/Bx): percent/state, tmptr, RGB, AI.
   if ((_endpointCommand == CMD_VIRT_DISP_04) &&
       (_endpointIndex >= 1) && (_endpointIndex <= TILE_PAGES * 4)) {
-    return WHAT_CMD_IS_FAMILY(_command);
+    return WHAT_CMD_IS_FAMILY(_command) || (_command <= ARRIVE_FROM_VACATION_02);   // Tiles may respond to named commands.
   }
   return false;
 }
@@ -1141,7 +1141,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
+    ab.name("WHAT TouchMini").allNamed().ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
