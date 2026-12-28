@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26122801   // Dec 28, 2026: ability-family redesign (bridge declares RGB 1 = virtual color source A5 via configurator engine).   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122802   // Dec 28, 2026: ability-family redesign (bridge declares RGB 1 = virtual color source A5 via configurator engine); endpoint spaces - top2 bits space, low6 index 1-63, 0=none - bridge itself has no bindable endpoint, validator refuses all (index 0 explicitly).   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -162,8 +162,9 @@ void Setup_Abilities(void)
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 bool App_ValidateLinkEntry(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  (void)_output; (void)_source; (void)_command; (void)_channel; (void)_flags;
-  return false;   // No outputs on a bridge - nothing to bind.
+  (void)_source; (void)_command; (void)_channel; (void)_flags;
+  if (WHAT_EP_INDEX(_output) == 0) return false;   // Index 0 = none in every space (Gary, Dec 28, 2026); library rejects it too.
+  return false;   // No outputs on a bridge - nothing to bind, any space/index.
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
 {
