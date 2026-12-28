@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26122802   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint spaces - top2 bits space (00 physical/01 virtual/10 Expansion1/11 Expansion2), low6 index 1-63, 0=none, primary bank 1..NUM_OUTPUTS, virtual tiles 0x41.., physical RGB stays 3 (Gary, Dec 28, 2026).
+#define WHAT_SOFTWARE_VERSION 26122803   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -35,37 +35,39 @@
 // broadcast; a receiver acts only on its own explicit entries.
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 63  // Max endpoint INDEX per space (Gary, Dec 28, 2026): endpoint byte top 2 bits = space, low 6 bits = index 1-63, index 0 = none in every space. 4 spaces x 63 = 252 addressable; 0xFF stays blank-entry (see scorpion note below).
-// Endpoint spaces (Gary, Dec 28, 2026): 00 physical, 01 virtual,
-// 10 Expansion1, 11 Expansion2. Primary bank = physical 1..NUM_OUTPUTS
-// (was 0..NUM_OUTPUTS-1; index 0 is now invalid everywhere). Virtual
-// tiles start at 0x41. Physical aura/RGB stays endpoint 3.
-// SCORPION (filed, Gary's next ruling): 0xFF is both blank-entry and
-// Expansion2 index 63, so that one index is unusable until ruled on.
-#define WHAT_EP_SPACE_PHYSICAL   0x00
-#define WHAT_EP_SPACE_VIRTUAL    0x40
-#define WHAT_EP_SPACE_EXPANSION1 0x80
-#define WHAT_EP_SPACE_EXPANSION2 0xC0
-#define WHAT_EP_SPACE(ep)   ((ep) & 0xC0)
-#define WHAT_EP_INDEX(ep)   ((ep) & 0x3F)
-#define WHAT_ENDPOINT(space, index) ((uint8_t)((space) | ((index) & 0x3F)))  // index must be 1-63; 0 = none.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 254  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
+// Endpoint identity (Gary, Dec 28, 2026): the endpoint-COMMAND names
+// the family, the endpoint-index names the one: tile =
+// CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1 /
+// aura = CMD_PHYS_RGB_05/1. The 26122802 space bits (top2 space /
+// low6 index, tiles 0x41..) are REMOVED - no overlap left to arbitrate,
+// and the old 0xFF blank-vs-Expansion2-index-63 scorpion dies with them:
+// blank is source 0xFFFF, and index 255 is simply reserved.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
 #define LINK_ENTRY_FLAG_VALUE 0x02    // Named-command entry kind (value storage is a later slice).
 #define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where dispatch supports it.
 #define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine.
-// EEPROM layout: legacy 16-entry table at 0x74 (2 magic + 16x7 =
-// 114 bytes), whoami at 0xE6..0x100, new header+table at 0x101 so
-// 32 entries never overwrite the name. First experiment boot
-// migrates a legacy table forward; identity/whoami untouched.
+// EEPROM layout: legacy table area at 0x74 (114 bytes, retired),
+// whoami at 0xE6..0x100, rolling counter at 0x1F0, security key at
+// 0x1F5 - all UNMOVED. The endpoint-command entry is 8 stored bytes,
+// so 32 entries + header = 264 bytes: at the old 0x101 that would run
+// over the counter/security blocks and past the old 512-byte ESP32
+// emulation, so the table moved to 0x200 (ends 0x308) and the ESP32
+// emulation grew to 1024. Old-format tables (L2/L3, incl. the 26122802
+// space-bit entries at 0x101) are NOT migrated - their endpoint byte
+// cannot name an endpoint-command without guessing the app's meaning -
+// they clear stale at first boot of this build and the configurator
+// rebinds. Identity/whoami/counter/security are untouched by the move.
 #define WHAT_EEPROM_LINK_LEGACY_LOCATION 0x74
-#define WHAT_EEPROM_LINK_LOCATION 0x101
+#define WHAT_EEPROM_LINK_LOCATION 0x200
 #define WHAT_EEPROM_LINK_RESERVED_BYTES 114
+#define WHAT_LINK_ENTRY_STORED_BYTES 8   // endpointCommand, endpointIndex, source(2 LE), stream command(2 LE), channel, flags.
 #define WHAT_LINK_HEADER_BYTES 8   // magic(2) version(1) storedCount(1) capacity(1) reserved(1) CRC16(2, written last)
 #define WHAT_LINK_MAX_ENTRIES 32   // Cap for now (Gary, Dec 12, 2026) - raise deliberately.
 #if defined(ARDUINO_ARCH_ESP32)
-#define WHAT_EEPROM_SIZE_BYTES 512   // Emulation size WHAT_begin() requests.
+#define WHAT_EEPROM_SIZE_BYTES 1024   // Emulation size WHAT_begin() requests (grew 512 -> 1024 Dec 28, 2026 for the 8-byte entry table at 0x200).
 #elif defined(E2END)
 #define WHAT_EEPROM_SIZE_BYTES (E2END + 1)
 #else
@@ -78,11 +80,11 @@
 #if APP_LINK_ENTRIES > WHAT_LINK_MAX_ENTRIES
 #error WHAT link table capped at 32 entries for now - raise deliberately, check Nano RAM/EEPROM first
 #endif
-#if (APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES + APP_LINK_ENTRIES * 7) > WHAT_EEPROM_SIZE_BYTES
+#if (APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES + APP_LINK_ENTRIES * WHAT_LINK_ENTRY_STORED_BYTES) > WHAT_EEPROM_SIZE_BYTES
 #error WHAT link table overflows EEPROM at this size/location
 #endif
 #if defined(__AVR__) && (APP_LINK_ENTRIES > 16)
-#pragma message("WHAT link table >16 entries: 8B RAM + 7B EEPROM per entry; Nano stack headroom gets tight - check globals left for locals")
+#pragma message("WHAT link table >16 entries: 10B RAM + 8B EEPROM per entry; Nano stack headroom gets tight - check globals left for locals")
 #endif
 #endif
 
@@ -91,10 +93,11 @@ struct WHAT_LinkEntry
 {
   // No default member initializers: they cost a RAM template copy of
   // the whole table. The library initializes every entry at load.
-  uint8_t output;      // Endpoint byte: top2 bits space, low6 index 1-63 (0 = none, invalid). 0xFF = blank entry.
-  uint16_t source;     // The address this output listens to. 0xFFFF = blank entry. 0xFFFE = any source.
-  uint16_t command;    // The message ID watched (e.g. CMD_PWM_04, VCMD_RGB_05).
-  uint8_t channel;     // Which of the source's channels this output follows (1-based).
+  uint8_t endpointCommand;  // Identity family of the bound endpoint (Gary, Dec 28, 2026): the CMD_ of its family - CMD_VIRT_DISP_04 tile, CMD_PHYS_FET_LOW_04, CMD_PHYS_RGB_05 aura. 0 = blank entry. Greater than 0xEF would be an escape this 1-byte field cannot store yet - invalid, never truncated.
+  uint8_t endpointIndex;    // Which one of that family, 1-254 (0 = none, 255 reserved).
+  uint16_t source;     // The address this endpoint listens to. 0xFFFF = blank entry. 0xFFFE = any source.
+  uint16_t command;    // The stream-command watched, EXACT match, no wildcard (e.g. CMD_PHYS_PWM_04, CMD_VIRT_RGB_05, RPLY_PHYS_RGB_05).
+  uint8_t channel;     // Which of the source's channels this endpoint follows, 1-254.
   uint8_t flags;       // LINK_ENTRY_FLAG_*.
   uint8_t lastValue;   // RAM only: last 0-100 value heard (change detection), 0xFF = none yet.
 };
@@ -103,9 +106,13 @@ struct WHAT_LinkEntry
 // table, last change wins, value is uint16_t (RGB565 color, 0-100
 // percent, tmptr whole degrees all fit). Toggle entries deliver a
 // target state, never a bare flip.
-typedef void (*WHAT_LinkMatchRoutine)(uint8_t _entry, uint8_t _output, uint16_t _source,
+// Match/validate receive the endpoint pair first (Dec 28, 2026):
+// endpoint-command + endpoint-index, then source, stream-command,
+// channel - the entry's own field order, so an app never has to
+// re-derive identity from the stream it happened to hear.
+typedef void (*WHAT_LinkMatchRoutine)(uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source,
                                       uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags);
-typedef bool (*WHAT_LinkValidateRoutine)(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
+typedef bool (*WHAT_LinkValidateRoutine)(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
 // Hand over storage+size before WHAT_begin(). Count 0 (pointer may be
 // NULL) is a deliberate empty table - a valid range-extender node.
 // Never calling this is the forgot-to-hand-over case: boot print,
@@ -115,16 +122,16 @@ void WHAT_SetLinkMatchRoutine(WHAT_LinkMatchRoutine _routine);
 void WHAT_SetLinkValidateRoutine(WHAT_LinkValidateRoutine _routine);
 uint8_t WHAT_LinkTableCount(void);
 const WHAT_LinkEntry *WHAT_LinkEntryAt(uint8_t _entry);
-bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
-bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel);
+bool WHAT_LinkHas(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel);
+bool WHAT_LinkAdd(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
+bool WHAT_LinkRemove(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel);
 bool WHAT_LinkPeerLinked(uint16_t _peer);
 bool WHAT_LinkHasBlankEntry(void);
 uint8_t WHAT_LinkFirstBlankEntry(void);
 bool WHAT_LinkClearPeer(uint16_t _peer);
 bool WHAT_LinkFillFromPeer(uint16_t _peer);
-void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
-void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector);
+void Tx_SET_LINK_ENTRY_0C(uint16_t _destination, uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags);
+void Tx_GET_LINK_ENTRY_04(uint16_t _destination, uint8_t _selector);
 
 // TOC Link IO
 // TOC Packet address map
@@ -711,7 +718,7 @@ struct WHAT_Registry
   WHATCallback message[WHAT_MAC_REGISTRY_ENTRIES];  // incoming messages will be compared to this list of messages.
   uint8_t index = 0;        // tracks the number of entries used in the message array.  "RegisterWHATMessage" increments this value.
   uint8_t reusableSlot = 0xFF; // One registry slot whose MessageID/callback is swapped as needed.
-  uint8_t linkReplySlot = 0xFF; // Slot armed by Tx_GET_LINK_ENTRY_03 to catch REPLY_LINK_ENTRY_03.
+  uint8_t linkReplySlot = 0xFF; // Slot armed by Tx_GET_LINK_ENTRY_04 to catch REPLY_LINK_ENTRY_0C.
 };
 extern WHAT_Registry gblRegistry;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
 // TOC App message registry
@@ -870,32 +877,24 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // wants no link meaning carries no table at all.)
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 63  // Max endpoint INDEX per space (Gary, Dec 28, 2026): endpoint byte top 2 bits = space, low 6 bits = index 1-63, index 0 = none in every space. 4 spaces x 63 = 252 addressable; 0xFF stays blank-entry (see scorpion note below).
-// Endpoint spaces (Gary, Dec 28, 2026): 00 physical, 01 virtual,
-// 10 Expansion1, 11 Expansion2. Primary bank = physical 1..NUM_OUTPUTS
-// (was 0..NUM_OUTPUTS-1; index 0 is now invalid everywhere). Virtual
-// tiles start at 0x41. Physical aura/RGB stays endpoint 3.
-// SCORPION (filed, Gary's next ruling): 0xFF is both blank-entry and
-// Expansion2 index 63, so that one index is unusable until ruled on.
-#define WHAT_EP_SPACE_PHYSICAL   0x00
-#define WHAT_EP_SPACE_VIRTUAL    0x40
-#define WHAT_EP_SPACE_EXPANSION1 0x80
-#define WHAT_EP_SPACE_EXPANSION2 0xC0
-#define WHAT_EP_SPACE(ep)   ((ep) & 0xC0)
-#define WHAT_EP_INDEX(ep)   ((ep) & 0x3F)
-#define WHAT_ENDPOINT(space, index) ((uint8_t)((space) | ((index) & 0x3F)))  // index must be 1-63; 0 = none.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 254  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
+// Endpoint identity (Gary, Dec 28, 2026): the endpoint-COMMAND names
+// the family, the endpoint-index names the one: tile =
+// CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1 /
+// aura = CMD_PHYS_RGB_05/1. The 26122802 space bits (top2 space /
+// low6 index, tiles 0x41..) are REMOVED - no overlap left to arbitrate,
+// and the old 0xFF blank-vs-Expansion2-index-63 scorpion dies with them:
+// blank is source 0xFFFF, and index 255 is simply reserved.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
-// Reserved EEPROM block for the app link table: 2 magic bytes +
-// 16 entries x 7 bytes = 114 bytes at 0x74, exactly where the live
-// library keeps it, so a table written by either build loads in the
-// other and the whoami block after it does not move. An app with a
-// bigger table places it elsewhere (see APP_LINK_* in the app).
-// NOTE: do NOT redefine WHAT_EEPROM_LINK_LOCATION here. The active
-// table location is 0x101 (top of this file); a second define to
-// 0x74 made APP_LINK_EEPROM_LOCATION expand to 0x74, so the
-// 32-entry table overwrote the whoami block at 0xE6 and renames
-// did not survive reboot (bench-found Dec 14, 2026).
+// Reserved EEPROM area at 0x74 (114 bytes): the retired legacy link
+// table's home, kept reserved so the whoami block after it (0xE6)
+// never moves. The active table lives at 0x200 (top of this file,
+// Dec 28, 2026 - 8-byte endpoint-command entries outgrew 0x101).
+// NOTE: do NOT redefine WHAT_EEPROM_LINK_LOCATION here. A second
+// define to 0x74 once made APP_LINK_EEPROM_LOCATION expand to 0x74,
+// so the 32-entry table overwrote the whoami block at 0xE6 and
+// renames did not survive reboot (bench-found Dec 14, 2026).
 #define WHAT_EEPROM_LINK_RESERVED_LOCATION 0x74
 #define WHAT_EEPROM_LINK_RESERVED_BYTES 114
 
