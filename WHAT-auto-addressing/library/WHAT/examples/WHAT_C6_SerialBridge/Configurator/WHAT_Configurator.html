@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122809";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122810";   // Dec 28, 2026 (Gary): 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -410,10 +410,11 @@ function decodeAbilityCounts(word){ // word: 8 bytes, nibble per ability in dict
   }
   return counts;
 }
+function countLabel(c){ return c >= 15 ? "15+" : String(c); }   // '15+' count (Gary, Dec 28, 2026): nibble 15 = 15 or more.
 function decodeAbilities(counts){
   var parts = [];
   for (var a = 0; a < 16; a++){
-    if (counts[a]) parts.push(counts[a] + "× " + (a < ABILITY_NAMES.length ? ABILITY_NAMES[a] : "reserved " + a));
+    if (counts[a]) parts.push(countLabel(counts[a]) + "× " + (a < ABILITY_NAMES.length ? ABILITY_NAMES[a] : "reserved " + a));
   }
   return parts.length ? parts.join(", ") : "(none)";
 }
@@ -1254,6 +1255,9 @@ function declaredStreams(rec){
   // here: what a tile broadcasts as a source (CMD_VIRT_DISP vs a
   // percent family) is not settled, so the catalog does not invent
   // one; heard tile streams still appear via the tap.
+  // '15+' (Gary, Dec 28, 2026): count 15 enumerates channels 1-15
+  // here; channels 16-254 bind through the channel entry box in
+  // renderOutput, and heard 16+ streams appear as heard rows.
   var i;
   for (i = 1; i <= abilityCount(rec, 0); i++) add(MID.CMD_PHYS_TMPTR, i);
   for (i = 1; i <= abilityCount(rec, 1); i++) add(MID.CMD_PHYS_AI, i);
@@ -1267,6 +1271,23 @@ function declaredStreams(rec){
   for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.RPLY_PHYS_PWM, i);
   return out;
 }
+// Stream families this device declares 15+ of (Gary, Dec 28, 2026):
+// same command mapping as declaredStreams, for the channel entry box.
+var DECLARED_STREAM_COMMANDS = null;   // filled lazily (MID defined above)
+function fifteenPlusStreams(rec){
+  if (!DECLARED_STREAM_COMMANDS) DECLARED_STREAM_COMMANDS =
+    [MID.CMD_PHYS_TMPTR, MID.CMD_PHYS_AI, MID.CMD_PHYS_DI, MID.RPLY_PHYS_DO,
+     MID.RPLY_PHYS_LED, MID.RPLY_PHYS_RGB, MID.RPLY_PHYS_FET_LOW,
+     MID.RPLY_PHYS_FET_HI, MID.RPLY_PHYS_TRIAC, MID.RPLY_PHYS_PWM];
+  var out = [];
+  for (var a = 0; a < DECLARED_STREAM_COMMANDS.length; a++){
+    if (abilityCount(rec, a) >= 15)
+      out.push({ src: rec.addr, command: DECLARED_STREAM_COMMANDS[a],
+                 family: streamFamily(DECLARED_STREAM_COMMANDS[a]) });
+  }
+  return out;
+}
+var fifteenPlusChannel = {};   // typed channel per src:command, survives repaints
 function catalogStreams(){
   var catalog = new Map();
   // Virtual Output streams (Dec 16, 2026): declared candidates sourced
@@ -1317,6 +1338,10 @@ var lastOutputPaintKey = null;
 var lastOutputPaintHadRows = false;
 function renderOutput(){
   if (view.addr === null || view.output === null) return;
+  // Preserve a half-typed 15+ channel (and its focus) across repaints.
+  var _ae0 = document.activeElement;
+  var _ch15FocusKey = (_ae0 && _ae0.dataset && _ae0.dataset.ch15key) ? _ae0.dataset.ch15key : null;
+  if (_ch15FocusKey) fifteenPlusChannel[_ch15FocusKey] = _ae0.value;
   var rec = nodeRec(view.addr);
   var kinds = outputKinds(rec);
   var mine = kinds.filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] ||
@@ -1416,13 +1441,42 @@ function renderOutput(){
     if (r.heardAt && Date.now() - r.heardAt <= HEARD_MS) heardRows.push(candidateRowHtml(r, i));
     else declaredRows.push(candidateRowHtml(r, i));
   });
-  document.getElementById("addLinkList").innerHTML = rows.length ?
+  // '15+' channel entry box (Gary, Dec 28, 2026): a source declaring
+  // 15+ of a compatible family gets a channel-number box so the
+  // organic can bind channel 16-254 directly, without waiting to
+  // hear it. Declared rows above enumerate 1-15; heard 16+ streams
+  // already appear as heard rows.
+  var fifteenRows = [];
+  nodes.forEach(function(r2){
+    if (r2.addr === view.addr) return;
+    fifteenPlusStreams(r2).forEach(function(f){
+      if (allowedFamilies.indexOf(f.family) < 0) return;
+      var key = f.src + ":" + f.command;
+      var val = fifteenPlusChannel[key] || "";
+      var btns = (f.family === "color")
+        ? '<button class="small secondary" data-addlink15="' + key + '" data-mode="follow"' + (canEdit ? "" : " disabled") + '>Follow Color</button>'
+        : '<button class="small secondary" data-addlink15="' + key + '" data-mode="follow"' + (canEdit ? "" : " disabled") + '>Follow</button>' +
+          '<button class="small secondary" data-addlink15="' + key + '" data-mode="inverted"' + (canEdit ? "" : " disabled") + '>Follow Inverted</button>';
+      fifteenRows.push('<div class="linkrow"><span><b>' + esc(nameOf(f.src)) + " — " +
+        esc(streamLabel(f.command, 15).replace(/ 15$/, "")) + ' 15+</b>' +
+        '<span class="badge">15+</span>' +
+        '<div class="stream-meta">Address ' + a4(f.src) + " • " + esc(COMMAND_NAMES[f.command] || a4(f.command)) +
+        ' • declares 15 or more — enter a channel 16-254 to bind it directly</div></span>' +
+        '<span class="actions"><input type="number" min="16" max="254" step="1" style="width:84px" ' +
+        'placeholder="channel" data-ch15key="' + key + '" value="' + esc(val) + '">' + btns + '</span></div>');
+    });
+  });
+  document.getElementById("addLinkList").innerHTML = (rows.length || fifteenRows.length) ?
     heardRows.join("") +
-    (declaredRows.length ?
+    ((declaredRows.length || fifteenRows.length) ?
       '<div class="candidate-group">Declared but not heard yet</div>' +
       '<div class="hint">From device abilities. These can be bound now; the value arrives when the stream is first heard.</div>' +
-      declaredRows.join("") : "")
+      declaredRows.join("") + fifteenRows.join("") : "")
     : '<div class="hint">No compatible information is known yet — run a census, or wait for a device to broadcast it.</div>';
+  if (_ch15FocusKey){
+    var _inp = document.querySelector('input[data-ch15key="' + _ch15FocusKey + '"]');
+    if (_inp){ _inp.focus(); var _v = _inp.value; _inp.value = ""; _inp.value = _v; }
+  }
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
@@ -1459,7 +1513,29 @@ document.getElementById("ovLinks").addEventListener("click", function(e){
   if (!btn || view.addr === null || !requireChanges()) return;
   removeBinding(parseInt(btn.getAttribute("data-clear"), 10), "that binding");
 });
+document.getElementById("addLinkList").addEventListener("input", function(e){
+  if (e.target.dataset && e.target.dataset.ch15key)
+    fifteenPlusChannel[e.target.dataset.ch15key] = e.target.value;
+});
 document.getElementById("addLinkList").addEventListener("click", function(e){
+  var btn15 = e.target.closest("button[data-addlink15]");
+  if (btn15 && view.addr !== null && requireChanges()){
+    var key15 = btn15.getAttribute("data-addlink15");
+    var parts15 = key15.split(":");
+    var src15 = parseInt(parts15[0], 10), cmd15 = parseInt(parts15[1], 10);
+    var inp15 = document.querySelector('input[data-ch15key="' + key15 + '"]');
+    var ch15 = inp15 ? parseInt(inp15.value, 10) : NaN;
+    if (!(ch15 >= 1 && ch15 <= 254)){ showMsg("Enter a channel number 16-254 for the 15+ stream first.", true); return; }
+    var rec15 = nodeRec(view.addr);
+    var entries15 = Array.from(rec15.linkRows.values()).filter(function(x){
+      return x.epCmd === view.outputCmd && x.epIdx === view.output; });
+    var existing15 = entryFor(entries15, function(x){
+      return x.source === src15 && x.command === cmd15 && x.channel === ch15; });
+    var inv15 = btn15.getAttribute("data-mode") === "inverted";
+    writeBinding(existing15, src15, cmd15, ch15, inv15 ? FLAG_INVERT : 0, 0,
+      (inv15 ? "Following inverted " : "Following ") + nameOf(src15) + " " + streamLabel(cmd15, ch15));
+    return;
+  }
   var addBtn = e.target.closest("button[data-addlink]");
   var removeBtn = e.target.closest("button[data-remove-link]");
   if ((!addBtn && !removeBtn) || view.addr === null || !requireChanges()) return;
