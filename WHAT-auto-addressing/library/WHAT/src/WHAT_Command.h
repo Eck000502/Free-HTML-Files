@@ -1,9 +1,52 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122802   // Dec 28, 2026 (Gary): command/endpoint redesign - low nibble = ability, pages 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254; endpoint spaces - top2 bits space (00 physical/01 virtual/10 Expansion1/11 Expansion2), low6 index 1-63, 0=none (macros in WHAT.h).
+#define WHAT_COMMAND_VERSION 26122803   // Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04).
+
+// TOC Naming dictionary
+// NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
+//   CMD_PHYS_<ability>_<nn>   7x  physical command   (an input event /
+//                                   a demand on a physical output)
+//   RPLY_PHYS_<ability>_<nn>  8x  physical reply     (output ACTUAL state)
+//   CMD_VIRT_<ability>_<nn>   Ax  virtual command    (a virtual control's
+//                                   demand, e.g. a tile press / color pick)
+//   RPLY_VIRT_<ability>_<nn>  Bx  virtual reply      (a virtual control's
+//                                   standing state)
+//   <ability> = low nibble: 0 TMPTR, 1 AI, 2 DI, 3 DO, 4 LED, 5 RGB,
+//   6 FET_LOW, 7 FET_HI, 8 TRIAC, 9 PWM, A DISP (see Ability dictionary).
+//   <nn> = TOTAL block bytes, always: [length][command][data...] counted
+//   whole (length byte and command byte(s) included), in hex. A 2-byte
+//   command counts both bytes. Example: CMD_PHYS_RGB_05 is the 5-byte
+//   block [05][75][channel][colorLo][colorHi].
+//   Channel byte (ability families): 1-254; 0 and 255 reserved/none.
+// ENDPOINT-COMMAND LINK ENTRIES (Gary, Dec 28, 2026):
+//   A link entry is: entry#, endpoint-command, endpoint-index (1-254),
+//   source address (2 bytes, little-endian), stream-command (2 bytes,
+//   little-endian - 85 00 is RPLY_PHYS_RGB_05, 61 F2 is F261), channel
+//   (1-254), flags. The endpoint-command names the IDENTITY family of
+//   the thing being bound - the CMD_ of its family, never a reply:
+//   a display tile is CMD_VIRT_DISP_04 (AA) + tile index, FET_LOW 3 is
+//   CMD_PHYS_FET_LOW_04 (76) + 3, RGB 1 / the aura is CMD_PHYS_RGB_05
+//   (75) + 1. There are no endpoint space bits and no 0x41-style tile
+//   bytes any more (26122802, removed same day): identity is the pair
+//   (endpoint-command, endpoint-index), so FET_LOW 3 and RGB 3 and
+//   tile 3 are three different endpoints with no overlap to arbitrate.
+//   The stream-command matches EXACTLY - no family/page wildcard: an
+//   entry watching 75 does not hear A5, and one watching 85 hears
+//   neither. Information is broadcast; the receiver's own entry decides.
+// ESCAPE LAW (Gary, Dec 28, 2026): a command byte greater than 0xEF
+//   means another command byte follows. That is how the F0/F1/F2/F3/
+//   FA/FB/FE pages already work on the wire ([len][F2][61][data...] is
+//   command F261), and it is the only expansion path: a future command
+//   needing more room escapes the same way, byte by byte. In a link
+//   entry the endpoint-command field is ONE byte today, so an escaped
+//   (greater than 0xEF) endpoint-command cannot be stored yet and is
+//   rejected with a log line, never truncated into a wrong identity.
+//   The stream-command field is two bytes and already carries escaped
+//   page commands in little-endian form (61 F2).
 
 // ***************************
 // TableOfContents:
+// TOC Naming dictionary
 // TOC One-byte commands
 // TOC Ability family commands
 // TOC Page F0 network commands
@@ -73,13 +116,16 @@
 // 1-254 (0 and 255 reserved/none). One command per family - no
 // ANALOG01/02/03, no bulk masks; packet builder crams per-channel
 // blocks into one transmit. Suffix = total block bytes, always.
-// Virtual AI value is percent uint8 (VCMD_AI_04/VREPLY_AI_04);
+// Virtual AI value is percent uint8 (CMD_VIRT_AI_04/RPLY_VIRT_AI_04);
 // physical AI is float volts. Creator transmits A5 (virtual RGB
 // command); a tile bound to A5 broadcasts B5 (virtual state); a
 // physical RGB bound to A5 broadcasts 85 (physical state); a tile
-// may bind to 85 from any source to reflect actual state.
-// Expansion (Gary): command byte >=0xF0 escapes to 2-byte command,
-// >=0xFFFE to 3-byte; ability 0xFF escapes to next ability page.
+// may bind to 85 from any source to reflect actual state. Endpoint
+// identity rides the CMD_ of the family (Naming dictionary above):
+// tile = AA/index, FET_LOW 3 = 76/3, RGB 1 = 75/1.
+// Expansion is the escape law (Naming dictionary): a command byte
+// greater than 0xEF means another command byte follows; ability
+// 0xFF escapes to the next ability page.
 // Abilities 11-15 reserved in each page (7B-7F, 8B-8F, AB-AF, BB-BF).
 // LEGACY retired Dec 28, 2026 (superseded, IDs reused by families):
 // TEMPERATURE01_DEG_C/F_03, CMD/REPLY_ANALOG01-03_06, CMD/REPLY_DIG01-03_04,
@@ -87,53 +133,54 @@
 // CMD_COLOR0n_08, CMD/REPLY_FET01-03_04, CMD/REPLY_TRIAC01-03_04,
 // CMD_PWM01_04, CMD_PWM02/03_05, REPLY_PWM01-03_04.
 // 7x physical commands:
-#define CMD_TMPTR_04 0x70  // [len][cmd][channel 1-254][int8 degF]
-#define CMD_AI_07 0x71  // [len][cmd][channel 1-254][float32 volts LE]
-#define CMD_DI_04 0x72  // [len][cmd][channel 1-254][uint8 state/percent]
-#define CMD_DO_04 0x73  // [len][cmd][channel 1-254][uint8 state/percent]
-#define CMD_LED_04 0x74  // [len][cmd][channel 1-254][uint8 state/percent]
-#define CMD_RGB_05 0x75  // [len][cmd][channel 1-254][uint16 RGB565 LE]
-#define CMD_FET_LOW_04 0x76  // [len][cmd][channel 1-254][uint8 state/percent]
-#define CMD_FET_HI_04 0x77  // [len][cmd][channel 1-254][uint8 state/percent]
-#define CMD_TRIAC_04 0x78  // [len][cmd][channel 1-254][uint8 percent]
-#define CMD_PWM_04 0x79  // [len][cmd][channel 1-254][uint8 percent]
-#define CMD_DISP_04 0x7A  // [len][cmd][channel 1-254][uint8 percent/state]
+#define CMD_PHYS_TMPTR_04 0x70  // [len][cmd][channel 1-254][int8 degF]
+#define CMD_PHYS_AI_07 0x71  // [len][cmd][channel 1-254][float32 volts LE]
+#define CMD_PHYS_DI_04 0x72  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_PHYS_DO_04 0x73  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_PHYS_LED_04 0x74  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_PHYS_RGB_05 0x75  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define CMD_PHYS_FET_LOW_04 0x76  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_PHYS_FET_HI_04 0x77  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_PHYS_TRIAC_04 0x78  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_PHYS_PWM_04 0x79  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_PHYS_DISP_04 0x7A  // [len][cmd][channel 1-254][uint8 percent/state]
 // 8x physical replies (actual state):
-#define REPLY_TMPTR_04 0x80  // [len][cmd][channel 1-254][int8 degF]
-#define REPLY_AI_07 0x81  // [len][cmd][channel 1-254][float32 volts LE]
-#define REPLY_DI_04 0x82  // [len][cmd][channel 1-254][uint8 state/percent]
-#define REPLY_DO_04 0x83  // [len][cmd][channel 1-254][uint8 state/percent]
-#define REPLY_LED_04 0x84  // [len][cmd][channel 1-254][uint8 state/percent]
-#define REPLY_RGB_05 0x85  // [len][cmd][channel 1-254][uint16 RGB565 LE]
-#define REPLY_FET_LOW_04 0x86  // [len][cmd][channel 1-254][uint8 state/percent]
-#define REPLY_FET_HI_04 0x87  // [len][cmd][channel 1-254][uint8 state/percent]
-#define REPLY_TRIAC_04 0x88  // [len][cmd][channel 1-254][uint8 percent]
-#define REPLY_PWM_04 0x89  // [len][cmd][channel 1-254][uint8 percent]
-#define REPLY_DISP_04 0x8A  // [len][cmd][channel 1-254][uint8 percent/state]
+#define RPLY_PHYS_TMPTR_04 0x80  // [len][cmd][channel 1-254][int8 degF]
+#define RPLY_PHYS_AI_07 0x81  // [len][cmd][channel 1-254][float32 volts LE]
+#define RPLY_PHYS_DI_04 0x82  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_PHYS_DO_04 0x83  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_PHYS_LED_04 0x84  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_PHYS_RGB_05 0x85  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define RPLY_PHYS_FET_LOW_04 0x86  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_PHYS_FET_HI_04 0x87  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_PHYS_TRIAC_04 0x88  // [len][cmd][channel 1-254][uint8 percent]
+#define RPLY_PHYS_PWM_04 0x89  // [len][cmd][channel 1-254][uint8 percent]
+#define RPLY_PHYS_DISP_04 0x8A  // [len][cmd][channel 1-254][uint8 percent/state]
 // Ax virtual commands:
-#define VCMD_TMPTR_04 0xA0  // [len][cmd][channel 1-254][int8 degF]
-#define VCMD_AI_04 0xA1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
-#define VCMD_DI_04 0xA2  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VCMD_DO_04 0xA3  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VCMD_LED_04 0xA4  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VCMD_RGB_05 0xA5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
-#define VCMD_FET_LOW_04 0xA6  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VCMD_FET_HI_04 0xA7  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VCMD_TRIAC_04 0xA8  // [len][cmd][channel 1-254][uint8 percent]
-#define VCMD_PWM_04 0xA9  // [len][cmd][channel 1-254][uint8 percent]
-#define VCMD_DISP_04 0xAA  // [len][cmd][channel 1-254][uint8 percent/state]
+#define CMD_VIRT_TMPTR_04 0xA0  // [len][cmd][channel 1-254][int8 degF]
+#define CMD_VIRT_AI_04 0xA1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
+#define CMD_VIRT_DI_04 0xA2  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_VIRT_DO_04 0xA3  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_VIRT_LED_04 0xA4  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_VIRT_RGB_05 0xA5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define CMD_VIRT_FET_LOW_04 0xA6  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_VIRT_FET_HI_04 0xA7  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_VIRT_TRIAC_04 0xA8  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_VIRT_PWM_04 0xA9  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_VIRT_DISP_04 0xAA  // [len][cmd][channel 1-254][uint8 percent/state]
 // Bx virtual replies (virtual state):
-#define VREPLY_TMPTR_04 0xB0  // [len][cmd][channel 1-254][int8 degF]
-#define VREPLY_AI_04 0xB1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
-#define VREPLY_DI_04 0xB2  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VREPLY_DO_04 0xB3  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VREPLY_LED_04 0xB4  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VREPLY_RGB_05 0xB5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
-#define VREPLY_FET_LOW_04 0xB6  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VREPLY_FET_HI_04 0xB7  // [len][cmd][channel 1-254][uint8 state/percent]
-#define VREPLY_TRIAC_04 0xB8  // [len][cmd][channel 1-254][uint8 percent]
-#define VREPLY_PWM_04 0xB9  // [len][cmd][channel 1-254][uint8 percent]
-#define VREPLY_DISP_04 0xBA  // [len][cmd][channel 1-254][uint8 percent/state]
+#define RPLY_VIRT_TMPTR_04 0xB0  // [len][cmd][channel 1-254][int8 degF]
+#define RPLY_VIRT_AI_04 0xB1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
+#define RPLY_VIRT_DI_04 0xB2  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_VIRT_DO_04 0xB3  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_VIRT_LED_04 0xB4  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_VIRT_RGB_05 0xB5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define RPLY_VIRT_FET_LOW_04 0xB6  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_VIRT_FET_HI_04 0xB7  // [len][cmd][channel 1-254][uint8 state/percent]
+#define RPLY_VIRT_TRIAC_04 0xB8  // [len][cmd][channel 1-254][uint8 percent]
+#define RPLY_VIRT_PWM_04 0xB9  // [len][cmd][channel 1-254][uint8 percent]
+#define RPLY_VIRT_DISP_04 0xBA  // [len][cmd][channel 1-254][uint8 percent/state]
+#define CMD_PWM_04 CMD_PHYS_PWM_04   // LEGACY alias (Dec 28, 2026): WHAT_FullLink.cpp still names the old spelling; delete this alias when that file is renamed to CMD_PHYS_PWM_04. No other old family names are kept - every other user was renamed in 26122803.
 #define WHAT_ABILITY_ESCAPE 0xFF  // Ability byte FF = next ability page follows (Gary, Dec 28, 2026).
 #define WHAT_CMD_ABILITY(_cmd) ((_cmd) & 0x0F)  // Low nibble of a 7x/8x/Ax/Bx family command.
 #define WHAT_CMD_IS_FAMILY(_cmd) (((_cmd) >= 0x70) && ((_cmd) <= 0xBF) && (((_cmd) & 0x0F) <= 10))
@@ -249,7 +296,7 @@
 // IDENTITY / WHOAMI (Dec 1, 2026, Gary's design): a configurator (Teensy/PC) can census the
 // network in human terms - what a node IS (abilities), what it is CALLED (whoami), what code
 // it runs, and who its parent is. Source addresses are not human-compliant; this is the fix.
-// The GET carries one selector byte, a parts mask (the GET_LINK_ENTRY_03 selector precedent):
+// The GET carries one selector byte, a parts mask (the GET_LINK_ENTRY_04 selector precedent):
 // 1 = the abilities reply, 2 = the whoami reply, 3 = both. Directed asks one node;
 // broadcast asks everyone (members only), replies paced from the loop with an address-keyed
 // stagger, like the link census. The abilities reply's data area is 24 bytes: version (4, BCD -
@@ -263,6 +310,8 @@
 #define SET_WHOAMI_03               0xF23A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
 
 // Alerts (Gary, Dec 25, 2026): display tile thresholds + state.
+// The alert tile byte is UNCHANGED by the Dec 28, 2026 endpoint ruling:
+// still the 0-based tile number (endpoint-index - 1 for a CMD_VIRT_DISP tile).
 // SET_ALERT directed: tile, hi int16 LE, lo int16 LE (-1 = none).
 // ALERT_STATE broadcast: tile, dir (0 HIGH,1 LOW), state
 // (0 clear,1 active latched,2 inactive latched,3 dismissed-active),
@@ -280,17 +329,17 @@
 // never reuse a position, never renumber - a configurator reads old and new nodes with the
 // same dictionary. Positions 11-15 are reserved for abilities not yet invented.
 // A node's own counts are declared in its Identity panel in z_WHAT.h (WHAT_COUNT_*).
-#define ABILITY_TMPTR      0   // Temperature sensors (family: CMD_TMPTR_04)
-#define ABILITY_AI        1   // Analog inputs (family: CMD_AI_07)
-#define ABILITY_DI        2   // Digital inputs (family: CMD_DI_04 / CMD_DO_04)
-#define ABILITY_DO        3   // Digital outputs (family: CMD_DI_04 / CMD_DO_04)
-#define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_LED_04)
-#define ABILITY_RGB       5   // Colour lights (family: CMD_RGB_05)
-#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_FET_LOW_04 / CMD_FET_HI_04)
-#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_FET_LOW_04 / CMD_FET_HI_04)
-#define ABILITY_TRIAC     8   // Triac outputs (family: CMD_TRIAC_04)
-#define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PWM_04). PWM that rides FET pins is counted at the FETs, not here.
-#define ABILITY_DISP     10   // A display (family: CMD_DISP_04 / VCMD_DISP_04 virtual tiles).
+#define ABILITY_TMPTR      0   // Temperature sensors (family: CMD_PHYS_TMPTR_04)
+#define ABILITY_AI        1   // Analog inputs (family: CMD_PHYS_AI_07)
+#define ABILITY_DI        2   // Digital inputs (family: CMD_PHYS_DI_04 / CMD_PHYS_DO_04)
+#define ABILITY_DO        3   // Digital outputs (family: CMD_PHYS_DI_04 / CMD_PHYS_DO_04)
+#define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_PHYS_LED_04)
+#define ABILITY_RGB       5   // Colour lights (family: CMD_PHYS_RGB_05)
+#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_PHYS_FET_LOW_04 / CMD_PHYS_FET_HI_04)
+#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_PHYS_FET_LOW_04 / CMD_PHYS_FET_HI_04)
+#define ABILITY_TRIAC     8   // Triac outputs (family: CMD_PHYS_TRIAC_04)
+#define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PHYS_PWM_04). PWM that rides FET pins is counted at the FETs, not here.
+#define ABILITY_DISP     10   // A display (family: CMD_PHYS_DISP_04 / CMD_VIRT_DISP_04 virtual tiles).
 // Positions 11-15: reserved, unassigned.
 // One nibble of the abilities word: the count, saturated at 15, shifted to its position
 // (position 0 is the most significant nibble, so the word prints in dictionary order).
@@ -332,9 +381,9 @@
 
 // TOC Full link commands
 #define REQUEST_FULL_LINK_03        0xF260    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
-#define SET_LINK_ENTRY_03           0xF261    // Per-output link table (Nov 27, 2026): directed - write ONE entry of the receiving device's link table. Data: entry#, output, source (2), command (2), channel, flags. A source of 0xFFFF clears the entry. See z_WHAT_FullLink.ino Rx_SET_LINK_ENTRY_03.
-#define GET_LINK_ENTRY_03           0xF262    // Per-output link table (Nov 27, 2026): interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Data: entry#, or 0xFF for all.
-#define REPLY_LINK_ENTRY_03         0xF263    // Per-output link table (Nov 27, 2026): directed answer to a GET, one packet per entry, same data layout as SET; entry# 0xFF = end of that unit's list.
+#define SET_LINK_ENTRY_0C           0xF261    // Link table (Nov 27, 2026; endpoint-command Dec 28, 2026): directed - write ONE entry of the receiving device's link table. Block [0C][F2][61][entry#][endpoint-command][endpoint-index 1-254][sourceLo][sourceHi][streamCmdLo][streamCmdHi][channel 1-254][flags] = 12 bytes. A source of 0xFFFF clears the entry. An endpoint-command greater than 0xEF is an escape this 1-byte field cannot store yet: rejected with a log, never truncated.
+#define GET_LINK_ENTRY_04           0xF262    // Link table: interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Block [04][F2][62][entry# or 0xFF for all] = 4 bytes (suffix made honest Dec 28, 2026; it was _03 while carrying 4).
+#define REPLY_LINK_ENTRY_0C         0xF263    // Link table: directed answer to a GET, one packet per entry, same 12-byte layout as SET_LINK_ENTRY_0C; entry# 0xFF = end of that unit's list (endpoint-command byte 0xFF, endpoint-index 0xFF, source 0xFFFF, stream-command 0, channel = entries in use, flags = table capacity).
 #define ACCEPT_FULL_LINK_03         0xF267    // 1 byte length, 2 byte command. Connected device's accepting response.
 #define REMOVE_FULL_LINK_03         0xF26E    // 1 byte length, 2 byte command. Formerly linked device was unlinked.
 #define REJECT_FULL_LINK_03         0xF26F    // 1 byte length, 2 byte command. Connected device's refusing response.
