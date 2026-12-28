@@ -243,7 +243,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122812";   // Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122813";   // Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -369,7 +369,18 @@ function sendMsg(dstHex, payloadBytes, label){
 
 // ---- node records ---------------------------------------------------------
 var nodes = new Map();       // addr (number) -> record
-var alertDirty = {};         // "addr:tile" -> {hi, lo} typed but not yet set; repaint must not eat edits (Gary, Dec 26, 2026)
+var alertDirty = {};
+var alertCfgShared = null;   // bridge-shared alert levels (what_config.json) so phone + desktop agree (Gary, Dec 28, 2026)
+function alertCfgAll(){
+  var local = {};
+  try { local = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
+  return Object.assign({}, local, alertCfgShared || {});
+}
+function alertCfgSaveAll(all){
+  alertCfgShared = all;
+  try { localStorage.setItem("whatAlertCfg", JSON.stringify(all)); } catch(e){}
+  if (typeof sharedCfgSave === "function") sharedCfgSave();
+}         // "addr:tile" -> {hi, lo} typed but not yet set; repaint must not eat edits (Gary, Dec 26, 2026)
 function nodeRec(addr){
   if (!nodes.has(addr)) nodes.set(addr, { addr: addr, lastSeen: 0, rssi: null, count: 0,
     name: null, abilities: null, abilityCounts: null, version: null, parent: null, namedRespondMask: 0,
@@ -849,9 +860,7 @@ function renderDevice(){
     var alertRow = "";
     if (o.kind === "Display"){
       var tileIdx = o.epIdx - 1;   // SET_ALERT tile field is 0-based: endpoint-index - 1 for CMD_VIRT_DISP tiles (AA/01 -> tile 0, Dec 28, 2026)
-      var saved = {};
-      try { saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}"); } catch(e){}
-      var cfg = saved[view.addr + ":" + tileIdx] || {};
+      var cfg = alertCfgAll()[view.addr + ":" + tileIdx] || {};
       var dirty = alertDirty[view.addr + ":" + tileIdx];
       var loVal = dirty && dirty.lo !== undefined ? dirty.lo : (cfg.lo === undefined ? "" : cfg.lo);
       var hiVal = dirty && dirty.hi !== undefined ? dirty.hi : (cfg.hi === undefined ? "" : cfg.hi);
@@ -908,9 +917,9 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, rti, 0xFF, 0xFF, 0xFF, 0xFF]);
     delete alertDirty[view.addr + ":" + rti];
     try {
-      var savedR = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
+      var savedR = alertCfgAll();
       savedR[view.addr + ":" + rti] = { hi: "", lo: "" };
-      localStorage.setItem("whatAlertCfg", JSON.stringify(savedR));
+      alertCfgSaveAll(savedR);
     } catch(err){}
     showMsg("Alert removed for tile " + (rti + 1) + " (hi/lo -1 sent).");
     render();
@@ -929,9 +938,9 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     // Directed SET_ALERT 0xF270: tile, hi int16 LE, lo int16 LE
     sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
     try {
-      var saved = JSON.parse(localStorage.getItem("whatAlertCfg") || "{}");
+      var saved = alertCfgAll();
       saved[view.addr + ":" + ti] = { hi: hiEl.value, lo: loEl.value };
-      localStorage.setItem("whatAlertCfg", JSON.stringify(saved));
+      alertCfgSaveAll(saved);
     } catch(err){}
     showMsg("Alert set for tile " + (ti + 1) + ": hi " + hi + " lo " + lo + " (stored on display)");
     return;
@@ -1831,11 +1840,14 @@ function sharedCfgSave(){
       dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
   });
   fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ buttons: virtualButtonCfg, outputs: outputs }) }).catch(function(){});
+    body: JSON.stringify({ buttons: virtualButtonCfg, outputs: outputs, alerts: alertCfgAll() }) }).catch(function(){});
 }
 function sharedCfgLoad(){
   fetch("/config").then(function(r){ return r.json(); }).then(function(cfg){
     if (cfg && cfg.buttons && cfg.buttons.length) virtualButtonCfg = cfg.buttons;
+    if (cfg && cfg.alerts) alertCfgShared = cfg.alerts;
+    else { alertCfgShared = alertCfgAll(); }   // migrate this browser's levels up to shared
+    try { localStorage.setItem("whatAlertCfg", JSON.stringify(alertCfgAll())); } catch(e){}
     if (cfg && cfg.outputs) cfg.outputs.forEach(function(saved, i){
       var vo = virtualOutputs[i]; if (!vo || !saved) return;
       ["family","channel","color","percent","on","namedMid","rateMs","autoMode",
@@ -1856,6 +1868,7 @@ function sharedCfgLoad(){
     var sh = document.getElementById("virtualButtonSettings");
     if (sh) sh.innerHTML = "";
     renderVirtualButtons();
+    if (!cfg || !cfg.alerts) sharedCfgSave();   // upload migrated alert levels
   }).catch(function(){ sharedCfgLoaded = true; });
 }
 function voSave(vo){
