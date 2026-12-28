@@ -400,7 +400,7 @@ static bool _linkDumpActive = false;
 static bool _linkDumpSingle = false;   // Selector named one entry: reply that entry, then the marker.
 static bool _LinkEntryValid(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  if ((_output == 255) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 254)) return false;   // Endpoint full byte, channel 1-254 (Gary, Dec 28, 2026); app validator corrals spaces.
+  if ((_output == 255) || (WHAT_EP_INDEX(_output) == 0) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 254)) return false;   // Endpoint top2=space/low6=index 1-63, index 0 = none in every space (0x00/0x40/0x80/0xC0 all invalid); 0xFF = blank (Gary, Dec 28, 2026). Channel 1-254; app validator corrals spaces.
   return (!_linkValidateRoutine) || _linkValidateRoutine(_output, _source, _command, _channel, _flags);
 }
 static void _LinkBlank(WHAT_LinkEntry& _e) { _e.output = 0xFF; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
@@ -621,7 +621,7 @@ bool WHAT_LinkFillFromPeer(uint16_t _peer)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+    _ok = WHAT_LinkAdd(_o + 1, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary endpoints 1..NUM_OUTPUTS (index 0 = none, Gary Dec 28, 2026).
   return _ok;
 }
 // TOC Link match callback
@@ -636,11 +636,13 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    if ((_e.command != _command) || (_e.channel != _channel)) continue;
+    if ((_e.command != _command) || (_e.channel != _channel)) continue;   // EXACT command + channel match (Gary, Dec 28, 2026): no family/page wildcard - a 7x physical entry does not match the Ax virtual same-ability command, and 8x/Bx replies are distinct commands. Source below is exact or 0xFFFE-any.
     if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
     if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
     uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
-    bool _primary = (_e.output < NUM_OUTPUTS) && WHAT_CMD_IS_FAMILY(_command) &&
+    // Primary bank = physical endpoints 1..NUM_OUTPUTS (Gary, Dec 28,
+    // 2026; was 0..NUM_OUTPUTS-1). Arrays stay 0-based: index output-1.
+    bool _primary = (_e.output >= 1) && (_e.output <= NUM_OUTPUTS) && WHAT_CMD_IS_FAMILY(_command) &&
                     (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
                     (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
                     (_command != CMD_AI_07) && (_command != REPLY_AI_07);
@@ -652,7 +654,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
       // re-running toggle/target mutation, so outputs cannot
       // double-flip and displays can keep their grey timer honest.
       uint16_t _standing = _value;
-      if (_primary) _standing = _linkTargetState[_e.output];
+      if (_primary) _standing = _linkTargetState[_e.output - 1];
       else if (_e.flags & LINK_ENTRY_FLAG_INVERT) _standing = 100 - _byteValue;
       if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _standing, _e.flags);
       continue;
@@ -663,18 +665,18 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     {
       if (_e.flags & LINK_ENTRY_FLAG_TOGGLE)
       {
-        if (_linkLastAdopted[_e.output] == _byteValue) continue;
-        _linkLastAdopted[_e.output] = _byteValue;
-        _linkTargetState[_e.output] = _linkTargetState[_e.output] ? 0 : 100;
-        _deliver = _linkTargetState[_e.output];
+        if (_linkLastAdopted[_e.output - 1] == _byteValue) continue;
+        _linkLastAdopted[_e.output - 1] = _byteValue;
+        _linkTargetState[_e.output - 1] = _linkTargetState[_e.output - 1] ? 0 : 100;
+        _deliver = _linkTargetState[_e.output - 1];
       }
       else
       {
-        _linkLastAdopted[_e.output] = _byteValue;
+        _linkLastAdopted[_e.output - 1] = _byteValue;
         _deliver = (_e.flags & LINK_ENTRY_FLAG_INVERT) ? (100 - _byteValue) : _byteValue;
-        _linkTargetState[_e.output] = (uint8_t)_deliver;
+        _linkTargetState[_e.output - 1] = (uint8_t)_deliver;
       }
-      gblLinkIO.outputValue[_e.output] = (uint8_t)_deliver;
+      gblLinkIO.outputValue[_e.output - 1] = (uint8_t)_deliver;
     }
     if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _deliver, _e.flags);
   }
