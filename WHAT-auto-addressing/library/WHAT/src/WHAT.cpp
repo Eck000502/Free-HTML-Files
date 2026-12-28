@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26121803
+#define WHAT_NETWORK_VERSION 26122803   // Dec 28, 2026: endpoint-command link entries (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -361,8 +361,8 @@ WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
   // DIRECTED/config is destination-specific, default deny; DATA is
   // broadcast information, receiver-gated by explicit link entries.
   if ((_messageID == NETWORK_HEARTBEAT_03) || (_messageID == REQUEST_JOIN_NETWORK_03)) return WHAT_MSG_BEACON;
-  if ((_messageID == SET_LINK_ENTRY_03) || (_messageID == GET_LINK_ENTRY_03) ||
-      (_messageID == REPLY_LINK_ENTRY_03) || (_messageID == GET_IDENTITY_03) ||
+  if ((_messageID == SET_LINK_ENTRY_0C) || (_messageID == GET_LINK_ENTRY_04) ||
+      (_messageID == REPLY_LINK_ENTRY_0C) || (_messageID == GET_IDENTITY_03) ||
       (_messageID == SET_WHOAMI_03)) return WHAT_MSG_DIRECTED;
   if ((_messageID & 0xFF00) == 0xF000) return WHAT_MSG_MAC;   // Incl. FORGET purge.
   if (_destination != 0xFFFF) return WHAT_MSG_DIRECTED;
@@ -390,7 +390,7 @@ static WHAT_LinkMatchRoutine _linkMatchRoutine = NULL;
 static WHAT_LinkValidateRoutine _linkValidateRoutine = NULL;
 static uint8_t _linkLastAdopted[NUM_OUTPUTS];
 static uint8_t _linkTargetState[NUM_OUTPUTS];
-struct _LinkDeferred { uint8_t op; uint8_t output; uint16_t source; uint16_t command; uint8_t channel; uint8_t flags; };
+struct _LinkDeferred { uint8_t op; uint8_t endpointCommand; uint8_t endpointIndex; uint16_t source; uint16_t command; uint8_t channel; uint8_t flags; };
 static _LinkDeferred _linkDeferred[4];
 static uint8_t _linkDeferredCount = 0;
 static uint16_t _linkDumpTo = 0xFFFF;
@@ -398,12 +398,25 @@ static uint8_t _linkDumpNext = 0;
 static unsigned long _linkDumpAt = 0;
 static bool _linkDumpActive = false;
 static bool _linkDumpSingle = false;   // Selector named one entry: reply that entry, then the marker.
-static bool _LinkEntryValid(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+static bool _LinkEntryValid(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  if ((_output == 255) || (WHAT_EP_INDEX(_output) == 0) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 254)) return false;   // Endpoint top2=space/low6=index 1-63, index 0 = none in every space (0x00/0x40/0x80/0xC0 all invalid); 0xFF = blank (Gary, Dec 28, 2026). Channel 1-254; app validator corrals spaces.
-  return (!_linkValidateRoutine) || _linkValidateRoutine(_output, _source, _command, _channel, _flags);
+  // Endpoint-command ruling (Gary, Dec 28, 2026): identity is the pair
+  // (endpoint-command, endpoint-index 1-254). Endpoint-command 0 = none;
+  // greater than 0xEF is an escape (another command byte follows) that
+  // this 1-byte field cannot store yet - invalid here, and Rx_SET logs
+  // it rather than truncating it into a wrong identity. A stream-command
+  // whose low byte is an escape with no page byte behind it (0x00F0..
+  // 0x00FF) is likewise a truncated escape, never a real command; page
+  // commands ride as e.g. 0xF261 (61 F2 on the wire). Channel 1-254.
+  // The app validator then corrals which endpoint pairs it declares.
+  if ((_endpointCommand == 0) || (_endpointCommand > 0xEF) ||
+      (_endpointIndex < 1) || (_endpointIndex > 254) ||
+      (_source == 0xFFFF) || (_command == 0) ||
+      (((_command & 0xFF) > 0xEF) && ((_command >> 8) == 0)) ||
+      (_channel < 1) || (_channel > 254)) return false;
+  return (!_linkValidateRoutine) || _linkValidateRoutine(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags);
 }
-static void _LinkBlank(WHAT_LinkEntry& _e) { _e.output = 0xFF; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
+static void _LinkBlank(WHAT_LinkEntry& _e) { _e.endpointCommand = 0; _e.endpointIndex = 0; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
 static uint16_t _LinkCrcByte(uint16_t _crc, uint8_t _b)
 {
   _crc ^= (uint16_t)_b << 8;
@@ -417,10 +430,10 @@ static uint16_t _LinkCrcByte(uint16_t _crc, uint8_t _b)
 static uint16_t _LinkCrcStored(uint8_t _stored, uint8_t _capacity)
 {
   uint16_t _crc = 0xFFFF;
-  _crc = _LinkCrcByte(_crc, 3); _crc = _LinkCrcByte(_crc, _stored);
+  _crc = _LinkCrcByte(_crc, 4); _crc = _LinkCrcByte(_crc, _stored);   // Header version 4 = 8-byte endpoint-command entries (Dec 28, 2026).
   _crc = _LinkCrcByte(_crc, _capacity); _crc = _LinkCrcByte(_crc, 0);
   uint16_t _loc = APP_LINK_EEPROM_LOCATION + WHAT_LINK_HEADER_BYTES;
-  for (uint16_t _i = 0; _i < (uint16_t)_stored * 7; _i++) _crc = _LinkCrcByte(_crc, EEPROM.read(_loc++));
+  for (uint16_t _i = 0; _i < (uint16_t)_stored * WHAT_LINK_ENTRY_STORED_BYTES; _i++) _crc = _LinkCrcByte(_crc, EEPROM.read(_loc++));
   return _crc;
 }
 static void __attribute__((noinline)) _LinkStoreEEPROM(void)
@@ -430,14 +443,14 @@ static void __attribute__((noinline)) _LinkStoreEEPROM(void)
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    EEPROM.write(_loc++, _e.output);
+    EEPROM.write(_loc++, _e.endpointCommand); EEPROM.write(_loc++, _e.endpointIndex);
     EEPROM.write(_loc++, _e.source & 0xFF); EEPROM.write(_loc++, _e.source >> 8);
     EEPROM.write(_loc++, _e.command & 0xFF); EEPROM.write(_loc++, _e.command >> 8);
     EEPROM.write(_loc++, _e.channel); EEPROM.write(_loc++, _e.flags);
   }
   uint16_t _crc = _LinkCrcStored(_linkCount, _linkCount);
   _loc = APP_LINK_EEPROM_LOCATION;
-  EEPROM.write(_loc++, 'L'); EEPROM.write(_loc++, '3'); EEPROM.write(_loc++, 3);
+  EEPROM.write(_loc++, 'L'); EEPROM.write(_loc++, '4'); EEPROM.write(_loc++, 4);
   EEPROM.write(_loc++, _linkCount); EEPROM.write(_loc++, _linkCount); EEPROM.write(_loc++, 0);
   EEPROM.write(_loc++, _crc & 0xFF); EEPROM.write(_loc++, _crc >> 8);   // CRC last = commit.
   WHAT_EEPROM_Commit();
@@ -447,7 +460,7 @@ static void _LinkReadEntries(uint16_t _loc, uint8_t _count)
   for (uint8_t _i = 0; _i < _count; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    _e.output = EEPROM.read(_loc++);
+    _e.endpointCommand = EEPROM.read(_loc++); _e.endpointIndex = EEPROM.read(_loc++);
     _e.source = EEPROM.read(_loc++) | (EEPROM.read(_loc++) << 8);
     _e.command = EEPROM.read(_loc++) | (EEPROM.read(_loc++) << 8);
     _e.channel = EEPROM.read(_loc++); _e.flags = EEPROM.read(_loc++);
@@ -468,7 +481,7 @@ static uint8_t __attribute__((noinline)) _LinkClearStaleRows(void)
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    if ((_e.source != 0xFFFF) && !_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags))
+    if ((_e.source != 0xFFFF) && !_LinkEntryValid(_e.endpointCommand, _e.endpointIndex, _e.source, _e.command, _e.channel, _e.flags))
     { _LinkBlank(_e); _cleared++; }
   }
   if (_cleared) WHAT_MonDec(F("LinkTbl: cleared stale rows "), _cleared);
@@ -482,7 +495,7 @@ static void __attribute__((noinline)) _LinkLoadEEPROM(void)
   if (_linkCount == 0) { Serial.println(F("LinkTbl: empty by app choice (range extender)")); return; }
   bool _persist = false;
   uint16_t _loc = APP_LINK_EEPROM_LOCATION;
-  if ((EEPROM.read(_loc) == 'L') && (EEPROM.read(_loc + 1) == '3') && (EEPROM.read(_loc + 2) == 3))
+  if ((EEPROM.read(_loc) == 'L') && (EEPROM.read(_loc + 1) == '4') && (EEPROM.read(_loc + 2) == 4))
   {
     uint8_t _stored = EEPROM.read(_loc + 3);
     uint8_t _capacity = EEPROM.read(_loc + 4);
@@ -504,24 +517,18 @@ static void __attribute__((noinline)) _LinkLoadEEPROM(void)
       }
     }
   }
-  else if ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '3') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 2) == 3))
+  else if (((EEPROM.read(0x101) == 'L') && (EEPROM.read(0x102) == '3')) ||
+           ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') &&
+            ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '3') ||
+             (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '2'))))
   {
-    // Duplicate-define era (fixed Dec 14, 2026): the 32-entry L3
-    // table was stored at the legacy 0x74 location, overwriting
-    // whoami. Migrate its entries forward to 0x101; the name must
-    // be re-set once after this boot.
-    uint8_t _stored = EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 3);
-    if (_stored <= WHAT_LINK_MAX_ENTRIES)
-      _LinkReadEntries(WHAT_EEPROM_LINK_LEGACY_LOCATION + WHAT_LINK_HEADER_BYTES, min(_stored, _linkCount));
-    Serial.println(F("LinkTbl: migrated L3 table from legacy location"));
-    _persist = true;
-  }
-  else if ((EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION) == 'L') && (EEPROM.read(WHAT_EEPROM_LINK_LEGACY_LOCATION + 1) == '2'))
-  {
-    // Legacy 16-entry table at 0x74 (pre-experiment). Migrate it;
-    // identity/whoami untouched. New block lives past whoami.
-    _LinkReadEntries(WHAT_EEPROM_LINK_LEGACY_LOCATION + 2, min((uint8_t)16, _linkCount));
-    Serial.println(F("LinkTbl: migrated legacy 16-entry table"));
+    // Old-format table (L2/L3, incl. the 26122802 space-bit entries at
+    // the old 0x101 home): CLEARED STALE, not migrated (Gary, Dec 28,
+    // 2026 endpoint-command ruling). The old endpoint byte cannot name
+    // an endpoint-command without guessing the app's meaning - 0x03 was
+    // both primary output 3 and RGB 1 - so the honest move is blank +
+    // configurator rebind. Identity/whoami/counter/security unmoved.
+    Serial.println(F("LinkTbl: old-format table cleared stale (endpoint-command ruling) - rebind"));
     _persist = true;
   }
   else { Serial.println(F("LinkTbl: no stored table - loaded blank")); _persist = true; }
@@ -546,12 +553,12 @@ void WHAT_SetLinkMatchRoutine(WHAT_LinkMatchRoutine _routine) { _linkMatchRoutin
 void WHAT_SetLinkValidateRoutine(WHAT_LinkValidateRoutine _routine) { _linkValidateRoutine = _routine; }
 uint8_t WHAT_LinkTableCount(void) { return _linkCount; }
 const WHAT_LinkEntry* WHAT_LinkEntryAt(uint8_t _entry) { return (_entry < _linkCount) ? &_linkEntries[_entry] : NULL; }
-bool WHAT_LinkHas(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+bool WHAT_LinkHas(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel)
 {
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    if ((_e.output == _output) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel)) return true;
+    if ((_e.endpointCommand == _endpointCommand) && (_e.endpointIndex == _endpointIndex) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel)) return true;
   }
   return false;
 }
@@ -566,23 +573,23 @@ bool WHAT_LinkPeerLinked(uint16_t _peer)
   for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source == _peer) return true;
   return false;
 }
-static bool _LinkAddNow(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+static bool _LinkAddNow(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  if (WHAT_LinkHas(_output, _source, _command, _channel)) return true;
+  if (WHAT_LinkHas(_endpointCommand, _endpointIndex, _source, _command, _channel)) return true;
   uint8_t _i = WHAT_LinkFirstBlankEntry();
   if (_i == 0xFF) return false;
   WHAT_LinkEntry& _e = _linkEntries[_i];
-  _e.output = _output; _e.source = _source; _e.command = _command;
+  _e.endpointCommand = _endpointCommand; _e.endpointIndex = _endpointIndex; _e.source = _source; _e.command = _command;
   _e.channel = _channel; _e.flags = _flags; _e.lastValue = 0xFF;
   return true;
 }
-static bool _LinkRemoveNow(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
+static bool _LinkRemoveNow(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel)
 {
   bool _removed = false;
   for (uint8_t _i = 0; _i < _linkCount; _i++)
   {
     WHAT_LinkEntry& _e = _linkEntries[_i];
-    if ((_e.output == _output) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel))
+    if ((_e.endpointCommand == _endpointCommand) && (_e.endpointIndex == _endpointIndex) && (_e.source == _source) && (_e.command == _command) && (_e.channel == _channel))
     { _LinkBlank(_e); _removed = true; }
   }
   return _removed;
@@ -595,33 +602,33 @@ static bool _LinkClearPeerNow(uint16_t _peer)
   return _removed;
 }
 // Callback reentrancy: mutations during a scan queue until it ends.
-static bool _LinkDefer(uint8_t _op, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+static bool _LinkDefer(uint8_t _op, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
   if (_linkDeferredCount >= 4) return false;
   _LinkDeferred& _d = _linkDeferred[_linkDeferredCount++];
-  _d.op = _op; _d.output = _output; _d.source = _source; _d.command = _command; _d.channel = _channel; _d.flags = _flags;
+  _d.op = _op; _d.endpointCommand = _endpointCommand; _d.endpointIndex = _endpointIndex; _d.source = _source; _d.command = _command; _d.channel = _channel; _d.flags = _flags;
   return true;
 }
-static bool _LinkMutate(uint8_t _op, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+static bool _LinkMutate(uint8_t _op, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  if (_linkScanning) return _LinkDefer(_op, _output, _source, _command, _channel, _flags);
-  bool _ok = (_op == 1) ? _LinkAddNow(_output, _source, _command, _channel, _flags)
-           : (_op == 2) ? _LinkRemoveNow(_output, _source, _command, _channel)
+  if (_linkScanning) return _LinkDefer(_op, _endpointCommand, _endpointIndex, _source, _command, _channel, _flags);
+  bool _ok = (_op == 1) ? _LinkAddNow(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags)
+           : (_op == 2) ? _LinkRemoveNow(_endpointCommand, _endpointIndex, _source, _command, _channel)
                         : _LinkClearPeerNow(_source);
   if (_ok) _LinkStoreEEPROM();
   return _ok;
 }
-bool WHAT_LinkAdd(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
-{ return _LinkMutate(1, _output, _source, _command, _channel, _flags); }
-bool WHAT_LinkRemove(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel)
-{ return _LinkMutate(2, _output, _source, _command, _channel, 0); }
+bool WHAT_LinkAdd(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+{ return _LinkMutate(1, _endpointCommand, _endpointIndex, _source, _command, _channel, _flags); }
+bool WHAT_LinkRemove(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel)
+{ return _LinkMutate(2, _endpointCommand, _endpointIndex, _source, _command, _channel, 0); }
 bool WHAT_LinkClearPeer(uint16_t _peer)
-{ return _LinkMutate(3, 0, _peer, 0, 0, 0); }
+{ return _LinkMutate(3, 0, 0, _peer, 0, 0, 0); }
 bool WHAT_LinkFillFromPeer(uint16_t _peer)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(_o + 1, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary endpoints 1..NUM_OUTPUTS (index 0 = none, Gary Dec 28, 2026).
+    _ok = WHAT_LinkAdd(CMD_PHYS_FET_LOW_04, _o + 1, _peer, CMD_PHYS_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary bank = CMD_PHYS_FET_LOW_04 index 1..NUM_OUTPUTS (Gary, Dec 28, 2026 endpoint-command ruling).
   return _ok;
 }
 // TOC Link match callback
@@ -638,14 +645,24 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     WHAT_LinkEntry& _e = _linkEntries[_i];
     if ((_e.command != _command) || (_e.channel != _channel)) continue;   // EXACT command + channel match (Gary, Dec 28, 2026): no family/page wildcard - a 7x physical entry does not match the Ax virtual same-ability command, and 8x/Bx replies are distinct commands. Source below is exact or 0xFFFE-any.
     if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
-    if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
+    if (!_LinkEntryValid(_e.endpointCommand, _e.endpointIndex, _e.source, _e.command, _e.channel, _e.flags)) continue;
     uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
-    // Primary bank = physical endpoints 1..NUM_OUTPUTS (Gary, Dec 28,
-    // 2026; was 0..NUM_OUTPUTS-1). Arrays stay 0-based: index output-1.
-    bool _primary = (_e.output >= 1) && (_e.output <= NUM_OUTPUTS) && WHAT_CMD_IS_FAMILY(_command) &&
+    // Primary bank (Gary, Dec 28, 2026 endpoint-command ruling): a
+    // physical OUTPUT family endpoint - DO/LED/FET_LOW/FET_HI/TRIAC/PWM
+    // command - at index 1..NUM_OUTPUTS. The library renders those into
+    // gblLinkIO.outputValue[index-1] with toggle/target state; which of
+    // those families this node actually declares is the app validator's
+    // call, so only one family can occupy the bank on a given node.
+    // Tiles (CMD_VIRT_DISP_04) and RGB (CMD_PHYS_RGB_05) are never
+    // primary: the app match callback renders them.
+    bool _primary = (_e.endpointIndex >= 1) && (_e.endpointIndex <= NUM_OUTPUTS) &&
+                    ((_e.endpointCommand == CMD_PHYS_DO_04) || (_e.endpointCommand == CMD_PHYS_LED_04) ||
+                     (_e.endpointCommand == CMD_PHYS_FET_LOW_04) || (_e.endpointCommand == CMD_PHYS_FET_HI_04) ||
+                     (_e.endpointCommand == CMD_PHYS_TRIAC_04) || (_e.endpointCommand == CMD_PHYS_PWM_04)) &&
+                    WHAT_CMD_IS_FAMILY(_command) &&
                     (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
                     (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
-                    (_command != CMD_AI_07) && (_command != REPLY_AI_07);
+                    (_command != CMD_PHYS_AI_07) && (_command != RPLY_PHYS_AI_07);
     if (!_always && (_e.lastValue == _byteValue) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))
     {
       // FRESHNESS (Gary, Dec 22, 2026): every message matching the
@@ -654,9 +671,9 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
       // re-running toggle/target mutation, so outputs cannot
       // double-flip and displays can keep their grey timer honest.
       uint16_t _standing = _value;
-      if (_primary) _standing = _linkTargetState[_e.output - 1];
+      if (_primary) _standing = _linkTargetState[_e.endpointIndex - 1];
       else if (_e.flags & LINK_ENTRY_FLAG_INVERT) _standing = 100 - _byteValue;
-      if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _standing, _e.flags);
+      if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.endpointCommand, _e.endpointIndex, _source, _command, _channel, _standing, _e.flags);
       continue;
     }
     _e.lastValue = _byteValue;
@@ -665,28 +682,28 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     {
       if (_e.flags & LINK_ENTRY_FLAG_TOGGLE)
       {
-        if (_linkLastAdopted[_e.output - 1] == _byteValue) continue;
-        _linkLastAdopted[_e.output - 1] = _byteValue;
-        _linkTargetState[_e.output - 1] = _linkTargetState[_e.output - 1] ? 0 : 100;
-        _deliver = _linkTargetState[_e.output - 1];
+        if (_linkLastAdopted[_e.endpointIndex - 1] == _byteValue) continue;
+        _linkLastAdopted[_e.endpointIndex - 1] = _byteValue;
+        _linkTargetState[_e.endpointIndex - 1] = _linkTargetState[_e.endpointIndex - 1] ? 0 : 100;
+        _deliver = _linkTargetState[_e.endpointIndex - 1];
       }
       else
       {
-        _linkLastAdopted[_e.output - 1] = _byteValue;
+        _linkLastAdopted[_e.endpointIndex - 1] = _byteValue;
         _deliver = (_e.flags & LINK_ENTRY_FLAG_INVERT) ? (100 - _byteValue) : _byteValue;
-        _linkTargetState[_e.output - 1] = (uint8_t)_deliver;
+        _linkTargetState[_e.endpointIndex - 1] = (uint8_t)_deliver;
       }
-      gblLinkIO.outputValue[_e.output - 1] = (uint8_t)_deliver;
+      gblLinkIO.outputValue[_e.endpointIndex - 1] = (uint8_t)_deliver;
     }
-    if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _deliver, _e.flags);
+    if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.endpointCommand, _e.endpointIndex, _source, _command, _channel, _deliver, _e.flags);
   }
   _linkScanning = false;
   bool _persist = _LinkClearStaleRows() > 0;
   for (uint8_t _d = 0; _d < _linkDeferredCount; _d++)
   {
     _LinkDeferred& _q = _linkDeferred[_d];
-    bool _changed = (_q.op == 1) ? _LinkAddNow(_q.output, _q.source, _q.command, _q.channel, _q.flags)
-                  : (_q.op == 2) ? _LinkRemoveNow(_q.output, _q.source, _q.command, _q.channel)
+    bool _changed = (_q.op == 1) ? _LinkAddNow(_q.endpointCommand, _q.endpointIndex, _q.source, _q.command, _q.channel, _q.flags)
+                  : (_q.op == 2) ? _LinkRemoveNow(_q.endpointCommand, _q.endpointIndex, _q.source, _q.command, _q.channel)
                                  : _LinkClearPeerNow(_q.source);
     _persist = _changed || _persist;
   }
@@ -710,7 +727,7 @@ static void Rx_FamilyByte(WHAT_Packet _pkt, uint8_t _index)
     _LinkDecode(_pkt.sourceaddress, _cmd, _channel,
                 _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8), true);
   }
-  else if ((_cmd == CMD_AI_07) || (_cmd == REPLY_AI_07))
+  else if ((_cmd == CMD_PHYS_AI_07) || (_cmd == RPLY_PHYS_AI_07))
   {
     float _volts; memcpy(&_volts, &_pkt.payload[_index + 3], 4);
     int32_t _cv = (int32_t)(_volts * 100.0f);
@@ -733,55 +750,78 @@ static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
   uint16_t _forgotten = _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8); // Two-byte MID: data starts _index+3.
   if (_forgotten != mySourceAddress) WHAT_LinkClearPeer(_forgotten);
 }
-static void Rx_SET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+static void Rx_SET_LINK_ENTRY_0C(WHAT_Packet _pkt, uint8_t _index)
 {
+  // Wire (Gary, Dec 28, 2026): block [0C][F2][61] then data at
+  // _index+3: entry#, endpoint-command, endpoint-index, source LE,
+  // stream-command LE, channel, flags. _index points at the block
+  // length byte, so the last data byte is _index+11.
   if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
   uint8_t _entry = _pkt.payload[_index + 3];
   if (_entry >= _linkCount) return;
-  uint8_t _output = _pkt.payload[_index + 4];
-  uint16_t _source = _pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8);
-  uint16_t _command = _pkt.payload[_index + 7] | (_pkt.payload[_index + 8] << 8);
-  uint8_t _channel = _pkt.payload[_index + 9];
-  uint8_t _flags = _pkt.payload[_index + 10];
+  uint8_t _endpointCommand = _pkt.payload[_index + 4];
+  uint8_t _endpointIndex = _pkt.payload[_index + 5];
+  uint16_t _source = _pkt.payload[_index + 6] | (_pkt.payload[_index + 7] << 8);
+  uint16_t _command = _pkt.payload[_index + 8] | (_pkt.payload[_index + 9] << 8);
+  uint8_t _channel = _pkt.payload[_index + 10];
+  uint8_t _flags = _pkt.payload[_index + 11];
   if (_source == 0xFFFF) { _LinkBlank(_linkEntries[_entry]); _LinkStoreEEPROM(); return; }
-  if (!_LinkEntryValid(_output, _source, _command, _channel, _flags)) return;
+  if (_endpointCommand > 0xEF)
+  { // Escape law: another command byte follows - this 1-byte field
+    // cannot store it yet. Reject whole, log it, never truncate.
+    Serial.print(F("LinkTbl: SET entry ")); Serial.print(_entry);
+    Serial.print(F(" endpoint-command escape 0x")); Serial.print(_endpointCommand, HEX);
+    Serial.println(F(" not storable yet - rejected"));
+    return;
+  }
+  if (((_command & 0xFF) > 0xEF) && ((_command >> 8) == 0))
+  {
+    Serial.print(F("LinkTbl: SET entry ")); Serial.print(_entry);
+    Serial.println(F(" stream-command truncated escape - rejected"));
+    return;
+  }
+  if (!_LinkEntryValid(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags)) return;
   WHAT_LinkEntry& _e = _linkEntries[_entry];
-  _e.output = _output; _e.source = _source; _e.command = _command;
+  _e.endpointCommand = _endpointCommand; _e.endpointIndex = _endpointIndex;
+  _e.source = _source; _e.command = _command;
   _e.channel = _channel; _e.flags = _flags; _e.lastValue = 0xFF;
   _LinkStoreEEPROM();
 }
-static void Tx_REPLY_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry)
+static void Tx_REPLY_LINK_ENTRY_0C(uint16_t _destination, uint8_t _entry)
 {
   WHAT_Packet _WHAT_Tx_Packet;
-  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_03, 12);
+  // Total 13 = payload length byte + 12-byte block (suffix _0C).
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, REPLY_LINK_ENTRY_0C, 13);
   _WHAT_Tx_Packet.payload[_index + 0] = (_entry < _linkCount) ? _entry : 0xFF; // End marker is entry FF (Dec 14, 2026 bench catch: sending capacity 32 left page verifying forever).
   if (_entry < _linkCount)
   {
     WHAT_LinkEntry& _e = _linkEntries[_entry];
-    _WHAT_Tx_Packet.payload[_index + 1] = _e.output;
-    _WHAT_Tx_Packet.payload[_index + 2] = _e.source & 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 3] = _e.source >> 8;
-    _WHAT_Tx_Packet.payload[_index + 4] = _e.command & 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 5] = _e.command >> 8;
-    _WHAT_Tx_Packet.payload[_index + 6] = _e.channel;
-    _WHAT_Tx_Packet.payload[_index + 7] = _e.flags;
+    _WHAT_Tx_Packet.payload[_index + 1] = _e.endpointCommand;
+    _WHAT_Tx_Packet.payload[_index + 2] = _e.endpointIndex;
+    _WHAT_Tx_Packet.payload[_index + 3] = _e.source & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 4] = _e.source >> 8;
+    _WHAT_Tx_Packet.payload[_index + 5] = _e.command & 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 6] = _e.command >> 8;
+    _WHAT_Tx_Packet.payload[_index + 7] = _e.channel;
+    _WHAT_Tx_Packet.payload[_index + 8] = _e.flags;
   }
   else
   {
-    _WHAT_Tx_Packet.payload[_index + 1] = 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 2] = 0xFF; _WHAT_Tx_Packet.payload[_index + 3] = 0xFF;
-    _WHAT_Tx_Packet.payload[_index + 4] = 0; _WHAT_Tx_Packet.payload[_index + 5] = 0;
+    _WHAT_Tx_Packet.payload[_index + 1] = 0xFF;   // endpoint-command: none (escape-shaped, never a real entry)
+    _WHAT_Tx_Packet.payload[_index + 2] = 0xFF;   // endpoint-index: reserved
+    _WHAT_Tx_Packet.payload[_index + 3] = 0xFF; _WHAT_Tx_Packet.payload[_index + 4] = 0xFF;
+    _WHAT_Tx_Packet.payload[_index + 5] = 0; _WHAT_Tx_Packet.payload[_index + 6] = 0;
     // End marker carries the counts (Dec 12, 2026): channel byte =
     // entries in use, flags byte = table capacity. A reader can now
     // KNOW a dump is complete (heard used-count entries + marker)
     // instead of needing two identical dumps to agree, and can repair
     // a short dump by asking for just the missing entry numbers.
-    _WHAT_Tx_Packet.payload[_index + 6] = _LinkUsedCount();
-    _WHAT_Tx_Packet.payload[_index + 7] = _linkCount;
+    _WHAT_Tx_Packet.payload[_index + 7] = _LinkUsedCount();
+    _WHAT_Tx_Packet.payload[_index + 8] = _linkCount;
   }
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
-static void Rx_GET_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+static void Rx_GET_LINK_ENTRY_04(WHAT_Packet _pkt, uint8_t _index)
 { // Index convention (bench catch Dec 12, 2026): _index points at the
   // block-length byte; a two-byte MID occupies _index+1/+2, so link
   // service data starts at _index+3. The experiment rewrite read data
@@ -806,39 +846,42 @@ static void _LinkDumpCheck(void)
   if (!_linkDumpActive || ((long)(millis() - _linkDumpAt) < 0)) return;
   if (!_linkDumpSingle)
     while ((_linkDumpNext < _linkCount) && (_linkEntries[_linkDumpNext].source == 0xFFFF)) _linkDumpNext++;
-  Tx_REPLY_LINK_ENTRY_03(_linkDumpTo, _linkDumpNext);
+  Tx_REPLY_LINK_ENTRY_0C(_linkDumpTo, _linkDumpNext);
   if (_linkDumpNext >= _linkCount) { _linkDumpActive = false; return; }
   _linkDumpNext = _linkDumpSingle ? _linkCount : _linkDumpNext + 1;   // Single ask: marker next.
   _linkDumpAt = millis() + LINK_REPLY_SPACING_MS;
 }
-void Tx_SET_LINK_ENTRY_03(uint16_t _destination, uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
+void Tx_SET_LINK_ENTRY_0C(uint16_t _destination, uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
   WHAT_Packet _WHAT_Tx_Packet;
-  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_LINK_ENTRY_03, 12);
+  // Total 13 = payload length byte + 12-byte block (suffix _0C).
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, SET_LINK_ENTRY_0C, 13);
   _WHAT_Tx_Packet.payload[_index + 0] = _entry;
-  _WHAT_Tx_Packet.payload[_index + 1] = _output;
-  _WHAT_Tx_Packet.payload[_index + 2] = _source & 0xFF;
-  _WHAT_Tx_Packet.payload[_index + 3] = _source >> 8;
-  _WHAT_Tx_Packet.payload[_index + 4] = _command & 0xFF;
-  _WHAT_Tx_Packet.payload[_index + 5] = _command >> 8;
-  _WHAT_Tx_Packet.payload[_index + 6] = _channel;
-  _WHAT_Tx_Packet.payload[_index + 7] = _flags;
+  _WHAT_Tx_Packet.payload[_index + 1] = _endpointCommand;
+  _WHAT_Tx_Packet.payload[_index + 2] = _endpointIndex;
+  _WHAT_Tx_Packet.payload[_index + 3] = _source & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 4] = _source >> 8;
+  _WHAT_Tx_Packet.payload[_index + 5] = _command & 0xFF;
+  _WHAT_Tx_Packet.payload[_index + 6] = _command >> 8;
+  _WHAT_Tx_Packet.payload[_index + 7] = _channel;
+  _WHAT_Tx_Packet.payload[_index + 8] = _flags;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
-static void Rx_REPLY_LINK_ENTRY_03(WHAT_Packet _pkt, uint8_t _index)
+static void Rx_REPLY_LINK_ENTRY_0C(WHAT_Packet _pkt, uint8_t _index)
 {
   #ifdef LINK_MONITOR
   Serial.print(F("LinkReply entry ")); Serial.print(_pkt.payload[_index + 3]);
-  Serial.print(F(" out ")); Serial.print(_pkt.payload[_index + 4]);
-  Serial.print(F(" src ")); Serial.println(_pkt.payload[_index + 5] | (_pkt.payload[_index + 6] << 8), HEX);
+  Serial.print(F(" epCmd ")); Serial.print(_pkt.payload[_index + 4], HEX);
+  Serial.print(F(" epIdx ")); Serial.print(_pkt.payload[_index + 5]);
+  Serial.print(F(" src ")); Serial.println(_pkt.payload[_index + 6] | (_pkt.payload[_index + 7] << 8), HEX);
   #else
   (void)_pkt; (void)_index;
   #endif
 }
-void Tx_GET_LINK_ENTRY_03(uint16_t _destination, uint8_t _selector)
+void Tx_GET_LINK_ENTRY_04(uint16_t _destination, uint8_t _selector)
 {
   WHAT_Packet _WHAT_Tx_Packet;
-  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_03, 5);
+  uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_LINK_ENTRY_04, 5);
   _WHAT_Tx_Packet.payload[_index + 0] = _selector;
   WHAT_TransmitPacket(_WHAT_Tx_Packet);
 }
@@ -1146,7 +1189,7 @@ void WHAT_begin(void)
   //digitalWrite(b_GREEN_RGB_PIN,HIGH);
   //digitalWrite(b_BLUE_RGB_PIN,HIGH);
   #ifdef ARDUINO_ARCH_ESP32
-  EEPROM.begin(512);   // ESP32 EEPROM emulation must be sized before first use (WHAT's map ends near 0x11C; 512 covers it). AVR needs no begin.
+  EEPROM.begin(1024);   // ESP32 EEPROM emulation must be sized before first use (grew 512 -> 1024 Dec 28, 2026: the 8-byte endpoint-command link table lives at 0x200..0x308; identity/whoami/counter/security blocks below 0x200 unmoved). AVR needs no begin.
   #endif
   WHAT_EEPROM();  // restore any WHAT parameters from EEPROM (Source address/PANID, etc...)
   WHAT_SecurityLoad();
@@ -1197,57 +1240,57 @@ void WHAT_begin(void)
       {NETWORK_HEARTBEAT_03, &Rx_NETWORK_HEARTBEAT_03},
       {NETWORK_ALLOW_PREEMIE_04, &Rx_NETWORK_ALLOW_PREEMIE_04},
       {0xFFFF, &holdingFunction},
-      {CMD_TMPTR_04, &Rx_FamilyByte},
-      {CMD_AI_07, &Rx_FamilyByte},
-      {CMD_DI_04, &Rx_FamilyByte},
-      {CMD_DO_04, &Rx_FamilyByte},
-      {CMD_LED_04, &Rx_FamilyByte},
-      {CMD_RGB_05, &Rx_FamilyByte},
-      {CMD_FET_LOW_04, &Rx_FamilyByte},
-      {CMD_FET_HI_04, &Rx_FamilyByte},
-      {CMD_TRIAC_04, &Rx_FamilyByte},
-      {CMD_PWM_04, &Rx_FamilyByte},
-      {CMD_DISP_04, &Rx_FamilyByte},
-      {REPLY_TMPTR_04, &Rx_FamilyByte},
-      {REPLY_AI_07, &Rx_FamilyByte},
-      {REPLY_DI_04, &Rx_FamilyByte},
-      {REPLY_DO_04, &Rx_FamilyByte},
-      {REPLY_LED_04, &Rx_FamilyByte},
-      {REPLY_RGB_05, &Rx_FamilyByte},
-      {REPLY_FET_LOW_04, &Rx_FamilyByte},
-      {REPLY_FET_HI_04, &Rx_FamilyByte},
-      {REPLY_TRIAC_04, &Rx_FamilyByte},
-      {REPLY_PWM_04, &Rx_FamilyByte},
-      {REPLY_DISP_04, &Rx_FamilyByte},
-      {VCMD_TMPTR_04, &Rx_FamilyByte},
-      {VCMD_AI_04, &Rx_FamilyByte},
-      {VCMD_DI_04, &Rx_FamilyByte},
-      {VCMD_DO_04, &Rx_FamilyByte},
-      {VCMD_LED_04, &Rx_FamilyByte},
-      {VCMD_RGB_05, &Rx_FamilyByte},
-      {VCMD_FET_LOW_04, &Rx_FamilyByte},
-      {VCMD_FET_HI_04, &Rx_FamilyByte},
-      {VCMD_TRIAC_04, &Rx_FamilyByte},
-      {VCMD_PWM_04, &Rx_FamilyByte},
-      {VCMD_DISP_04, &Rx_FamilyByte},
-      {VREPLY_TMPTR_04, &Rx_FamilyByte},
-      {VREPLY_AI_04, &Rx_FamilyByte},
-      {VREPLY_DI_04, &Rx_FamilyByte},
-      {VREPLY_DO_04, &Rx_FamilyByte},
-      {VREPLY_LED_04, &Rx_FamilyByte},
-      {VREPLY_RGB_05, &Rx_FamilyByte},
-      {VREPLY_FET_LOW_04, &Rx_FamilyByte},
-      {VREPLY_FET_HI_04, &Rx_FamilyByte},
-      {VREPLY_TRIAC_04, &Rx_FamilyByte},
-      {VREPLY_PWM_04, &Rx_FamilyByte},
-      {VREPLY_DISP_04, &Rx_FamilyByte},
+      {CMD_PHYS_TMPTR_04, &Rx_FamilyByte},
+      {CMD_PHYS_AI_07, &Rx_FamilyByte},
+      {CMD_PHYS_DI_04, &Rx_FamilyByte},
+      {CMD_PHYS_DO_04, &Rx_FamilyByte},
+      {CMD_PHYS_LED_04, &Rx_FamilyByte},
+      {CMD_PHYS_RGB_05, &Rx_FamilyByte},
+      {CMD_PHYS_FET_LOW_04, &Rx_FamilyByte},
+      {CMD_PHYS_FET_HI_04, &Rx_FamilyByte},
+      {CMD_PHYS_TRIAC_04, &Rx_FamilyByte},
+      {CMD_PHYS_PWM_04, &Rx_FamilyByte},
+      {CMD_PHYS_DISP_04, &Rx_FamilyByte},
+      {RPLY_PHYS_TMPTR_04, &Rx_FamilyByte},
+      {RPLY_PHYS_AI_07, &Rx_FamilyByte},
+      {RPLY_PHYS_DI_04, &Rx_FamilyByte},
+      {RPLY_PHYS_DO_04, &Rx_FamilyByte},
+      {RPLY_PHYS_LED_04, &Rx_FamilyByte},
+      {RPLY_PHYS_RGB_05, &Rx_FamilyByte},
+      {RPLY_PHYS_FET_LOW_04, &Rx_FamilyByte},
+      {RPLY_PHYS_FET_HI_04, &Rx_FamilyByte},
+      {RPLY_PHYS_TRIAC_04, &Rx_FamilyByte},
+      {RPLY_PHYS_PWM_04, &Rx_FamilyByte},
+      {RPLY_PHYS_DISP_04, &Rx_FamilyByte},
+      {CMD_VIRT_TMPTR_04, &Rx_FamilyByte},
+      {CMD_VIRT_AI_04, &Rx_FamilyByte},
+      {CMD_VIRT_DI_04, &Rx_FamilyByte},
+      {CMD_VIRT_DO_04, &Rx_FamilyByte},
+      {CMD_VIRT_LED_04, &Rx_FamilyByte},
+      {CMD_VIRT_RGB_05, &Rx_FamilyByte},
+      {CMD_VIRT_FET_LOW_04, &Rx_FamilyByte},
+      {CMD_VIRT_FET_HI_04, &Rx_FamilyByte},
+      {CMD_VIRT_TRIAC_04, &Rx_FamilyByte},
+      {CMD_VIRT_PWM_04, &Rx_FamilyByte},
+      {CMD_VIRT_DISP_04, &Rx_FamilyByte},
+      {RPLY_VIRT_TMPTR_04, &Rx_FamilyByte},
+      {RPLY_VIRT_AI_04, &Rx_FamilyByte},
+      {RPLY_VIRT_DI_04, &Rx_FamilyByte},
+      {RPLY_VIRT_DO_04, &Rx_FamilyByte},
+      {RPLY_VIRT_LED_04, &Rx_FamilyByte},
+      {RPLY_VIRT_RGB_05, &Rx_FamilyByte},
+      {RPLY_VIRT_FET_LOW_04, &Rx_FamilyByte},
+      {RPLY_VIRT_FET_HI_04, &Rx_FamilyByte},
+      {RPLY_VIRT_TRIAC_04, &Rx_FamilyByte},
+      {RPLY_VIRT_PWM_04, &Rx_FamilyByte},
+      {RPLY_VIRT_DISP_04, &Rx_FamilyByte},
       {GOODMORNING_02, &Rx_NamedCommand},
       {GOODNIGHT_02, &Rx_NamedCommand},
       {I_ARRIVEDHOME_02, &Rx_NamedCommand},
       {I_LEAVINGHOME_02, &Rx_NamedCommand},
-      {SET_LINK_ENTRY_03, &Rx_SET_LINK_ENTRY_03},
-      {GET_LINK_ENTRY_03, &Rx_GET_LINK_ENTRY_03},
-      {REPLY_LINK_ENTRY_03, &Rx_REPLY_LINK_ENTRY_03},
+      {SET_LINK_ENTRY_0C, &Rx_SET_LINK_ENTRY_0C},
+      {GET_LINK_ENTRY_04, &Rx_GET_LINK_ENTRY_04},
+      {REPLY_LINK_ENTRY_0C, &Rx_REPLY_LINK_ENTRY_0C},
       {FORGET_ADDRESS_03, &Rx_FORGET_ADDRESS_03},
       {SECURITY_KEY_GIVE_03, &Rx_SECURITY_KEY_GIVE_03},
       {ADOPTION_ANNOUNCE_03, &Rx_ADOPTION_ANNOUNCE_03},
@@ -1733,10 +1776,10 @@ void WHAT_RepeatCheck(void)
 // way). Wrap is plain 16-bit: freshness compares signed difference,
 // so 0 after 65535 is +1, fresh. First boot (no magic/checksum)
 // seeds from the random pool and stores the next epoch.
-// EEPROM block at 0x1F0: 'C','1', base lo, base hi, xor checksum -
-// past the 32-entry link table (0x101 + 8 + 32*7 = 0x1E9), inside
-// the 512-byte ESP32 emulation and Nano EEPROM alike. An app that
-// relocates/grows its link table past 0x1F0 must move this too.
+// EEPROM block at 0x1F0: 'C','1', base lo, base hi, xor checksum.
+// UNMOVED by the Dec 28, 2026 endpoint-command ruling: the link table
+// (8-byte entries, 264 bytes with header) moved to 0x200 instead of
+// running over this block, and the ESP32 emulation grew to 1024.
 #define WHAT_COUNTER_EEPROM_LOCATION 0x1F0
 #define WHAT_COUNTER_EPOCH 1024
 #define WHAT_COUNTER_BLOCK_BYTES 5
@@ -1879,7 +1922,7 @@ static bool WHAT_CounterFresh(WHAT_Packet &_pkt)
     uint16_t _mid = _pkt.payload[2];
     if (_mid > 0xEF) _mid = (_mid << 8) | _pkt.payload[3];
     bool _staleSuppress = (_mid < 0xF000) ||  // Legacy data + named commands.
-      (_mid == SET_LINK_ENTRY_03) || (_mid == GET_LINK_ENTRY_03) ||
+      (_mid == SET_LINK_ENTRY_0C) || (_mid == GET_LINK_ENTRY_04) ||
       (_mid == SET_WHOAMI_03) || (_mid == GET_IDENTITY_03) ||
       (_mid == GET_LOST_CHILDREN_03) || (_mid == REQUEST_FULL_LINK_03) ||
       (_mid == ACCEPT_FULL_LINK_03) || (_mid == REMOVE_FULL_LINK_03) ||
@@ -1905,7 +1948,7 @@ static bool WHAT_CounterFresh(WHAT_Packet &_pkt)
 // never a latchkey. Keep-address adoption is not originated here:
 // that needs old-parent signed release (unbuilt, see report).
 // EEPROM 0x1F5: 'S','1', epoch lo/hi, key 4B, xor - past counter
-// block 0x1F0..0x1F4, inside 512B. Mix32 is the only crypto (32-bit
+// block 0x1F0..0x1F4, unmoved Dec 28, 2026. Mix32 is the only crypto (32-bit
 // key/proof: deterrent + authority naming, not strong secrecy).
 #define WHAT_SECURITY_EEPROM_LOCATION 0x1F5
 static uint32_t _st_SecurityKey = 0;
@@ -2314,9 +2357,15 @@ void WHAT_PayloadHandler(void)
     while (_index < (_length - 1))
     { // Read the first command from the packet.
       uint8_t _NumBytes = gblQueues.rxPacket.payload[_index];  // each command starts with its total data length.
+      if (_NumBytes < 2) { Serial.println(F("Rx: zero/short block length - packet dropped")); break; }   // A 0 length would spin this loop forever; skip the packet whole.
       //Serial.print("_NumBytes:");Serial.println(_NumBytes);
       //uint16_t _thisMessageID = (gblQueues.rxPacket.payload[_index + 1] *0x100) + gblQueues.rxPacket.payload[_index + 2]; // Message IDs uniquely identify message contents
       uint16_t _thisMessageID = gblQueues.rxPacket.payload[_index + 1]; // Message IDs uniquely identify message contents
+      // ESCAPE LAW (Gary, Dec 28, 2026): a command byte greater than
+      // 0xEF means another command byte follows - F0/F1/F2/F3/FA/FB/FE
+      // page commands dispatch here as 2-byte MIDs. A further escaped
+      // byte has no registry seat yet and its block is skipped whole
+      // by the block-length advance below, never misread as data.
       if (_thisMessageID > 0xEF) {
         _thisMessageID = _thisMessageID * 0x100 + gblQueues.rxPacket.payload[_index + 2];
       }
@@ -2677,11 +2726,11 @@ void WHAT_TransmitPacket (WHAT_Packet _WHAT_Tx_Packet)
 // (2 address + 4 latchkey + 1 relation) = 98 bytes (REBUILD step 2a, Dec 8, 2026: Security field removed from the child record). If the child
 // record layout ever changes size, this number must change with it.
 #define EEPROM_LINK_LOCATION (_EEPROM_Child_LOCATION + 98)   // == WHAT_EEPROM_LINK_LOCATION (0x74) in WHAT.h - the app link table block, reserved in the library map (experiment Dec 12, 2026).
-// PER-OUTPUT LINK TABLE (Nov 27, 2026): the block at EEPROM_LINK_LOCATION
-// now holds the link ENTRY table, not the old peer list: a 2-byte magic
-// (WHAT_LINK_ENTRY_MAGIC1/2 in z_WHAT_FullLink.h) followed by
-// WHAT_MAX_LINK_ENTRIES x 7 bytes (output, source, command, channel,
-// flags) = 114 bytes total, spanning 0x74..0xE5. NOTE for Step 2: the
+// LINK TABLE EEPROM MAP: the block at EEPROM_LINK_LOCATION (0x74) is
+// the RETIRED legacy table area, kept reserved so the whoami block
+// after it never moves. The active endpoint-command table (header +
+// 32 x 8-byte entries) lives at 0x200 (WHAT_EEPROM_LINK_LOCATION in
+// WHAT.h, Dec 28, 2026); old-format tables clear stale at boot. NOTE: the
 // send-counter block once planned at 0xB0 now falls INSIDE this span -
 // it must be placed after the WHOAMI block (EEPROM_WHOAMI_LOCATION + 27).
 // IDENTITY (Dec 1, 2026; rebuild step 2b, Dec 8, 2026): the WHOAMI block sits
@@ -2961,7 +3010,7 @@ void Tx_GET_IDENTITY_03 (uint16_t _destination, uint8_t _selector)
   // The asking half, for configurator apps: _destination is one unit, or
   // 0xFFFF to census every member; _selector is the parts mask (1
   // abilities, 2 whoami, 3 both). Byte count: 1 data byte after a 2-byte
-  // MID; block 4; total 5 - the same arithmetic as Tx_GET_LINK_ENTRY_03.
+  // MID; block 4; total 5 - the same arithmetic as Tx_GET_LINK_ENTRY_04.
   WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
   uint8_t _index = WHAT_TxStart(_WHAT_Tx_Packet, true, _destination, mySourceAddress, GET_IDENTITY_03, 5);
   _WHAT_Tx_Packet.payload[_index++] = _selector;
