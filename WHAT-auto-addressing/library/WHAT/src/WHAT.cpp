@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26122805   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26122806   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4016,7 +4016,10 @@ void WHAT_StateCheck(void)
         if (gblMailbox.networkButton == HIGH) // Button is active high
         {
           gblScratch.timer1 = millis() + 100;  // NETWORK button must be held for at least this long.
-          gblScratch.timer2 = millis()+ 10000; // NETWORK button must be released and re-pressed before this time expires.
+          // Gary Dec 28, 2026: the 10 s re-press window (timer2) does
+          // NOT start here. The second window never starts before the
+          // first (the hold) ends - timer2 is armed on release, in
+          // WHAT_RESET_PREMIE_PENDING below.
           gblMailbox.networkState = WHAT_RESET_PREMIE_INITIATED;  // Have the network light reflect the potential PREEMIE reset status.
           #ifdef CHILD_MONITOR
             WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
@@ -4103,18 +4106,13 @@ void WHAT_StateCheck(void)
           default_case = false;  // Used to verify that one of the cases executed.
       // Minimum press time established... the button must now be RELEASED before continuing.
       if (gblMailbox.networkButton == HIGH) // Button is active high
-      { // ensure max timer has not been exceeded while the button is being held.
-       if(gblScratch.timer2 <= millis() )
-        { // Button was never released.
-          // The network button is not functioning properly.
-          #ifdef CHILD_MONITOR
-            Serial.println(F("button never released"));
-            #endif
-           gblMailbox.networkState = WHAT_PRE_NETWORK_ERROR;  //
-        }
+      { // Still holding: no expiry runs during the hold (Gary,
+        // Dec 28, 2026 - the second window starts when this one ends).
       }
       else
-      { // the button was release before the timer expired.  Now it must be pressed again to restore the preemie.
+      { // Released: NOW the 10 s re-press window starts. It must be
+        // pressed again within it to restore the preemie.
+           gblScratch.timer2 = millis() + 10000;
            gblMailbox.networkState = WHAT_RESET_PREMIE_AWAITING_ACTIVATION;
         #ifdef CHILD_MONITOR
          WHAT_MonState();   // SIZE (Nov 29, 2026): state name from the shared table (was a per-site string).
