@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26122804   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint, validator refuses all.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint, validator refuses all.   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -419,7 +419,7 @@ void Bridge_RunLine(char *_line, bool _overflow)
   // The message must carry its own consistent lengths - byte 0 is
   // the total (counting itself), byte 1 is total - 1. A message
   // that disagrees with itself does not go on the air.
-  if (_n < 4 || _bytes[0] != _n || _bytes[1] != _n - 1) { Serial.println(F("ERR")); return; }
+  if (_n < 3 || _bytes[0] != _n || _bytes[1] != _n - 1) { Serial.println(F("ERR")); return; }
   // Transmit the payload verbatim, as a data frame from this unit.
   // The destination is envelope (see the file header); the payload
   // is byte-for-byte the on-wire message the PC composed.
