@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122812   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122813   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -744,6 +744,15 @@ void Loop_Service(void) {
 // No aura here, so no entry is ever an aura entry; the helper keeps
 // the tile scans identical to DisplayMini.
 static bool isAuraEntry(uint8_t, uint8_t, uint16_t, uint8_t) { return false; }
+
+// Named commands (0x00..0x08) are words, not ability families:
+// source FFFE (ANY) must never reach the glass (Gary, Dec 28, 2026).
+static bool isNamedCommand(uint16_t c){ return c <= ARRIVE_FROM_VACATION_02; }
+static const char *namedCommandName(uint16_t c){
+  static const char *names[] = {"Good Morning","Goodnight","I Arrived","I'm Leaving",
+    "Everyone Leaving","Away X Hours","Away X Days","Leave Vacation","Arrive Vacation"};
+  return isNamedCommand(c) ? names[c] : "";
+}
 bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
   // Tiles are CMD_VIRT_DISP_04 (AA) index 1..8: Tile1.1 = AA/1.
@@ -764,10 +773,14 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     tile.bound = true;
     tile.boundCommand = _command;
     tile.lastHeardMs = millis();      // freshness: every match refreshes
-    uint8_t ability = WHAT_CMD_ABILITY(_command);
+    bool isNamed = isNamedCommand(_command);
+    uint8_t ability = isNamed ? 0xFF : WHAT_CMD_ABILITY(_command);
     bool isReply = ((_command >> 4) == 0x8) || ((_command >> 4) == 0xB);
     bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
                      (_command == CMD_VIRT_AI_04) || (_command == RPLY_VIRT_AI_04);
+    if (isNamed) {   // seen=100, inverted entry delivers 0: sync press to actual
+      tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tile.sendValue = tile.actualValue;
+    }
     if (isReply && (isPercent || ability == ABILITY_DI || ability == ABILITY_DO ||
                     ability == ABILITY_LED || ability == ABILITY_FET_LOW ||
                     ability == ABILITY_FET_HI || ability == ABILITY_DISP)) {
@@ -780,7 +793,10 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       tile.haveActual = true;
       tile.sendValue = tile.actualValue;
     }
-    if (ability == ABILITY_TMPTR) {
+    if (isNamed) {
+      snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
+      tile.lastNumeric = (int)_value;
+    } else if (ability == ABILITY_TMPTR) {
       snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
       tile.lastNumeric = (int)(int8_t)_value;
     } else if (_command == CMD_PHYS_AI_07 || _command == RPLY_PHYS_AI_07) {
@@ -906,7 +922,7 @@ void Loop_NameAsk(void) {
   if (now - lastAskMs < 700) return;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     uint16_t src = appLinkTable[e].source;
-    if (src == 0xFFFF || appLinkTable[e].endpointCommand != CMD_VIRT_DISP_04 ||
+    if (src == 0xFFFF || src == 0xFFFE || appLinkTable[e].endpointCommand != CMD_VIRT_DISP_04 ||
         appLinkTable[e].endpointIndex < 1 ||
         appLinkTable[e].endpointIndex > TILE_PAGES * 4 ||
         isAuraEntry(appLinkTable[e].endpointCommand, appLinkTable[e].endpointIndex,
@@ -937,28 +953,47 @@ void Loop_NameAsk(void) {
 // shows live without reboot.
 void refreshTileBindings(void)
 {
+  static uint16_t prevSrc[TILE_PAGES*4], prevCmd[TILE_PAGES*4], prevCmd2[TILE_PAGES*4];
+  static uint8_t prevChan[TILE_PAGES*4];
   for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
-    bool found = false;
+    bool found = false; char wantName[28] = ""; char wantSub[12] = "";
+    uint16_t sigSrc = 0xFFFF, sigCmd = 0, sigCmd2 = 0xFFFF; uint8_t sigChan = 0;
     for (int e = 0; e < APP_LINK_ENTRIES; e++) {
       WHAT_LinkEntry &en = appLinkTable[e];
-      if (en.endpointCommand == CMD_VIRT_DISP_04 && en.endpointIndex == ti + 1 &&
-          en.source != 0xFFFF &&
-          !isAuraEntry(en.endpointCommand, en.endpointIndex, en.command, en.channel)) {
+      if (en.endpointCommand != CMD_VIRT_DISP_04 || en.endpointIndex != ti + 1 ||
+          en.source == 0xFFFF ||
+          isAuraEntry(en.endpointCommand, en.endpointIndex, en.command, en.channel)) continue;
+      if (!found) {
+        found = true; sigSrc = en.source; sigCmd = en.command; sigChan = en.channel;
         tiles[ti].boundCommand = en.command;
-        if (!tiles[ti].bound) {
-          const char *nm = cachedName(en.source);
-          if (nm) snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", nm);
-          else snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
-          snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
-          snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
-          tiles[ti].lastHeardMs = 0;
-          Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n", ti, en.source, en.command, en.channel);
+        if (isNamedCommand(en.command)) {
+          snprintf(wantName, sizeof(wantName), "%s", namedCommandName(en.command));
+          wantSub[0] = 0;   // no ch1: channel is meaningless for named words
+        } else {
+          const char *nm = (en.source == 0xFFFE) ? nullptr : cachedName(en.source);
+          if (nm) snprintf(wantName, sizeof(wantName), "%s", nm);
+          else if (en.source == 0xFFFE) snprintf(wantName, sizeof(wantName), "Any Source");
+          else snprintf(wantName, sizeof(wantName), "%04X", en.source);
+          snprintf(wantSub, sizeof(wantSub), "ch%u", en.channel);
         }
-        found = true;
-        break;
+      } else if (isNamedCommand(en.command) && sigCmd2 == 0xFFFF) {
+        sigCmd2 = en.command;   // second named word (e.g. Goodnight) on line 2
+        snprintf(wantSub, sizeof(wantSub), "%s", namedCommandName(en.command));
       }
     }
     if (!found) tiles[ti].boundCommand = 0;
+    bool sigChanged = (sigSrc != prevSrc[ti] || sigCmd != prevCmd[ti] ||
+                       sigCmd2 != prevCmd2[ti] || sigChan != prevChan[ti]);
+    if (found && (!tiles[ti].bound || sigChanged)) {
+      snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");   // grey until heard
+      tiles[ti].lastHeardMs = 0; tiles[ti].haveActual = false;
+      Serial.printf("tile %d bound <- %04X cmd %02X ch %u (%s)\n", ti, sigSrc, sigCmd, sigChan, wantName);
+    }
+    if (found && (strcmp(tiles[ti].name, wantName) || strcmp(tiles[ti].sub, wantSub))) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", wantName);
+      snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "%s", wantSub);
+      if (screenOn && page == ti / 4) Show_tile(ti % 4);
+    }
     if (!found && tiles[ti].bound) {
       snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
       tiles[ti].sub[0] = 0;
@@ -966,6 +1001,7 @@ void refreshTileBindings(void)
       tiles[ti].lastHeardMs = 0;
       Serial.printf("tile %d unbound\n", ti);
     }
+    prevSrc[ti]=sigSrc; prevCmd[ti]=sigCmd; prevCmd2[ti]=sigCmd2; prevChan[ti]=sigChan;
     if (found != tiles[ti].bound) {
       tiles[ti].bound = found;
       if (screenOn && page == ti / 4) Show_tile(ti % 4);
