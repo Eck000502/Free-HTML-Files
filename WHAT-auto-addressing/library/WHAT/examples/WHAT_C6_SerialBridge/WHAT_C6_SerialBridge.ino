@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26122803   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint, validator refuses all.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26122804   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint, validator refuses all.   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
 // bridge, ported from the Nano WHAT_SerialBridge (now archived) to
@@ -33,7 +33,7 @@
 #define WHAT_COUNT_TRIAC    0
 #define WHAT_COUNT_PWM      0
 #define WHAT_COUNT_DISP     0
-#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // No named-command routines; the configurator hard-gates Add Command for this device.
+#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Bridge BROADCASTS named commands via configurator Virtual Output; it has no bindable outputs, so it responds to none and Add Command stays grey here (Dec 28, 2026).
 
 // ***************************
 // TableOfContents:
