@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -17,7 +17,7 @@
 // board, and an EXAMPLE of the declared/undeclared split (Gary's
 // design, Dec 26, 2026):
 //   Page 1 "Tiles"    - DECLARED. DISP 1 = one page of four
-//     generic monitor tiles, virtual endpoints 1..4, bindable in the
+//     generic monitor tiles, virtual endpoints 0x41..0x44, bindable in the
 //     configurator, grey "Not Bound" until bound, honored as
 //     monitors if bound. This is the WHAT-convention page.
 //   Page 2 "Range"    - UNDECLARED app page. Normal page
@@ -109,8 +109,8 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 
 // TOC Declaration
 // WHAT this app declares, and what it deliberately does not:
-//   RGB 1   - endpoint 3, the aura. Bind to COM5 Color Light 1.
-//   DISP 1  - page 1, four generic tiles, virtual endpoints 1..4.
+//   RGB 1   - physical endpoint 3, the aura. Bind to COM5 Color Light 1.
+//   DISP 1  - page 1, four generic tiles, virtual endpoints 0x41..0x44.
 //   Page 2 (Range instrument) and page 3 (Settings) declare
 //   NOTHING. Their tiles are app outputs; no link entry may
 //   name them, and the validator below refuses any endpoint
@@ -161,11 +161,14 @@ int btn_hitTest(int tx, int ty) {
 }
 
 // TOC Range state
-// Endpoints (configurator numbering, Gary Dec 22-23, 2026):
-// RGB aura = physical endpoint 3, tiles virtual endpoints from 1 (Dec 28, 2026).
+// Endpoints (Gary, Dec 28, 2026): byte top2 bits = space (00 physical,
+// 01 virtual, 10 Expansion1, 11 Expansion2), low6 = index 1-63, 0 = none.
+// RGB aura = physical space index 3 (stays 3); tiles = virtual space
+// indices 1..4. This app declares no primary bank, so endpoint 3 here
+// is RGB only (the Range app's primary-3/RGB-3 overlap does not arise).
 #define APP_LINK_ENTRIES 32
-#define RGB_ENDPOINT (NUM_OUTPUTS + 0)        // 3: "RGB 1"
-#define TILE_ENDPOINT_BASE 1  // Virtual endpoints 1..4: "Tile 1.1".."Tile 1.4" (Dec 28, 2026; aura physical endpoint 3 separate space)
+#define RGB_ENDPOINT 3              // Physical space index 3: "RGB 1", the aura.
+#define TILE_ENDPOINT_BASE 0x41     // Virtual space index 1: tiles 0x41..0x44, "Tile 1.1".."Tile 1.4".
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 
 // Page 1 generic monitor tiles (declared DISP 1).
@@ -184,7 +187,7 @@ MonitorTile tiles[4] = {
 };
 
 // Page 2 RGB output tile (undeclared; paints the RGB 1 stream).
-bool rgbBound = false;             // an entry names endpoint 3
+bool rgbBound = false;             // an entry names physical endpoint 3 (RGB)
 uint16_t rgbColor565 = 0;          // last color heard
 bool rgbHaveColor = false;
 unsigned long rgbLastHeardMs = 0;  // 0 = never
@@ -413,7 +416,7 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t
   if ((_output == RGB_ENDPOINT) && WHAT_CMD_IS_FAMILY(_command) &&
       (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1))
     return true;
-  // Declared tiles 1.1..1.4: monitor families, same as DisplayMini.
+  // Declared tiles 1.1..1.4 (virtual endpoints 0x41..0x44): monitor families.
   if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
     return WHAT_CMD_IS_FAMILY(_command);   // Any ability family, physical/virtual cmd/reply.
   }
