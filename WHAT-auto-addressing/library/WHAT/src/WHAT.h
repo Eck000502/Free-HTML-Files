@@ -35,7 +35,7 @@
 // broadcast; a receiver acts only on its own explicit entries.
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 16  // Explicit output endpoints (Dec 11, 2026): primary outputs 0..NUM_OUTPUTS-1, then app endpoints such as LED/RGB appended by the app abilities builder.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 255  // Endpoint full byte 0-254, 255 = none (Gary, Dec 28, 2026). App-owned spaces corralled by abilities.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
@@ -857,7 +857,7 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // wants no link meaning carries no table at all.)
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 16  // Explicit output endpoints (Dec 11, 2026): primary outputs 0..NUM_OUTPUTS-1, then app endpoints such as LED/RGB appended by the app abilities builder.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 255  // Endpoint full byte 0-254, 255 = none (Gary, Dec 28, 2026). App-owned spaces corralled by abilities.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 // Reserved EEPROM block for the app link table: 2 magic bytes +
