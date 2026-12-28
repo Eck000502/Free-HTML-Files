@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26122801   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026).
+#define WHAT_SOFTWARE_VERSION 26122802   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint spaces - top2 bits space (00 physical/01 virtual/10 Expansion1/11 Expansion2), low6 index 1-63, 0=none, primary bank 1..NUM_OUTPUTS, virtual tiles 0x41.., physical RGB stays 3 (Gary, Dec 28, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -35,7 +35,20 @@
 // broadcast; a receiver acts only on its own explicit entries.
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 255  // Endpoint full byte 0-254, 255 = none (Gary, Dec 28, 2026). App-owned spaces corralled by abilities.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 63  // Max endpoint INDEX per space (Gary, Dec 28, 2026): endpoint byte top 2 bits = space, low 6 bits = index 1-63, index 0 = none in every space. 4 spaces x 63 = 252 addressable; 0xFF stays blank-entry (see scorpion note below).
+// Endpoint spaces (Gary, Dec 28, 2026): 00 physical, 01 virtual,
+// 10 Expansion1, 11 Expansion2. Primary bank = physical 1..NUM_OUTPUTS
+// (was 0..NUM_OUTPUTS-1; index 0 is now invalid everywhere). Virtual
+// tiles start at 0x41. Physical aura/RGB stays endpoint 3.
+// SCORPION (filed, Gary's next ruling): 0xFF is both blank-entry and
+// Expansion2 index 63, so that one index is unusable until ruled on.
+#define WHAT_EP_SPACE_PHYSICAL   0x00
+#define WHAT_EP_SPACE_VIRTUAL    0x40
+#define WHAT_EP_SPACE_EXPANSION1 0x80
+#define WHAT_EP_SPACE_EXPANSION2 0xC0
+#define WHAT_EP_SPACE(ep)   ((ep) & 0xC0)
+#define WHAT_EP_INDEX(ep)   ((ep) & 0x3F)
+#define WHAT_ENDPOINT(space, index) ((uint8_t)((space) | ((index) & 0x3F)))  // index must be 1-63; 0 = none.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
@@ -78,7 +91,7 @@ struct WHAT_LinkEntry
 {
   // No default member initializers: they cost a RAM template copy of
   // the whole table. The library initializes every entry at load.
-  uint8_t output;      // Which of THIS device's outputs (0-based). 0xFF = blank entry.
+  uint8_t output;      // Endpoint byte: top2 bits space, low6 index 1-63 (0 = none, invalid). 0xFF = blank entry.
   uint16_t source;     // The address this output listens to. 0xFFFF = blank entry. 0xFFFE = any source.
   uint16_t command;    // The message ID watched (e.g. CMD_PWM_04, VCMD_RGB_05).
   uint8_t channel;     // Which of the source's channels this output follows (1-based).
@@ -857,7 +870,20 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // wants no link meaning carries no table at all.)
 #define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
 #define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 255  // Endpoint full byte 0-254, 255 = none (Gary, Dec 28, 2026). App-owned spaces corralled by abilities.
+#define WHAT_MAX_OUTPUT_ENDPOINTS 63  // Max endpoint INDEX per space (Gary, Dec 28, 2026): endpoint byte top 2 bits = space, low 6 bits = index 1-63, index 0 = none in every space. 4 spaces x 63 = 252 addressable; 0xFF stays blank-entry (see scorpion note below).
+// Endpoint spaces (Gary, Dec 28, 2026): 00 physical, 01 virtual,
+// 10 Expansion1, 11 Expansion2. Primary bank = physical 1..NUM_OUTPUTS
+// (was 0..NUM_OUTPUTS-1; index 0 is now invalid everywhere). Virtual
+// tiles start at 0x41. Physical aura/RGB stays endpoint 3.
+// SCORPION (filed, Gary's next ruling): 0xFF is both blank-entry and
+// Expansion2 index 63, so that one index is unusable until ruled on.
+#define WHAT_EP_SPACE_PHYSICAL   0x00
+#define WHAT_EP_SPACE_VIRTUAL    0x40
+#define WHAT_EP_SPACE_EXPANSION1 0x80
+#define WHAT_EP_SPACE_EXPANSION2 0xC0
+#define WHAT_EP_SPACE(ep)   ((ep) & 0xC0)
+#define WHAT_EP_INDEX(ep)   ((ep) & 0x3F)
+#define WHAT_ENDPOINT(space, index) ((uint8_t)((space) | ((index) & 0x3F)))  // index must be 1-63; 0 = none.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 // Reserved EEPROM block for the app link table: 2 magic bytes +
