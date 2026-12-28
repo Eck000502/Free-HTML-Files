@@ -57,6 +57,10 @@
   .badge { display: inline-block; border: 1px solid #ccc; border-radius: 999px; padding: 0 7px; margin-left: 6px; color: #666; font-size: 12px; font-weight: 600; vertical-align: 1px; }
   .badge.heard { color: #1c7a1c; border-color: #a9cdb0; background: #eef7ef; }
   .stream-meta { color: #666; font-size: 13px; margin-top: 2px; }
+  /* Declared-but-not-heard candidates sit in their own group at the
+     bottom of the Add Link list (Gary, Dec 28, 2026): still bindable,
+     just not mixed in with streams actually heard. */
+  .candidate-group { color: #555; font-size: 14px; font-weight: 600; margin: 14px 0 2px 0; padding-top: 10px; border-top: 1px solid #ddd; }
   .vbtn { background:#fff; color:#1a1a1a; border:2px solid #bbb; min-width:130px; min-height:64px; font-size:17px; font-weight:600; }
   .vbtn.active { background:#1c7a1c; border-color:#1c7a1c; color:#fff; }
   /* Amber/Silver lamps on device cards (Gary, Dec 26, 2026): amber =
@@ -235,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122803";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122804";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1373,7 +1377,12 @@ function renderOutput(){
   // same-device entries still show above and remain removable.
   var rows = allStreams.filter(function(stream){ return stream.src !== view.addr && allowedFamilies.indexOf(stream.family) >= 0; });
   var hidden = allStreams.length - rows.length;
-  document.getElementById("addLinkList").innerHTML = rows.length ? rows.map(function(r, i){
+  // Heard streams first; declared-but-not-heard candidates grouped at
+  // the bottom under their own heading (Gary, Dec 28, 2026). They stay
+  // bindable - a binding can be stored before the stream is ever heard.
+  // Button indexes stay positions in rows (_rows), so grouping does not
+  // change which row a Follow/REMOVE click acts on.
+  function candidateRowHtml(r, i){
     var existing = entryFor(entries, function(e){
       return !(e.flags & FLAG_VALUE) && e.source === r.src && e.command === r.command && e.channel === r.channel;
     });
@@ -1394,7 +1403,19 @@ function renderOutput(){
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
       '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
       '<span class="actions">' + buttons + '</span></div>';
-  }).join("") : '<div class="hint">No compatible information is known yet — run a census, or wait for a device to broadcast it.</div>';
+  }
+  var heardRows = [], declaredRows = [];
+  rows.forEach(function(r, i){
+    if (r.evidence === "Heard" || r.heardAt) heardRows.push(candidateRowHtml(r, i));
+    else declaredRows.push(candidateRowHtml(r, i));
+  });
+  document.getElementById("addLinkList").innerHTML = rows.length ?
+    heardRows.join("") +
+    (declaredRows.length ?
+      '<div class="candidate-group">Declared but not heard yet</div>' +
+      '<div class="hint">From device abilities. These can be bound now; the value arrives when the stream is first heard.</div>' +
+      declaredRows.join("") : "")
+    : '<div class="hint">No compatible information is known yet — run a census, or wait for a device to broadcast it.</div>';
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
