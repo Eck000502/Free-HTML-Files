@@ -62,7 +62,7 @@ def resource_path(name):
     return Path(__file__).resolve().parent / name
 
 
-BRIDGE_SERVER_VERSION = "26122803"   # YYMMDD##; bump on any change here (matches configurator PAGE_BUILD)
+BRIDGE_SERVER_VERSION = "26122804"   # YYMMDD##; bump on any change here (matches configurator PAGE_BUILD)
 PAGE_FILE = resource_path("WHAT_Configurator.html")
 # Shared page config (virtual buttons/outputs) lives on the bridge
 # machine, next to the exe/script, so every browser - laptop, phone,
@@ -371,8 +371,11 @@ def validate_send(body):
     if not DST_RE.match(dst):
         return None, None, "dst must be 4 hex digits (FFFF = broadcast)"
     tokens = str(data.get("payload", "")).split()
-    if not (4 <= len(tokens) <= 28):
-        return None, None, "payload must be 4 to 28 bytes"
+    # Minimum 3: total-length byte + smallest block (len+cmd, e.g.
+    # named GOODMORNING_02 = 03 02 00). Length consistency below
+    # still rejects garbage. (Gary, Dec 28, 2026.)
+    if not (3 <= len(tokens) <= 28):
+        return None, None, "payload must be 3 to 28 bytes"
     payload = []
     for tok in tokens:
         if not BYTE_RE.match(tok):
