@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122814   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122815   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -733,6 +733,8 @@ void Loop_Service(void) {
   } else if (!down && svcFingerDown) {
     svcFingerDown = false; svcSuppressUntil = now + 500;
     if (svcPhase == 1) {
+      // Gary Dec 28, 2026: armed 10 s window starts HERE, on release -
+      // never at hold start. Library timer2 now does the same.
       svcPhase = 2; svcPhaseMs = now; svcButtonDown = false;  // release arms
       Serial.println(F("service: released - fast green blink, touch again to confirm"));
       Show_service();
