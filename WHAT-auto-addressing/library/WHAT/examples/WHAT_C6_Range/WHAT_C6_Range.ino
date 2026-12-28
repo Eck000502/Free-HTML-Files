@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122302   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -147,16 +147,16 @@ bool App_OnLinkEstablished(uint16_t _peer)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM01_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
-  _ok = WHAT_LinkAdd(APP_RGB1_ENDPOINT, _peer, CMD_COLOR00_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+  _ok = WHAT_LinkAdd(APP_RGB1_ENDPOINT, _peer, VCMD_RGB_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
   return _ok;
 }
 bool App_OnLinkRemoved(uint16_t _peer)
 {
   bool _removed = false;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _removed = WHAT_LinkRemove(_o, _peer, CMD_PWM01_04, _o + 1) || _removed;
-  _removed = WHAT_LinkRemove(APP_RGB1_ENDPOINT, _peer, CMD_COLOR00_05, 1) || _removed;
+    _removed = WHAT_LinkRemove(_o, _peer, CMD_PWM_04, _o + 1) || _removed;
+  _removed = WHAT_LinkRemove(APP_RGB1_ENDPOINT, _peer, VCMD_RGB_05, 1) || _removed;
   return _removed;
 }
 
@@ -186,9 +186,10 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t _source, uint16_t _command,
 {
   (void)_source; (void)_flags;
   if (_output < NUM_OUTPUTS)
-    return ((_command == CMD_PWM01_04) || (_command == CMD_DIG01_04)) && (_channel >= 1) && (_channel <= NUM_OUTPUTS);
+    return WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
+           (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) && (_channel >= 1) && (_channel <= 254);
   if (_output == APP_RGB1_ENDPOINT)
-    return (_command == CMD_COLOR00_05) && (_channel == 1);
+    return WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1);
   return false;
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
@@ -200,7 +201,7 @@ void App_OnLinkMatch(uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t
     // state for toggle entries); Loop_LinkApplyOutputs renders it.
     gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED = true;
   }
-  else if ((_output == APP_RGB1_ENDPOINT) && (_command == CMD_COLOR00_05))
+  else if ((_output == APP_RGB1_ENDPOINT) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB))
   {
     _rangeR = ((_value >> 11) & 0x1F) << 3;
     _rangeG = ((_value >> 5) & 0x3F) << 2;
@@ -211,22 +212,27 @@ void App_OnLinkMatch(uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t
 // TOC App directed registry
 // Destination-specific app commands, explicitly registered = the
 // gate. Unregistered directed messages are dropped by the library.
-void Rx_Directed_CMD_PWM01_04(WHAT_Packet _pkt, uint8_t _index)
+void Rx_Directed_CMD_PWM_04(WHAT_Packet _pkt, uint8_t _index)
 {
   uint8_t _channel = _pkt.payload[_index + 2];
   if ((_channel >= 1) && (_channel <= NUM_OUTPUTS))
     gblDirectedPWM[_channel - 1] = _pkt.payload[_index + 3];
   gblAppLinkFlags.f_LINK_LEGACY_PWM = true;
 }
-void Rx_Directed_CMD_DIG01_04(WHAT_Packet _pkt, uint8_t _index)
+void Rx_Directed_CMD_DI_04(WHAT_Packet _pkt, uint8_t _index)
 {
-  gblDirectedDigMask = _pkt.payload[_index + 2];
-  gblDirectedOutputs = _pkt.payload[_index + 3];
+  uint8_t _channel = _pkt.payload[_index + 2];   // Per-channel (Dec 28, 2026): no bulk mask.
+  if ((_channel >= 1) && (_channel <= NUM_OUTPUTS))
+  {
+    if (_pkt.payload[_index + 3]) gblDirectedOutputs |= (1 << (_channel - 1));
+    else gblDirectedOutputs &= ~(1 << (_channel - 1));
+    gblDirectedDigMask |= (1 << (_channel - 1));
+  }
   gblAppLinkFlags.f_LINK_LEGACY_DIG = true;
 }
 static const WHAT_AppMessage gblAppDirectedRegistry[2] = {
-  {WHAT_MSG_DIRECTED, CMD_PWM01_04, &Rx_Directed_CMD_PWM01_04},
-  {WHAT_MSG_DIRECTED, CMD_DIG01_04, &Rx_Directed_CMD_DIG01_04},
+  {WHAT_MSG_DIRECTED, CMD_PWM_04, &Rx_Directed_CMD_PWM_04},
+  {WHAT_MSG_DIRECTED, CMD_DI_04, &Rx_Directed_CMD_DI_04},
 };
 void Setup_LinkTable(void)
 {
@@ -312,7 +318,7 @@ void setup() {
   WHAT_begin();
   Serial.println("WHAT_Began");
   Serial.println(F("Virtual button (temporary): a=abandon x=replace-ready (preemie) h=help"));
-  // CMD_COLOR00_05 is a seat in this app's registry (App message registry above) - no RegisterWHATMessage in the experiment split.
+  // VCMD_RGB_05 is a seat in this app's registry (App message registry above) - no RegisterWHATMessage in the experiment split.
 
   Setup_Tmptr();
   Setup_COMM();
@@ -339,7 +345,7 @@ void loop() {
   Loop_VirtualButton();   // TEMPORARY serial virtual network button (see below).
   Loop_Network_Button_Light();    // checks the RAW button reserved for networking, and outputs the light state.
   Loop_RangeLight();
-  Loop_RangeBeacon();  // RANGE TEST: a heard CMD_COLOR paints the pixel over the network light.
+  Loop_RangeBeacon();  // RANGE TEST: a heard VCMD_RGB paints the pixel over the network light.
   Loop_WHAT(); // WHAT base - monitors and communicates
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
@@ -363,7 +369,7 @@ void loop() {
 // TOC RemoteControl setup
 void  Setup_remoteControl(void)
 {
-  // CMD_PWM01_04 and CMD_DIG01_04 are registered by the link table in
+  // CMD_PWM_04 and CMD_DI_04 are registered by the link table in
   // the base (WHAT_LinkTableBegin); this app's handlers below run as
   // the dispatch's legacy/direct path. Same as the Nano example.
   gbl_SupplyMillivolts = getSupplyMillivolts();
@@ -388,7 +394,7 @@ void Loop_LinkBenchTest(void)
 #endif
 
 // TOC FET output handlers
-void Rx_CMD_DIG01_04_FET (void)
+void Rx_CMD_DI_04_FET (void)
 {
   // Direct path, called by Loop_LinkApplyOutputs when a digital packet
   // was DIRECTED at this device; reads the staged mask/states. Same
@@ -415,7 +421,7 @@ void Rx_CMD_DIG01_04_FET (void)
   }
 }
 
-void Rx_CMD_PWM01_04_FET (void)
+void Rx_CMD_PWM_04_FET (void)
 {
   analog_control = PWM_OUTPUTS;
   PWM_OUT_1 = gblDirectedPWM[0];
@@ -442,12 +448,12 @@ void Loop_LinkApplyOutputs(void)
   else if (gblAppLinkFlags.f_LINK_LEGACY_PWM)
   {
     gblAppLinkFlags.f_LINK_LEGACY_PWM = false;
-    Rx_CMD_PWM01_04_FET();
+    Rx_CMD_PWM_04_FET();
   }
   else if (gblAppLinkFlags.f_LINK_LEGACY_DIG)
   {
     gblAppLinkFlags.f_LINK_LEGACY_DIG = false;
-    Rx_CMD_DIG01_04_FET();
+    Rx_CMD_DI_04_FET();
   }
 }
 
@@ -512,7 +518,7 @@ void  Setup_Button_Light(void)
 // ***************
 void Setup_COMM(void)
 {
-  // (CMD_DIG01_04 / CMD_PWM01_04 are registered by the link table in the base.)
+  // (CMD_DI_04 / CMD_PWM_04 are registered by the link table in the base.)
 }
 // *********************************************************************
 // ***************  Loop Routines **************************************
@@ -718,7 +724,7 @@ void Loop_MonitorButtonLight(void)
   if(_button_delay <= millis())
   {
     _button_delay = millis()+_BUTTON_DELAY;
-    WHAT_TxAddBroadcastByte(CMD_DIG01_04, _THIS_BUTTON_MASK, _thisButton);   // pre-buffer (Gary, Dec 23, 2026)
+    WHAT_TxAddBroadcastByte(CMD_DI_04, 1, _thisButton ? 100 : 0);   // DI ch1 per-channel (Dec 28, 2026)   // pre-buffer (Gary, Dec 23, 2026)
   }
   _lastButtonState = _thisButton;
 }
@@ -748,7 +754,7 @@ void Loop_SendData(void)
 {
   // Joined-only gate, send-on-change with slow refresh. Inputs AND
   // outputs in a SINGLE transmit (Gary, Dec 22, 2026): three
-  // CMD_PWM01_04 input blocks + three REPLY_PWM01_04 output-state
+  // CMD_PWM_04 input blocks + three REPLY_PWM_04 output-state
   // blocks, so indicators can verify the output actually moved.
   static unsigned long _transmit_delay = millis();
   static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;
@@ -778,12 +784,15 @@ void Loop_SendData(void)
     // Packet builder (Gary, Dec 23, 2026): inputs + output state in
     // a single transmit where possible; builder checks remaining
     // space, no hand-counted lengths.
-    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 1, _pwm1);
-    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 2, _pwm2);
-    WHAT_TxAddBroadcastByte(CMD_PWM01_04, 3, _pwm3);
-    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 1, PWM_OUT_1);
-    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 2, PWM_OUT_2);
-    WHAT_TxAddBroadcastByte(REPLY_PWM01_04, 3, PWM_OUT_3);
+    WHAT_TxAddBroadcastByte(CMD_PWM_04, 1, _pwm1);
+    WHAT_TxAddBroadcastByte(CMD_PWM_04, 2, _pwm2);
+    WHAT_TxAddBroadcastByte(CMD_PWM_04, 3, _pwm3);
+    WHAT_TxAddBroadcastByte(REPLY_PWM_04, 1, PWM_OUT_1);
+    WHAT_TxAddBroadcastByte(REPLY_PWM_04, 2, PWM_OUT_2);
+    WHAT_TxAddBroadcastByte(REPLY_PWM_04, 3, PWM_OUT_3);
+    WHAT_TxAddBroadcastByte(REPLY_FET_LOW_04, 1, PWM_OUT_1 ? 100 : 0);   // Physical FET actual (8x reply, Dec 28, 2026)
+    WHAT_TxAddBroadcastByte(REPLY_FET_LOW_04, 2, PWM_OUT_2 ? 100 : 0);
+    WHAT_TxAddBroadcastByte(REPLY_FET_LOW_04, 3, PWM_OUT_3 ? 100 : 0);
 
     if (_moved)
     { Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); }
@@ -792,7 +801,7 @@ void Loop_SendData(void)
 
 // *********************************************************************
 // TOC Range light
-// RANGE TEST (Gary, Dec 10, 2026): each CMD_COLOR00_05 heard from the
+// RANGE TEST (Gary, Dec 10, 2026): each VCMD_RGB_05 heard from the
 // beacon paints the onboard pixel that color (RGB565 expanded). While
 // colors keep changing every 500 ms the unit is in range; frozen or
 // back to the network light means out of range. The override holds
@@ -822,7 +831,7 @@ void Loop_RangeLight(void)
 
 // TOC Range beacon
 // RANGE LINK (Gary, Dec 10, 2026; comment corrected Dec 12, 2026):
-// broadcast CMD_COLOR every 500 ms (Gary, Dec 18, 2026: slower light change) - information, never directed -
+// broadcast VCMD_RGB every 500 ms (Gary, Dec 18, 2026: slower light change) - information, never directed -
 // so linked units indicate each other both ways. Receivers gate on
 // their own explicit RGB entry.
 void Loop_RangeBeacon(void)
@@ -848,10 +857,10 @@ void Loop_RangeBeacon(void)
   uint8_t _i = 0;
   _pkt.payload[_i++] = 6;
   _pkt.payload[_i++] = 5;
-  _pkt.payload[_i++] = CMD_COLOR00_05;
-  _pkt.payload[_i++] = 0x01;   // Channel mask: Color Light 1 only (explicit RGB endpoint, Dec 11/12, 2026). 0xFF claimed eight color lights and the configurator rightly listed all eight as heard candidates.
+  _pkt.payload[_i++] = VCMD_RGB_05;   // Virtual RGB command A5 (Gary, Dec 28, 2026)
+  _pkt.payload[_i++] = 0x01;   // Channel 1 (per-channel, Dec 28, 2026; was mask).
+  _pkt.payload[_i++] = lowByte(_colors[_st_color]);   // RGB565 LE per family format.
   _pkt.payload[_i++] = highByte(_colors[_st_color]);
-  _pkt.payload[_i++] = lowByte(_colors[_st_color]);
   WHAT_TransmitPacket(_pkt);
   _st_color = (_st_color + 1) & 0x03;
 }
