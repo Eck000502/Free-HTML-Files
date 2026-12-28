@@ -243,7 +243,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122811";   // Dec 28, 2026 (Gary): Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122812";   // Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1295,6 +1295,27 @@ var fifteenPlusChannel = {};   // typed channel per src:command, survives repain
 var addLinkExpanded = {};      // Add Link device-group expand state per src addr, survives ~1s repaints (Gary, Dec 28, 2026)
 function catalogStreams(){
   var catalog = new Map();
+  // Dedupe by stream identity (Gary, Dec 28, 2026): source + exact
+  // command + channel is ONE stream however many ways it is known -
+  // Virtual Output 8, Virtual Output 9, and the heard broadcast of
+  // Virtual PWM 3 are the same binding, so they are one candidate
+  // row (clicking any duplicate used to click all). Aliases ride
+  // along in the label; heard evidence wins over declared.
+  function addStream(stream, alias){
+    var key = stream.src + ":" + stream.command + ":" + stream.channel;
+    var cur = catalog.get(key);
+    if (!cur){
+      cur = { src: stream.src, command: stream.command, channel: stream.channel,
+        family: stream.family, label: streamLabel(stream.command, stream.channel),
+        evidence: stream.evidence, detail: stream.detail, heardAt: stream.heardAt || 0,
+        aliases: [] };
+      catalog.set(key, cur);
+    }
+    if ((stream.heardAt || 0) > cur.heardAt){
+      cur.heardAt = stream.heardAt; cur.evidence = "Heard"; cur.detail = stream.detail;
+    }
+    if (alias && alias !== cur.label && cur.aliases.indexOf(alias) < 0) cur.aliases.push(alias);
+  }
   // Virtual Output streams (Dec 16, 2026): declared candidates sourced
   // at the bridge address once it has been heard, so an output can be
   // bound before the first virtual broadcast.
@@ -1303,17 +1324,18 @@ function catalogStreams(){
     virtualOutputs.forEach(function(vo){
       if (vo.family === "named") return;
       var command = virtualCommand(vo);
-      catalog.set(bridgeAddr + ":virtual:" + vo.idx, { src: bridgeAddr, command: command,
+      addStream({ src: bridgeAddr, command: command,
         channel: vo.channel, family: streamFamily(command),
-        label: "Virtual Output " + (vo.idx + 1) + " — " + streamLabel(command, vo.channel),
-        evidence: "Declared", detail: "Virtual Output — bridge", heardAt: 0 });
+        evidence: "Declared", detail: "Virtual Output — bridge", heardAt: 0 },
+        "Virtual Output " + (vo.idx + 1));
     });
   }
   nodes.forEach(function(rec){
-    declaredStreams(rec).forEach(function(stream, key){ catalog.set(rec.addr + ":" + key, stream); });
-    rec.streams.forEach(function(stream, key){
-      catalog.set(rec.addr + ":" + key, stream);
-    });
+    declaredStreams(rec).forEach(function(stream){ addStream(stream); });
+    rec.streams.forEach(function(stream){ addStream(stream); });
+  });
+  catalog.forEach(function(stream){
+    if (stream.aliases.length) stream.label += " — " + stream.aliases.join(", ");
   });
   return Array.from(catalog.values()).sort(function(a, b){
     return a.src - b.src || a.family.localeCompare(b.family) || a.channel - b.channel || a.command - b.command;
