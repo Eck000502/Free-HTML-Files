@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122808";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122809";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1942,7 +1942,7 @@ document.getElementById("rawSendBtn").addEventListener("click", function(){
   var dst = document.getElementById("rawDst").value.trim().toUpperCase();
   if (!/^[0-9A-F]{4}$/.test(dst)){ rawErr("Destination must be 4 hex digits."); return; }
   var bytes = parseHexBytes(document.getElementById("rawPayload").value);
-  if (!bytes || bytes.length < 4 || bytes.length > 28){ rawErr("Payload must be 4 to 28 hex bytes (length bytes included, e.g. 04 03 F2 64)."); return; }
+  if (!bytes || bytes.length < 3 || bytes.length > 28){ rawErr("Payload must be 3 to 28 hex bytes (length bytes included, e.g. 03 02 00 named, 04 03 F2 64)."); return; }
   if (bytes[0] !== bytes.length || bytes[1] !== bytes.length - 1){
     rawErr("Length bytes disagree: byte 0 must be the byte count and byte 1 the count minus 1."); return;
   }
