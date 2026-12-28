@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122804   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122805   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -10,6 +10,7 @@
 // TOC Handle button
 // TOC Handle touch
 // TOC Touch read (AXS5106L)
+// TOC Boot hold (Network tile)
 // TOC WHAT member
 // TOC Virtual button
 // TOC Setup
@@ -517,7 +518,7 @@ void handleTouch(int tx, int ty) {
 }
 // TOC Touch read (AXS5106L)
 // Proven Dec 27, 2026: mx=rawY, my=rawX; rotate flips both.
-bool readTouch(int &mx, int &my) {
+bool readTouch(int &mx, int &my, bool quiet = false) {
   uint8_t data[14];
   Wire.beginTransmission(TP_ADDR);
   Wire.write(0x01);
@@ -530,8 +531,51 @@ bool readTouch(int &mx, int &my) {
   mx = rawY;
   my = rawX;
   if (rotated180) { mx = 319 - mx; my = 171 - my; }
-  Serial.printf("touch raw (%d,%d) mapped (%d,%d)\n", rawX, rawY, mx, my);
+  if (!quiet) Serial.printf("touch raw (%d,%d) mapped (%d,%d)\n", rawX, rawY, mx, my);
   return (mx >= 0 && mx < 320 && my >= 0 && my < 172);
+}
+
+
+// TOC Boot hold (Network tile)
+// Gary Dec 28, 2026: BOOT (GPIO9) held at power-up is ROM
+// download mode on ESP32-C6, so the boot gesture here is a
+// finger held on the Network tile location (Settings slot 2)
+// while powering up. Sampled after touch reset, before
+// WHAT_begin, and fed to the library as networkButton held:
+// preemie -> WHAT_REPLACE_INTENT_CHECK -> replacement intent;
+// member -> reset ritual (hold, release, press within 10 s
+// abandons). The hold is tracked until the finger lifts; the
+// lift itself is never delivered as a tap (that would fake
+// the ritual's second press).
+bool bootHoldActive = false;       // finger still down from boot
+unsigned long bootHoldSuppressUntil = 0;  // ignore taps until then
+bool fingerOnNetworkTile(void) {
+  int mx, my;
+  if (!readTouch(mx, my, true)) return false;
+  int x, y; tileGeometry(2, &x, &y);   // Settings slot 2 = Network
+  return (mx >= x && mx < x + TILE_W && my >= y && my < y + TILE_H);
+}
+void checkBootHold(void) {
+  // Poll briefly: finger may land as the panel lights. No finger
+  // costs ~600 ms of boot; a finger anywhere else is ignored.
+  for (int i = 0; i < 12; i++) {
+    if (fingerOnNetworkTile()) {
+      bootHoldActive = true;
+      Serial.println(F("boot-hold: finger on Network tile - network button held"));
+      return;
+    }
+    delay(50);
+  }
+  Serial.println(F("boot-hold: not detected"));
+}
+void Loop_BootHold(void) {
+  if (!bootHoldActive) return;
+  if (!fingerOnNetworkTile()) {
+    bootHoldActive = false;
+    bootHoldSuppressUntil = millis() + 500;
+    touchReady = false;   // the lift is not a tap
+    Serial.println(F("boot-hold: released"));
+  }
 }
 
 // TOC WHAT member
@@ -902,7 +946,7 @@ void Loop_VirtualButton(void)
       Serial.println(F("a=abandon x=replace n=network 1-8=tile +=alert hi50 tile0 -=clear d=dismiss u/j=scroll h=help"));
     }
   }
-  gblMailbox.networkButton = gblVirtualButtonDown;
+  gblMailbox.networkButton = gblVirtualButtonDown || bootHoldActive;
 }
 
 // TOC Setup
@@ -932,6 +976,8 @@ void setup() {
   digitalWrite(TP_RST, HIGH); delay(300);
   pinMode(TP_INT, INPUT);
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
+  checkBootHold();   // before WHAT_begin: library reads held button at STARTUP
+  if (bootHoldActive) { gblVirtualButtonDown = true; gblMailbox.networkButton = true; }
 
   { WHAT_AbilitiesBuilder ab;
     ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
@@ -952,6 +998,8 @@ void setup() {
 // TOC Loop
 void loop() {
   unsigned long now = millis();
+  Loop_BootHold();
+  if (bootHoldActive) gblVirtualButtonDown = true;   // hold until finger lifts
   Loop_VirtualButton();
   Loop_WHAT();
   Loop_NameWatch();
@@ -1023,7 +1071,9 @@ void loop() {
   if (touchReady) {
     touchReady = false;
     int tx, ty;
-    if (readTouch(tx, ty) && now - _lastTapMs > 300) {
+    if (bootHoldActive || now < bootHoldSuppressUntil) {
+      touchReady = false;   // boot-hold finger/lift is not a tap
+    } else if (readTouch(tx, ty) && now - _lastTapMs > 300) {
       _lastTapMs = now;
       lastActivityMs = now;
       if (!screenOn) {
