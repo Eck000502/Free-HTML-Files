@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122807";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122808";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -834,7 +834,7 @@ function renderDevice(){
     if (first){
       // First-connection summary on the new fields: endpoint
       // identity (epCmd/epIdx) + exact stream command/channel.
-      summary = (first.flags & FLAG_VALUE)
+      summary = (first.command <= 0x08 && first.channel === 1 && first.source === ANY_SOURCE)
         ? ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + ' responds to ' + esc(commandLabel(first.command)) + '</span>'
         : ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + " " +
           ((first.flags & FLAG_TOGGLE) ? "toggles from " : ((first.flags & FLAG_INVERT) ? "follows inverted " : "follows ")) +
@@ -1219,11 +1219,9 @@ function freeEntry(rec){
 // command is always the 16-bit streamCmdLo/Hi pair, so an exact
 // stream (CMD_PHYS_ vs CMD_VIRT_ vs RPLY_*, plus channel) is what
 // is stored and matched - never family alone.
-// SCORPION: there is no value byte in this layout (named-command
-// value storage was already a later slice; the old trailing value
-// byte is gone). `value` stays a UI parameter only - Turn On /
-// Turn Off write the same FLAG_VALUE entry until value storage
-// lands, and readback value stays null ("not read back").
+// Named commands (Gary, Dec 28, 2026): seen = 100, Turn Off is the
+// entry INVERT flag, Turn On is normal - no value byte, FLAG_VALUE
+// retired. User labels stay Turn On/Turn Off.
 function setEntry(addr, entry, epCmd, epIdx, source, command, channel, flags, value){
   var data = [entry];
   if (epCmd > 0xEF) data.push((epCmd >> 8) & 0xFF, epCmd & 0xFF);   // escape: second command byte follows
@@ -1340,9 +1338,9 @@ function renderOutput(){
   } else {
     el.innerHTML = entries.map(function(e){
       var label;
-      if (e.flags & FLAG_VALUE){
+      if (e.command <= 0x08 && e.channel === 1 && e.source === ANY_SOURCE){
         label = "Responds to <b>" + esc(commandLabel(e.command)) + "</b> by " +
-          (e.value === null || e.value === undefined ? "using its stored value (not read back)" : (e.value === 0 ? "turning off" : (e.value >= 100 ? "turning on" : "taking level " + e.value))) + ".";
+          ((e.flags & FLAG_INVERT) ? "turning off" : "turning on") + ".";
       } else {
         var mode = (e.flags & FLAG_TOGGLE) ? "toggles from" : ((e.flags & FLAG_INVERT) ? "follows inverted" : "follows");
         label = (mode === "toggles from" ? "Toggles from " : (mode === "follows inverted" ? "Follows inverted " : "Follows ")) +
@@ -1360,12 +1358,12 @@ function renderOutput(){
   // list they bind to Digital, LED, and FET outputs.
   var commandAllowed = ["Digital", "LED", "FET", "Display"].indexOf(mine.kind) >= 0;
   document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
-    var existing = entryFor(entries, function(e){ return (e.flags & FLAG_VALUE) && e.command === c.mid; });
-    var offPressed = existing && existing.value === 0;
-    var onPressed = existing && existing.value !== null && existing.value !== undefined && existing.value >= 100;
+    var existing = entryFor(entries, function(e){ return e.command === c.mid && e.channel === 1 && e.source === ANY_SOURCE; });
+    var offPressed = existing && (existing.flags & FLAG_INVERT);
+    var onPressed = existing && !(existing.flags & FLAG_INVERT);
     var declared = !!(rec.namedRespondMask & (1 << c.mid));
     return '<div class="linkrow"><span><b>' + esc(c.label) + '</b>' +
-      '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (declared ? " • app declares support" : " • app does not declare support") + (existing && existing.value === null ? " • bound; stored value not read back" : "") + '</div></span>' +
+      '<div class="stream-meta">' + esc(COMMAND_NAMES[c.mid]) + (declared ? " • app declares support" : " • app does not declare support") + (existing ? " • bound" : "") + '</div></span>' +
       '<span class="actions">' +
       '<button class="small secondary" data-cmd="' + c.mid + '" data-val="0" aria-pressed="' + (offPressed ? "true" : "false") + '"' + (canEdit && commandAllowed && declared ? "" : " disabled") + '>Turn Off</button>' +
       '<button class="small secondary" data-cmd="' + c.mid + '" data-val="100" aria-pressed="' + (onPressed ? "true" : "false") + '"' + (canEdit && commandAllowed && declared ? "" : " disabled") + '>Turn On</button>' +
@@ -1393,7 +1391,7 @@ function renderOutput(){
   // change which row a Follow/REMOVE click acts on.
   function candidateRowHtml(r, i){
     var existing = entryFor(entries, function(e){
-      return !(e.flags & FLAG_VALUE) && e.source === r.src && e.command === r.command && e.channel === r.channel;
+      return !(e.command <= 0x08 && e.channel === 1 && e.source === ANY_SOURCE) && e.source === r.src && e.command === r.command && e.channel === r.channel;
     });
     var followPressed = existing && !(existing.flags & FLAG_INVERT) && !(existing.flags & FLAG_TOGGLE);
     var invertPressed = existing && (existing.flags & FLAG_INVERT);
@@ -1472,7 +1470,7 @@ document.getElementById("addLinkList").addEventListener("click", function(e){
   var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
   var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
   var existing = entryFor(entries, function(x){
-    return !(x.flags & FLAG_VALUE) && x.source === r.src && x.command === r.command && x.channel === r.channel;
+    return !(x.command <= 0x08 && x.channel === 1 && x.source === ANY_SOURCE) && x.source === r.src && x.command === r.command && x.channel === r.channel;
   });
   if (removeBtn){
     if (existing) removeBinding(existing.entry, nameOf(r.src) + " " + r.label);
@@ -1490,13 +1488,13 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
   var rec = nodeRec(view.addr);
   var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
   var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
-  var existing = entryFor(entries, function(x){ return (x.flags & FLAG_VALUE) && x.command === mid; });
+  var existing = entryFor(entries, function(x){ return x.command === mid && x.channel === 1 && x.source === ANY_SOURCE; });
   if (removeBtn){
     if (existing) removeBinding(existing.entry, commandLabel(mid));
     return;
   }
   var val = parseInt(cmdBtn.getAttribute("data-val"), 10);
-  writeBinding(existing, ANY_SOURCE, mid, 0, FLAG_VALUE, val,
+  writeBinding(existing, ANY_SOURCE, mid, 1, val === 0 ? FLAG_INVERT : 0, val,
     commandLabel(mid) + " → " + valueLabel(val) + " on this output");
 });
 
