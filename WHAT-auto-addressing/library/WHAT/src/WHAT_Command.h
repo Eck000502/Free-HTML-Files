@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122805   // Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26122806   // Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly.
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -18,6 +18,17 @@
 //   command counts both bytes. Example: CMD_PHYS_RGB_05 is the 5-byte
 //   block [05][75][channel][colorLo][colorHi].
 //   Channel byte (ability families): 1-254; 0 and 255 reserved/none.
+// ABILITIES COUNT '15+' (Gary, Dec 28, 2026): each ability count is
+//   ONE nibble in the abilities word. 0-14 is the exact count; 15
+//   means 15 OR MORE (counts saturate at 15, never wrap). A device
+//   declaring 8 FET_LOW rejects a link entry naming FET_LOW 9; a
+//   device declaring 15+ accepts FET_LOW 25 into its link table and
+//   the APP handles or rejects it - the library does not know the
+//   true count past 15, and does not pretend to. Same law for stream
+//   channels in the configurator: declared candidates enumerate
+//   1-15, a channel entry box binds 16-254 directly, and heard
+//   channels past 15 appear as heard rows. DISP count is 4-tile
+//   PAGES, so tile endpoint indexes run 1..count*4 under 15+.
 // ENDPOINT-COMMAND LINK ENTRIES (Gary, Dec 28, 2026):
 //   A link entry is: entry#, endpoint-command, endpoint-index (1-254),
 //   source address (2 bytes, little-endian), stream-command (2 bytes,
@@ -344,6 +355,7 @@
 // One nibble of the abilities word: the count, saturated at 15, shifted to its position
 // (position 0 is the most significant nibble, so the word prints in dictionary order).
 #define WHAT_ABILITY_NIBBLE(_pos, _count)  ((uint64_t)(((_count) > 15 ? 15 : (_count)) & 0xF) << ((15 - (_pos)) * 4))
+#define WHAT_ABILITY_COUNT_15PLUS 15   // Count nibble 15 = 15 or more (Gary, Dec 28, 2026; Naming dictionary).
 
 // TOC Network and communications requests
 // Network/communications information
