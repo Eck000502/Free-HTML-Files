@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122806";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122807";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1311,7 +1311,7 @@ function valueLabel(v){ if (v === null || v === undefined) return "\u2014"; retu
 
 // Scroll-to-top after candidate paint (Gary, Dec 28, 2026): repainting
 // kept the old page scroll position, stranding the view at the bottom of
-// the heard/declared list. Return to the top of the list only on the
+// the heard/declared list. Return to the top of the WHOLE PAGE only on the
 // first paint for a newly opened output (or when its candidate list
 // first fills) - never on the ~1s live repaints, and never while the
 // user is typing in a field, so browsing the list is not fought.
@@ -1438,7 +1438,7 @@ function renderOutput(){
     var typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT");
     if (!typing && !pointerIsDown){
       requestAnimationFrame(function(){
-        document.getElementById("addLinkList").scrollIntoView({ block: "start" });
+        window.scrollTo(0, 0);   // top of whole page, not just list (Gary, Dec 28, 2026)
       });
     }
   }
