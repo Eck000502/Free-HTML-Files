@@ -1,10 +1,11 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26121703   // Experiment copy: header renamed for distinct library identity; command dictionary unchanged.
+#define WHAT_COMMAND_VERSION 26122801   // Dec 28, 2026 (Gary): command/endpoint redesign - low nibble = ability, pages 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254.
 
 // ***************************
 // TableOfContents:
 // TOC One-byte commands
+// TOC Ability family commands
 // TOC Page F0 network commands
 // TOC Join requests from a preemie
 // TOC Join responses from the network
@@ -59,62 +60,84 @@
 #define WAKE_WEEK_03_06         0x47    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus the 05 total bytes)
 #define WAKE_DATE_13            0x4A    // 1 byte length, 1 byte command,Alarm time H,M,S,LOCAL_DATE_NTPv4_ERA_08 (see date specification above)    // 1 byte command, 4 byte of data (thus the 05 total bytes)
 
-#define TEMPERATURE01_DEG_C_03  0x61       // 1 byte length, 1 byte command, 1 byte of data (thus the 03 total bytes)(Signed Integer)
-#define TEMPERATURE01_DEG_F_03  0x67       // 1 byte length, 1 byte command, 1 byte of data (thus the 03 total bytes)(Signed Integer)
-
-// Destination specific controls. 
 // TOC One-byte commands
-#define CMD_ANALOG01_06 0x71       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
-#define CMD_ANALOG02_06 0x72       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
-#define CMD_ANALOG03_06 0x73       // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
-#define REPLY_ANALOG01_06 0x75     // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
-#define REPLY_ANALOG02_06 0x76     // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
-#define REPLY_ANALOG03_06 0x77     // 1 byte length, 1 byte command, 4 byte of data (floating point value of VOLTS)(thus the 06 total bytes)
+// TOC Ability family commands
+// ABILITY FAMILY COMMANDS (Gary, Dec 27-28, 2026 redesign):
+// Command low nibble = ability (see Ability dictionary). Pages:
+// 7x physical commands (inputs are commands: a switch/dimmer/level
+// change is an event asking the system to act), 8x physical replies
+// (output actuals are replies: a FET turned on is a report),
+// Ax virtual commands, Bx virtual replies. Cx/Dx/Ex free; named
+// commands mostly <0x60; F0/F1/F2/F3/FA/FB/FE pages unchanged.
+// Block: [length][command][channel][value...]. Channel = index
+// 1-254 (0 and 255 reserved/none). One command per family - no
+// ANALOG01/02/03, no bulk masks; packet builder crams per-channel
+// blocks into one transmit. Suffix = total block bytes, always.
+// Virtual AI value is percent uint8 (VCMD_AI_04/VREPLY_AI_04);
+// physical AI is float volts. Creator transmits A5 (virtual RGB
+// command); a tile bound to A5 broadcasts B5 (virtual state); a
+// physical RGB bound to A5 broadcasts 85 (physical state); a tile
+// may bind to 85 from any source to reflect actual state.
+// Expansion (Gary): command byte >=0xF0 escapes to 2-byte command,
+// >=0xFFFE to 3-byte; ability 0xFF escapes to next ability page.
+// Abilities 11-15 reserved in each page (7B-7F, 8B-8F, AB-AF, BB-BF).
+// LEGACY retired Dec 28, 2026 (superseded, IDs reused by families):
+// TEMPERATURE01_DEG_C/F_03, CMD/REPLY_ANALOG01-03_06, CMD/REPLY_DIG01-03_04,
+// CMD/REPLY_LIGHTS01-03_04, CMD_COLOR00-02_05, REPLY_COLOR01-02_05,
+// CMD_COLOR0n_08, CMD/REPLY_FET01-03_04, CMD/REPLY_TRIAC01-03_04,
+// CMD_PWM01_04, CMD_PWM02/03_05, REPLY_PWM01-03_04.
+// 7x physical commands:
+#define CMD_TMPTR_04 0x70  // [len][cmd][channel 1-254][int8 degF]
+#define CMD_AI_07 0x71  // [len][cmd][channel 1-254][float32 volts LE]
+#define CMD_DI_04 0x72  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_DO_04 0x73  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_LED_04 0x74  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_RGB_05 0x75  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define CMD_FET_LOW_04 0x76  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_FET_HI_04 0x77  // [len][cmd][channel 1-254][uint8 state/percent]
+#define CMD_TRIAC_04 0x78  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_PWM_04 0x79  // [len][cmd][channel 1-254][uint8 percent]
+#define CMD_DISP_04 0x7A  // [len][cmd][channel 1-254][uint8 percent/state]
+// 8x physical replies (actual state):
+#define REPLY_TMPTR_04 0x80  // [len][cmd][channel 1-254][int8 degF]
+#define REPLY_AI_07 0x81  // [len][cmd][channel 1-254][float32 volts LE]
+#define REPLY_DI_04 0x82  // [len][cmd][channel 1-254][uint8 state/percent]
+#define REPLY_DO_04 0x83  // [len][cmd][channel 1-254][uint8 state/percent]
+#define REPLY_LED_04 0x84  // [len][cmd][channel 1-254][uint8 state/percent]
+#define REPLY_RGB_05 0x85  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define REPLY_FET_LOW_04 0x86  // [len][cmd][channel 1-254][uint8 state/percent]
+#define REPLY_FET_HI_04 0x87  // [len][cmd][channel 1-254][uint8 state/percent]
+#define REPLY_TRIAC_04 0x88  // [len][cmd][channel 1-254][uint8 percent]
+#define REPLY_PWM_04 0x89  // [len][cmd][channel 1-254][uint8 percent]
+#define REPLY_DISP_04 0x8A  // [len][cmd][channel 1-254][uint8 percent/state]
+// Ax virtual commands:
+#define VCMD_TMPTR_04 0xA0  // [len][cmd][channel 1-254][int8 degF]
+#define VCMD_AI_04 0xA1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
+#define VCMD_DI_04 0xA2  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VCMD_DO_04 0xA3  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VCMD_LED_04 0xA4  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VCMD_RGB_05 0xA5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define VCMD_FET_LOW_04 0xA6  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VCMD_FET_HI_04 0xA7  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VCMD_TRIAC_04 0xA8  // [len][cmd][channel 1-254][uint8 percent]
+#define VCMD_PWM_04 0xA9  // [len][cmd][channel 1-254][uint8 percent]
+#define VCMD_DISP_04 0xAA  // [len][cmd][channel 1-254][uint8 percent/state]
+// Bx virtual replies (virtual state):
+#define VREPLY_TMPTR_04 0xB0  // [len][cmd][channel 1-254][int8 degF]
+#define VREPLY_AI_04 0xB1  // [len][cmd][channel 1-254][uint8 percent (virtual)]
+#define VREPLY_DI_04 0xB2  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VREPLY_DO_04 0xB3  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VREPLY_LED_04 0xB4  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VREPLY_RGB_05 0xB5  // [len][cmd][channel 1-254][uint16 RGB565 LE]
+#define VREPLY_FET_LOW_04 0xB6  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VREPLY_FET_HI_04 0xB7  // [len][cmd][channel 1-254][uint8 state/percent]
+#define VREPLY_TRIAC_04 0xB8  // [len][cmd][channel 1-254][uint8 percent]
+#define VREPLY_PWM_04 0xB9  // [len][cmd][channel 1-254][uint8 percent]
+#define VREPLY_DISP_04 0xBA  // [len][cmd][channel 1-254][uint8 percent/state]
+#define WHAT_ABILITY_ESCAPE 0xFF  // Ability byte FF = next ability page follows (Gary, Dec 28, 2026).
+#define WHAT_CMD_ABILITY(_cmd) ((_cmd) & 0x0F)  // Low nibble of a 7x/8x/Ax/Bx family command.
+#define WHAT_CMD_IS_FAMILY(_cmd) (((_cmd) >= 0x70) && ((_cmd) <= 0xBF) && (((_cmd) & 0x0F) <= 10))
 
-#define CMD_DIG01_04  0x78     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-#define CMD_DIG02_04  0x79     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-#define CMD_DIG03_04  0x7A     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-#define REPLY_DIG01_04  0x7B   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-#define REPLY_DIG02_04  0x7C   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-#define REPLY_DIG03_04  0x7D   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of HIGH/LOW (thus the 04 total bytes)
-
-#define CMD_LIGHTS01_04   0x81     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 0-7)
-#define CMD_LIGHTS02_04   0x82     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 8-15)
-#define CMD_LIGHTS03_04   0x83     // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 16-23)
-#define REPLY_LIGHTS01_04   0x84   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 0-7)
-#define REPLY_LIGHTS02_04   0x85   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 8-15)
-#define REPLY_LIGHTS03_04   0x86   // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)(lights 16-23)
-
-#define CMD_COLOR00_05    	0x89   // 1 byte length, 1 byte command, 1 byte (8 bits) light MASK, 2 byte (16-Bit) color (thus the 05 total bytes)(lights 0-7)
-#define CMD_COLOR01_05    	0x8A   // 1 byte length, 1 byte command, 1 byte (8 bits) light MASK, 2 byte (16-Bit) color (thus the 05 total bytes)(lights 8-15)
-#define CMD_COLOR02_05    	0x8B   // 1 byte length, 1 byte command, 1 byte (8 bits) light MASK, 2 byte (16-Bit) color (thus the 05 total bytes)(lights 16-23)
-#define REPLY_COLOR01_05    0x8C   // 1 byte length, 1 byte command, 1 byte (8 bits) light MASK, 2 byte (16-Bit) color (thus the 05 total bytes)(lights 0-7)
-#define REPLY_COLOR02_05	0x8D   // 
-#define CMD_COLOR0n_08    	0x8E   // 1 byte length, 1 byte length, 1 byte command, 1 byte size, 1 byte light number, 2 byte color, 1 byte light number, 2  
-#define REPLY_COLOR01_0n    0x8F   // 1 byte length, 1 byte length, 1 byte command, 1 byte size, 1 byte light number, 2 byte color, 1 byte light number, 2 byte color....
-
-#define CMD_FET01_04    0x90      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-#define CMD_FET02_04    0x91      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-#define CMD_FET03_04    0x92      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-#define REPLY_FET01_04  0x94      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-#define REPLY_FET02_04  0x95      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-#define REPLY_FET03_04  0x96      // 1 byte length, 1 byte command, 1 byte (8 bits) of MASK, 1 byte(8 bits) of ON/OFF (thus the 04 total bytes)
-
-#define CMD_TRIAC01_04    0x98     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-#define CMD_TRIAC02_04    0x99     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-#define CMD_TRIAC03_04    0x9A     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-#define REPLY_TRIAC01_04  0x9B     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-#define REPLY_TRIAC02_04  0x9C     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-#define REPLY_TRIAC03_04  0x9D     // 1 byte length, 1 byte command, 1 byte MASK, 1 byte(8 bits) of data (thus the 04 total bytes)
-
-#define CMD_PWM01_04    0xA0     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),1 byte PWM percentage (0 to 100%)(positive integer)
-#define CMD_PWM02_05    0xA1     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
-#define CMD_PWM03_05    0xA2     	// 1 byte length, 1 byte command, 1 byte Channel (0-F),2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
-// REPLY_PWM01_03 (percent only) superseded Dec 22, 2026 by _04 below (channel+percent) - duplicate alias removed Dec 26, 2026, capability kept.
-#define REPLY_PWM01_04    0xA7      // OUTPUT STATE (Gary, Dec 22, 2026): REPLY family = value confirmation; data updated to 1 byte length, 1 byte command, 1 byte Channel, 1 byte PWM percentage. Broadcast on-change + periodic, inputs+outputs in one transmit where possible.
-#define REPLY_PWM02_04    0xA8     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
-#define REPLY_PWM03_04    0xA9     	// 1 byte length, 1 byte command, 2 bytes value (0.00 to 100.00%(16 bits)) 0.01% scalar
-			
 #define NETWORK_CREATIONPAGE 0xF000		// Network creation commands.	
 #define COMMAND_PAGEF1 0xF100   		// Security commands - Page 1.  Page 1 command is next byte, thus #bytes,0xF1,Command,data
 #define COMMAND_PAGEF2 0xF200   		// Configuration/management commands - Page 2 (Gary, Dec 25, 2026).  Page 2 command is next byte, thus #bytes,0xF2,Command,data
@@ -257,17 +280,17 @@
 // never reuse a position, never renumber - a configurator reads old and new nodes with the
 // same dictionary. Positions 11-15 are reserved for abilities not yet invented.
 // A node's own counts are declared in its Identity panel in z_WHAT.h (WHAT_COUNT_*).
-#define ABILITY_TMPTR      0   // Temperature sensors (family: TEMPERATURE01_DEG_C_03)
-#define ABILITY_AI        1   // Analog inputs (family: CMD_ANALOG01_06)
-#define ABILITY_DI        2   // Digital inputs (family: CMD_DIG01_04)
-#define ABILITY_DO        3   // Digital outputs (family: CMD_DIG01_04)
-#define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_LIGHTS01_04)
-#define ABILITY_RGB       5   // Colour lights (family: CMD_COLOR00_05)
-#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_FET01_04)
-#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_FET01_04)
-#define ABILITY_TRIAC     8   // Triac outputs (family: CMD_TRIAC01_04)
-#define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PWM01_04). PWM that rides FET pins is counted at the FETs, not here.
-#define ABILITY_DISP     10   // A display. No command family - app hardware, listed last.
+#define ABILITY_TMPTR      0   // Temperature sensors (family: CMD_TMPTR_04)
+#define ABILITY_AI        1   // Analog inputs (family: CMD_AI_07)
+#define ABILITY_DI        2   // Digital inputs (family: CMD_DI_04 / CMD_DO_04)
+#define ABILITY_DO        3   // Digital outputs (family: CMD_DI_04 / CMD_DO_04)
+#define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_LED_04)
+#define ABILITY_RGB       5   // Colour lights (family: CMD_RGB_05)
+#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_FET_LOW_04 / CMD_FET_HI_04)
+#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_FET_LOW_04 / CMD_FET_HI_04)
+#define ABILITY_TRIAC     8   // Triac outputs (family: CMD_TRIAC_04)
+#define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PWM_04). PWM that rides FET pins is counted at the FETs, not here.
+#define ABILITY_DISP     10   // A display (family: CMD_DISP_04 / VCMD_DISP_04 virtual tiles).
 // Positions 11-15: reserved, unassigned.
 // One nibble of the abilities word: the count, saturated at 15, shifted to its position
 // (position 0 is the most significant nibble, so the word prints in dictionary order).
