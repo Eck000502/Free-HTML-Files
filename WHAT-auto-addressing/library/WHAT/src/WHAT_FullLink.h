@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26121203   // Experiment copy: header renamed for distinct library identity; ritual unchanged.
+#define WHAT_FULLLINK_VERSION 26122801   // Experiment copy: header renamed for distinct library identity; ritual unchanged.
 
 // ***************************
 // TableOfContents:
@@ -67,7 +67,7 @@ through the table itself.
 // TOC Link configuration
 // WHAT_LINK_APP_SENDS_VALUES (Nov 27, 2026): defined in THIS folder
 // because the WHAT_RemoteControl app already broadcasts its inputs as
-// CMD_PWM01_04 blocks on its own schedule - the link layer must not
+// CMD_PWM_04 blocks on its own schedule - the link layer must not
 // ALSO originate value broadcasts from WHAT_HardwareCheck (the two
 // would send the same channels on different scales and fight). A host
 // app that does NOT broadcast its own inputs (WHAT_Remote) leaves this
