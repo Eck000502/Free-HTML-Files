@@ -61,6 +61,10 @@
      bottom of the Add Link list (Gary, Dec 28, 2026): still bindable,
      just not mixed in with streams actually heard. */
   .candidate-group { color: #555; font-size: 14px; font-weight: 600; margin: 14px 0 2px 0; padding-top: 10px; border-top: 1px solid #ddd; }
+  /* Add Link by WHOAMI/device (Gary, Dec 28, 2026): device names first,
+     Expand reveals that device's streams. */
+  .device-group { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 2px 0; padding: 8px 4px; border-top: 1px solid #ddd; font-size: 16px; }
+  .device-group .stream-meta { margin-top: 1px; }
   .vbtn { background:#fff; color:#1a1a1a; border:2px solid #bbb; min-width:130px; min-height:64px; font-size:17px; font-weight:600; }
   .vbtn.active { background:#1c7a1c; border-color:#1c7a1c; color:#fff; }
   /* Amber/Silver lamps on device cards (Gary, Dec 26, 2026): amber =
@@ -239,7 +243,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122810";   // Dec 28, 2026 (Gary): 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122811";   // Dec 28, 2026 (Gary): Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1288,6 +1292,7 @@ function fifteenPlusStreams(rec){
   return out;
 }
 var fifteenPlusChannel = {};   // typed channel per src:command, survives repaints
+var addLinkExpanded = {};      // Add Link device-group expand state per src addr, survives ~1s repaints (Gary, Dec 28, 2026)
 function catalogStreams(){
   var catalog = new Map();
   // Virtual Output streams (Dec 16, 2026): declared candidates sourced
@@ -1429,24 +1434,35 @@ function renderOutput(){
         '<button class="small secondary" data-addlink="' + i + '" data-mode="inverted" aria-pressed="' + (invertPressed ? "true" : "false") + '"' + (canEdit ? "" : " disabled") + '>Follow Inverted</button>';
     }
     buttons += '<button class="small remove" data-remove-link="' + i + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>';
-    return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + " — " + esc(r.label) + '</b>' +
+    return '<div class="linkrow"><span><b>' + esc(r.label) + '</b>' +
       '<span class="badge' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? " heard" : "") + '">' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? "Heard" : "Declared") + '</span>' +
       ((r.family === "fet" || r.family === "triac" || r.family === "lights" || /Output/.test(r.label)) ? '<span class="badge">Output state</span>' : "") +
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
       '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
       '<span class="actions">' + buttons + '</span></div>';
   }
-  var heardRows = [], declaredRows = [];
+  // Group by WHOAMI/device (Gary, Dec 28, 2026): show just device
+  // names with an Expand button; expanding shows that device's
+  // binding abilities/streams, heard first, declared-but-not-heard
+  // grouped below inside the device. Expand state persists across
+  // the ~1s repaints (addLinkExpanded). Button indexes stay
+  // positions in rows (_rows), so grouping changes nothing a
+  // Follow/REMOVE click acts on.
+  var deviceGroups = new Map();   // src -> {heard:[], declared:[], fifteen:[]}
+  function groupFor(src){
+    if (!deviceGroups.has(src)) deviceGroups.set(src, { heard: [], declared: [], fifteen: [] });
+    return deviceGroups.get(src);
+  }
   rows.forEach(function(r, i){
-    if (r.heardAt && Date.now() - r.heardAt <= HEARD_MS) heardRows.push(candidateRowHtml(r, i));
-    else declaredRows.push(candidateRowHtml(r, i));
+    if (r.heardAt && Date.now() - r.heardAt <= HEARD_MS) groupFor(r.src).heard.push(candidateRowHtml(r, i));
+    else groupFor(r.src).declared.push(candidateRowHtml(r, i));
   });
   // '15+' channel entry box (Gary, Dec 28, 2026): a source declaring
   // 15+ of a compatible family gets a channel-number box so the
   // organic can bind channel 16-254 directly, without waiting to
   // hear it. Declared rows above enumerate 1-15; heard 16+ streams
   // already appear as heard rows.
-  var fifteenRows = [];
+  var fifteenCount = 0;
   nodes.forEach(function(r2){
     if (r2.addr === view.addr) return;
     fifteenPlusStreams(r2).forEach(function(f){
@@ -1457,7 +1473,8 @@ function renderOutput(){
         ? '<button class="small secondary" data-addlink15="' + key + '" data-mode="follow"' + (canEdit ? "" : " disabled") + '>Follow Color</button>'
         : '<button class="small secondary" data-addlink15="' + key + '" data-mode="follow"' + (canEdit ? "" : " disabled") + '>Follow</button>' +
           '<button class="small secondary" data-addlink15="' + key + '" data-mode="inverted"' + (canEdit ? "" : " disabled") + '>Follow Inverted</button>';
-      fifteenRows.push('<div class="linkrow"><span><b>' + esc(nameOf(f.src)) + " — " +
+      fifteenCount++;
+      groupFor(f.src).fifteen.push('<div class="linkrow"><span><b>' +
         esc(streamLabel(f.command, 15).replace(/ 15$/, "")) + ' 15+</b>' +
         '<span class="badge">15+</span>' +
         '<div class="stream-meta">Address ' + a4(f.src) + " • " + esc(COMMAND_NAMES[f.command] || a4(f.command)) +
@@ -1466,12 +1483,29 @@ function renderOutput(){
         'placeholder="channel" data-ch15key="' + key + '" value="' + esc(val) + '">' + btns + '</span></div>');
     });
   });
-  document.getElementById("addLinkList").innerHTML = (rows.length || fifteenRows.length) ?
-    heardRows.join("") +
-    ((declaredRows.length || fifteenRows.length) ?
-      '<div class="candidate-group">Declared but not heard yet</div>' +
-      '<div class="hint">From device abilities. These can be bound now; the value arrives when the stream is first heard.</div>' +
-      declaredRows.join("") + fifteenRows.join("") : "")
+  var groupsHtml = "";
+  Array.from(deviceGroups.keys()).sort(function(a, b){ return a - b; }).forEach(function(src){
+    var g = deviceGroups.get(src);
+    var total = g.heard.length + g.declared.length + g.fifteen.length;
+    var boundCount = entries.filter(function(e){
+      return !(e.command <= 0x08 && e.channel === 1 && e.source === ANY_SOURCE) && e.source === src;
+    }).length;
+    var expanded = !!addLinkExpanded[src];
+    groupsHtml += '<div class="device-group"><span><b>' + esc(nameOf(src)) + '</b>' +
+      (g.heard.length ? '<span class="badge heard">' + g.heard.length + ' heard</span>' : "") +
+      (boundCount ? '<span class="badge">' + boundCount + ' bound</span>' : "") +
+      '<div class="stream-meta">Address ' + a4(src) + " • " + total + " compatible stream" + (total === 1 ? "" : "s") + '</div></span>' +
+      '<span class="actions"><button class="small secondary" data-expand-device="' + src + '" aria-expanded="' + (expanded ? "true" : "false") + '">' +
+      (expanded ? "Collapse" : "Expand") + '</button></span></div>';
+    if (expanded){
+      groupsHtml += g.heard.join("") +
+        ((g.declared.length || g.fifteen.length) ?
+          '<div class="candidate-group">Declared but not heard yet</div>' +
+          '<div class="hint">From device abilities. These can be bound now; the value arrives when the stream is first heard.</div>' +
+          g.declared.join("") + g.fifteen.join("") : "");
+    }
+  });
+  document.getElementById("addLinkList").innerHTML = (rows.length || fifteenCount) ? groupsHtml
     : '<div class="hint">No compatible information is known yet — run a census, or wait for a device to broadcast it.</div>';
   if (_ch15FocusKey){
     var _inp = document.querySelector('input[data-ch15key="' + _ch15FocusKey + '"]');
@@ -1518,6 +1552,13 @@ document.getElementById("addLinkList").addEventListener("input", function(e){
     fifteenPlusChannel[e.target.dataset.ch15key] = e.target.value;
 });
 document.getElementById("addLinkList").addEventListener("click", function(e){
+  var expandBtn = e.target.closest("button[data-expand-device]");
+  if (expandBtn){
+    var srcX = expandBtn.getAttribute("data-expand-device");
+    addLinkExpanded[srcX] = !addLinkExpanded[srcX];
+    render();
+    return;
+  }
   var btn15 = e.target.closest("button[data-addlink15]");
   if (btn15 && view.addr !== null && requireChanges()){
     var key15 = btn15.getAttribute("data-addlink15");
