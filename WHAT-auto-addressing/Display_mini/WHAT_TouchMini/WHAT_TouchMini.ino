@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122813   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122814   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -186,18 +186,19 @@ struct Tile {
   bool hiLatched, hiActive, hiSuppressed; unsigned long hiInactiveMs;
   bool loLatched, loActive, loSuppressed; unsigned long loInactiveMs;
   uint16_t boundCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
+  bool namedState;     // named-command state latched: event, no 25 s grey decay (Gary, Dec 28, 2026)
   uint16_t rgbValue;      // last RGB565 heard (RGB-family tiles paint it, broadcast it back)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 // Settings slots (Gary Dec 28, 2026): Blank Timeout bottom-left,
@@ -207,9 +208,9 @@ Tile tiles[TILE_PAGES * 4] = {
 #define SETTINGS_IDX_BLANK   2
 #define SETTINGS_IDX_FOURTH  3
 struct Tile settingsTiles[4] = {
-  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Blank Timeout", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
+  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Blank Timeout", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
   {"Rotate Display", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
@@ -245,7 +246,7 @@ void Show_tile(int idx) {
   // Color language (mock): green=on, amber=open/alert-ish,
   // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
   uint16_t bg = 0x19A7;                       // default blue
-  bool silent = (page < TILE_PAGES) &&
+  bool silent = (page < TILE_PAGES) && !t.namedState &&
                 (!t.bound || t.lastHeardMs == 0 ||
                  millis() - t.lastHeardMs > 25000UL);
   if (page < TILE_PAGES && (t.hiSuppressed || t.loSuppressed)) bg = 0xE38E;  // pale red: dismissed but active (Gary, Dec 25)
@@ -774,6 +775,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     tile.boundCommand = _command;
     tile.lastHeardMs = millis();      // freshness: every match refreshes
     bool isNamed = isNamedCommand(_command);
+    tile.namedState = isNamed;   // named latches until opposite word; stream re-arms grey
     uint8_t ability = isNamed ? 0xFF : WHAT_CMD_ABILITY(_command);
     bool isReply = ((_command >> 4) == 0x8) || ((_command >> 4) == 0xB);
     bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
@@ -986,7 +988,7 @@ void refreshTileBindings(void)
                        sigCmd2 != prevCmd2[ti] || sigChan != prevChan[ti]);
     if (found && (!tiles[ti].bound || sigChanged)) {
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");   // grey until heard
-      tiles[ti].lastHeardMs = 0; tiles[ti].haveActual = false;
+      tiles[ti].lastHeardMs = 0; tiles[ti].haveActual = false; tiles[ti].namedState = false;
       Serial.printf("tile %d bound <- %04X cmd %02X ch %u (%s)\n", ti, sigSrc, sigCmd, sigChan, wantName);
     }
     if (found && (strcmp(tiles[ti].name, wantName) || strcmp(tiles[ti].sub, wantSub))) {
@@ -998,7 +1000,7 @@ void refreshTileBindings(void)
       snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
       tiles[ti].sub[0] = 0;
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
-      tiles[ti].lastHeardMs = 0;
+      tiles[ti].lastHeardMs = 0; tiles[ti].namedState = false;
       Serial.printf("tile %d unbound\n", ti);
     }
     prevSrc[ti]=sigSrc; prevCmd[ti]=sigCmd; prevCmd2[ti]=sigCmd2; prevChan[ti]=sigChan;
@@ -1254,7 +1256,8 @@ void loop() {
     for (int i = 0; i < 4; i++) {
       Tile &tile = tiles[page * 4 + i];
       int ti = page * 4 + i;
-      bool silent = (!tile.bound || tile.lastHeardMs == 0 ||
+      bool silent = !tile.namedState &&
+                    (!tile.bound || tile.lastHeardMs == 0 ||
                      now - tile.lastHeardMs > 25000UL);
       if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; Show_tile(i); }
     }
