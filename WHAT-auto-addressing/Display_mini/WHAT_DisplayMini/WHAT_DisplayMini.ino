@@ -1,8 +1,9 @@
-#define WHAT_DISPLAYMINI_VERSION 26122805   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122806   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
+// TOC Blank timeout
 // TOC Mock tile pages
 // TOC Draw screen
 // TOC Alerts
@@ -83,7 +84,14 @@
 #define RGB_LED  8    // WS2812 aura
 #define BOOT_BTN 9    // pressed = low; held at power-up = ESP32-C6 ROM download mode, so no boot-hold gesture here (Gary Dec 28, 2026; TouchMini uses finger-on-Network-tile instead)
 
-#define BLANK_AFTER_MS 180000UL   // 3 minutes (Gary, Dec 23, 2026)
+// TOC Blank timeout
+// Gary Dec 28, 2026: Settings tile cycles 30s/1m/3m/5m/10m/Never,
+// persisted in NVS, default 3 min. Never = 0 = no blanking. MAC
+// states and active alerts still hold the display on (Dec 21/25).
+static const unsigned long blankChoicesMs[6] = {30000UL, 60000UL, 180000UL, 300000UL, 600000UL, 0UL};
+static const char *blankChoiceLabels[6] = {"30 sec", "1 min", "3 min", "5 min", "10 min", "Never"};
+uint8_t blankChoice = 2;   // default 3 min until NVS loads
+unsigned long blankAfterMs(void) { return blankChoicesMs[blankChoice]; }
 #define BL_DUTY 128   // backlight PWM ~50% (Waveshare heat caution)
 
 Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, -1 /*MISO*/);
@@ -140,7 +148,7 @@ Tile tiles[TILE_PAGES * 4] = {
 };
 struct Tile settingsTiles[4] = {
   {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Make Links", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
+  {"Blank Timeout", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Add Page", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
@@ -191,6 +199,7 @@ void Show_tile(int idx) {
     fg = (((t.rgbValue >> 5) & 0x3F) > 32) ? 0x0000 : 0xFFFF;
   }
   const char *value = t.value;
+  if (page == 2 && idx == 1) { value = blankChoiceLabels[blankChoice]; }
   if (page == 2 && idx == 2) { bg = netLampColor(); value = netStateWord(); }
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
@@ -374,10 +383,10 @@ void Loop_Alerts(void){
   bool changed=false;
   for(int i=0;i<TILE_PAGES*4;i++){
     Tile &t=tiles[i];
-    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && millis()-t.hiInactiveMs>BLANK_AFTER_MS){
+    if(t.hiLatched && !t.hiActive && t.hiInactiveMs && blankAfterMs() && millis()-t.hiInactiveMs>blankAfterMs()){
       t.hiLatched=false; changed=true; Serial.printf("alert HIGH cleared by blank timeout tile %d\n",i);
     }
-    if(t.loLatched && !t.loActive && t.loInactiveMs && millis()-t.loInactiveMs>BLANK_AFTER_MS){
+    if(t.loLatched && !t.loActive && t.loInactiveMs && blankAfterMs() && millis()-t.loInactiveMs>blankAfterMs()){
       t.loLatched=false; changed=true; Serial.printf("alert LOW cleared by blank timeout tile %d\n",i);
     }
   }
@@ -422,7 +431,12 @@ void handleButton(bool longPress) {
     return;
   }
   if (longPress) {
-    if (false) {
+    if (page == 2) {   // Settings: cycle blank timeout (Gary Dec 28, 2026)
+      blankChoice = (blankChoice + 1) % 6;
+      Preferences prefs; prefs.begin("what-display", false);
+      prefs.putUChar("blankChoice", blankChoice); prefs.end();
+      Serial.printf("blank timeout %s (stored)\n", blankChoiceLabels[blankChoice]);
+      drawScreen();
     } else {
       Serial.println("long press (no action on this page)");
     }
@@ -839,12 +853,16 @@ void setup() {
   WHAT_SetWhoamiRoutine(&App_OnWhoami);
   WHAT_SetTapEnabled(true);   // watch renames to linked devices
   WHAT_begin();
+  { Preferences prefs; prefs.begin("what-display", true);
+    blankChoice = prefs.getUChar("blankChoice", 2);
+    if (blankChoice > 5) blankChoice = 2;
+    prefs.end(); }
   alertLoad();             // thresholds survive power cycles
   refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
-  Serial.printf("WHAT_DisplayMini v%d ready\n", WHAT_DISPLAYMINI_VERSION);
+  Serial.printf("WHAT_DisplayMini v%d ready (blank %s)\n", WHAT_DISPLAYMINI_VERSION, blankChoiceLabels[blankChoice]);
 }
 
 // TOC Loop
@@ -910,7 +928,7 @@ void loop() {
   // NetAlive screen may blank; preemie/joining/Amber/Silver stay lit.
   bool macBusy = (gblMailbox.networkState != WHAT_NET_ALIVE) ||
                  gblMailbox.childLost || gblMailbox.parentLost;
-  if (screenOn && !macBusy && !anyAlertActive() && now - lastActivityMs > BLANK_AFTER_MS) {
+  if (screenOn && !macBusy && !anyAlertActive() && blankAfterMs() && now - lastActivityMs > blankAfterMs()) {
     screenOn = false;
     setBacklight(false);
     Serial.println("blanked");
