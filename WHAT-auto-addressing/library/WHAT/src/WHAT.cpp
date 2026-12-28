@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26122804   // Dec 28, 2026: endpoint-command link entries (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26122805   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -414,6 +414,32 @@ static bool _LinkEntryValid(uint8_t _endpointCommand, uint8_t _endpointIndex, ui
       (_source == 0xFFFF) ||   // Command 0 is GOODMORNING_02, a real named command (Dec 28, 2026).
       (((_command & 0xFF) > 0xEF) && ((_command >> 8) == 0)) ||
       (_channel < 1) || (_channel > 254)) return false;
+  // '15+' ABILITIES COUNT (Gary, Dec 28, 2026): the endpoint-command's
+  // low nibble is the ability; this node's declared count for it
+  // corrals the endpoint-index. Count under 15 is exact - an index
+  // past it names an output this node does not declare, rejected.
+  // Count 15 (or a true count past 15, saturated on the wire) is the
+  // 15+ sentinel: indexes past 15 are accepted here and the APP
+  // validator/match handles or rejects them - the library does not
+  // know the true count past 15. DISP count is 4-tile PAGES, so tile
+  // indexes run 1..count*4. Only CMD identity pages (7x/Ax) are
+  // corralled here; reply-page endpoint-commands stay the app
+  // validator's call. The stream CHANNEL is the source node's index,
+  // not this node's - its 15+ law lives in the configurator (declared
+  // 1-15, entry box 16-254, heard 16+ appear), not here.
+  if (((_endpointCommand & 0xF0) == 0x70) || ((_endpointCommand & 0xF0) == 0xA0))
+  {
+    uint8_t _ability = _endpointCommand & 0x0F;
+    if (_ability <= ABILITY_DISP)
+    {
+      uint8_t _count = gblIdentity.panelCounts[_ability];
+      if (_count < WHAT_ABILITY_COUNT_15PLUS)
+      {
+        uint16_t _limit = (_ability == ABILITY_DISP) ? (uint16_t)_count * 4 : _count;
+        if (_endpointIndex > _limit) return false;
+      }
+    }
+  }
   return (!_linkValidateRoutine) || _linkValidateRoutine(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags);
 }
 static void _LinkBlank(WHAT_LinkEntry& _e) { _e.endpointCommand = 0; _e.endpointIndex = 0; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
