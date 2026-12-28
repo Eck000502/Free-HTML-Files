@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122809   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122810   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -200,10 +200,16 @@ Tile tiles[TILE_PAGES * 4] = {
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
+// Settings slots (Gary Dec 28, 2026): Blank Timeout bottom-left,
+// away from paging arrows, so stepping pages cannot change it.
+#define SETTINGS_IDX_NETWORK 0
+#define SETTINGS_IDX_ALERTS  1
+#define SETTINGS_IDX_BLANK   2
+#define SETTINGS_IDX_FOURTH  3
 struct Tile settingsTiles[4] = {
+  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Set Alerts", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Blank Timeout", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
-  {"Network", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0},
   {"Rotate Display", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
@@ -255,9 +261,9 @@ void Show_tile(int idx) {
     fg = (((t.rgbValue >> 5) & 0x3F) > 32) ? 0x0000 : 0xFFFF;
   }
   const char *value = t.value;
-  if (page == 2 && idx == 1) { value = blankChoiceLabels[blankChoice]; }
-  if (page == 2 && idx == 2) { bg = netLampColor(); value = netStateWord(); }
-  if (page == 2 && idx == 3) { value = rotated180 ? "180 deg" : "0 deg"; }
+  if (page == 2 && idx == SETTINGS_IDX_BLANK) { value = blankChoiceLabels[blankChoice]; }
+  if (page == 2 && idx == SETTINGS_IDX_NETWORK) { bg = netLampColor(); value = netStateWord(); }
+  if (page == 2 && idx == SETTINGS_IDX_FOURTH) { value = rotated180 ? "180 deg" : "0 deg"; }
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -516,16 +522,16 @@ void handleTouch(int tx, int ty) {
   if (page < TILE_PAGES) {
     int ti = page * 4 + idx;
     if (tiles[ti].onPress) tiles[ti].onPress(ti);
-  } else if (idx == 2) {
+  } else if (idx == SETTINGS_IDX_NETWORK) {
     // Network tile: Loop_Service polls level - lift <5 s = 800 ms
     // network press, hold 5 s = service page (Gary Dec 28, 2026).
-  } else if (idx == 1) {
+  } else if (idx == SETTINGS_IDX_BLANK) {
     blankChoice = (blankChoice + 1) % 6;
     Preferences prefs; prefs.begin("what-touch", false);
     prefs.putUChar("blankChoice", blankChoice); prefs.end();
     Serial.printf("blank timeout %s (stored)\n", blankChoiceLabels[blankChoice]);
     drawScreen();
-  } else if (idx == 3) {
+  } else if (idx == SETTINGS_IDX_FOURTH) {
     rotated180 = !rotated180;
     gfx->setRotation(rotated180 ? 3 : 1);
     Preferences prefs; prefs.begin("what-touch", false);
@@ -682,9 +688,9 @@ void Loop_Service(void) {
   if (down) { lastActivityMs = now; if (serviceActive) svcLastTouchMs = now; }
 
   if (!serviceActive) {
-    // Network tile (Settings slot 2): lift <5 s = normal 800 ms
+    // Network tile (Settings slot SETTINGS_IDX_NETWORK): lift <5 s = normal 800 ms
     // press; hold 5 s = service page. Other pages: no gesture.
-    if (down && page == 2 && idx == 2) {
+    if (down && page == 2 && idx == SETTINGS_IDX_NETWORK) {
       if (!svcFingerDown) { svcFingerDown = true; svcFingerIdx = 2; svcFingerMs = now; svcNetHoldFired = false; }
       else if (!svcNetHoldFired && now - svcFingerMs >= 5000UL) {
         svcNetHoldFired = true; svcSuppressUntil = now + 1000;
