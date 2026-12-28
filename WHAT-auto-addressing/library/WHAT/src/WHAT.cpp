@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26122803   // Dec 28, 2026: endpoint-command link entries (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26122804   // Dec 28, 2026: endpoint-command link entries (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -411,7 +411,7 @@ static bool _LinkEntryValid(uint8_t _endpointCommand, uint8_t _endpointIndex, ui
   // The app validator then corrals which endpoint pairs it declares.
   if ((_endpointCommand == 0) || (_endpointCommand > 0xEF) ||
       (_endpointIndex < 1) || (_endpointIndex > 254) ||
-      (_source == 0xFFFF) || (_command == 0) ||
+      (_source == 0xFFFF) ||   // Command 0 is GOODMORNING_02, a real named command (Dec 28, 2026).
       (((_command & 0xFF) > 0xEF) && ((_command >> 8) == 0)) ||
       (_channel < 1) || (_channel > 254)) return false;
   return (!_linkValidateRoutine) || _linkValidateRoutine(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags);
@@ -659,10 +659,11 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
                     ((_e.endpointCommand == CMD_PHYS_DO_04) || (_e.endpointCommand == CMD_PHYS_LED_04) ||
                      (_e.endpointCommand == CMD_PHYS_FET_LOW_04) || (_e.endpointCommand == CMD_PHYS_FET_HI_04) ||
                      (_e.endpointCommand == CMD_PHYS_TRIAC_04) || (_e.endpointCommand == CMD_PHYS_PWM_04)) &&
-                    WHAT_CMD_IS_FAMILY(_command) &&
-                    (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
-                    (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
-                    (_command != CMD_PHYS_AI_07) && (_command != RPLY_PHYS_AI_07);
+                    ((_command <= ARRIVE_FROM_VACATION_02) ||   // Named seen=100 renders primary; INVERT below.
+                     (WHAT_CMD_IS_FAMILY(_command) &&
+                      (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
+                      (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
+                      (_command != CMD_PHYS_AI_07) && (_command != RPLY_PHYS_AI_07)));
     if (!_always && (_e.lastValue == _byteValue) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))
     {
       // FRESHNESS (Gary, Dec 22, 2026): every message matching the
@@ -742,7 +743,9 @@ static void Rx_FamilyByte(WHAT_Packet _pkt, uint8_t _index)
 static void Rx_NamedCommand(WHAT_Packet _pkt, uint8_t _index)
 {
   if (_pkt.destination != 0xFFFF) return;
-  _LinkDecode(_pkt.sourceaddress, _pkt.payload[_index + 1], 1, 100, false); // One-byte MID sits at _index+1 (block length at _index).
+  uint8_t _mid = _pkt.payload[_index + 1];   // One-byte MID at _index+1 (block length at _index).
+  if ((_mid > ARRIVE_FROM_VACATION_02) || !(gblIdentity.namedCommandRespondMask & (1u << _mid))) return;   // No declaration = ignore (Gary, Dec 28, 2026).
+  _LinkDecode(_pkt.sourceaddress, _mid, 1, 100, true);   // Event, always acts. Seen = 100; entry INVERT flag makes Turn Off (0) before callback.
 }
 static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
 {
@@ -1288,6 +1291,11 @@ void WHAT_begin(void)
       {GOODNIGHT_02, &Rx_NamedCommand},
       {I_ARRIVEDHOME_02, &Rx_NamedCommand},
       {I_LEAVINGHOME_02, &Rx_NamedCommand},
+      {EVERYONELEAVING_02, &Rx_NamedCommand},
+      {ALL_AWAY_X_HOURS_03, &Rx_NamedCommand},
+      {ALL_AWAY_X_DAYS_03, &Rx_NamedCommand},
+      {LEAVE_FOR_VACATION_02, &Rx_NamedCommand},
+      {ARRIVE_FROM_VACATION_02, &Rx_NamedCommand},
       {SET_LINK_ENTRY_0C, &Rx_SET_LINK_ENTRY_0C},
       {GET_LINK_ENTRY_04, &Rx_GET_LINK_ENTRY_04},
       {REPLY_LINK_ENTRY_0C, &Rx_REPLY_LINK_ENTRY_0C},
