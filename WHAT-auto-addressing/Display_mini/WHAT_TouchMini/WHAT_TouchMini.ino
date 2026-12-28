@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -28,9 +28,10 @@
 // except scroll arrows, alerts scroll like tile pages (Gary
 // Dec 26), Rotate Display tile persisted in NVS.
 // No aura on this board: RGB ability not declared. Tiles are
-// VIRTUAL endpoints 1..8 (Tile1.1 = endpoint 1; Dec 28, 2026
-// redesign, was 4..11), same as DisplayMini, whose aura keeps
-// physical RGB endpoint 3 in its own space.
+// VIRTUAL-space endpoints 0x41..0x48 (Tile1.1 = 0x41; endpoint
+// top 2 bits = space, low 6 = index, 0 = none - Gary ruling
+// Dec 28, 2026, was 1..8 earlier that day and 4..11 before),
+// same as DisplayMini, whose aura stays physical RGB 0x03.
 // Information is broadcast, receiver gates on its link table;
 // directed SET_ALERT/DISMISS_ALERT are config class (F2 page).
 //
@@ -144,10 +145,11 @@ void lcd_reg_init(void) {
 }
 
 // TOC Mock tile pages
-// Monitor tiles: 2 pages x 4 = 8 tiles, VIRTUAL endpoints 1..8
-// (Dec 28, 2026). Endpoint 0 = none. No aura on this board.
+// Monitor tiles: 2 pages x 4 = 8 tiles, VIRTUAL-space endpoints
+// 0x41..0x48 (top bits 01, low 6 = tile index 1..8; Gary ruling
+// Dec 28, 2026). Endpoint 0 = none. No aura on this board.
 #define TILE_PAGES 2
-#define TILE_ENDPOINT_BASE 1   // Tile1.1 = virtual endpoint 1
+#define TILE_ENDPOINT_BASE 0x41   // Tile1.1 = virtual endpoint 0x41
 // Tile-as-data (Dec 23, 2026): one row per tile; Show_tile paints
 // any row, btn_ hit-tests the same geometry. onPress is the btn_
 // callback (Gary's Teensy pattern): generic tiles share one,
@@ -386,8 +388,10 @@ void alertEvaluateDir(int ti, int dir){
 void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
 // Threshold persistence + configurator set (Gary, Dec 25, 2026):
 // directed SET_ALERT_08 (F2 page): tile, hi int16 LE, lo int16 LE (-1 none).
-// Tile byte is 0-based internally = virtual endpoint - 1 (Dec 28, 2026:
-// Tile1.1 is endpoint 1, alert tile 0); DISMISS_ALERT_05 and the
+// Tile byte is 0-based internally = endpoint low-6 index - 1
+// (Dec 28, 2026: Tile1.1 is endpoint 0x41, alert tile 0 - the
+// internal byte is unchanged by the space ruling);
+// DISMISS_ALERT_05 and the
 // ALERT_STATE_08 broadcast use the same 0-based tile index.
 void alertSave(void){
   Preferences prefs; prefs.begin("what-alerts", false);
@@ -534,11 +538,13 @@ bool readTouch(int &mx, int &my) {
 #define APP_LINK_ENTRIES 32
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 // No aura here, so no entry is ever an aura entry; the helper keeps
-// the tile scans identical to DisplayMini (physical endpoint 3).
+// the tile scans identical to DisplayMini. Endpoint bytes are
+// unique across spaces now (tiles 0x41..0x48 vs physical 0x03),
+// so the scans need no disambiguation either way.
 static bool isAuraEntry(uint8_t, uint16_t, uint8_t) { return false; }
 bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
-  // Tiles are VIRTUAL endpoints 1..8 (Dec 28, 2026): Tile1.1 = 1.
+  // Tiles are VIRTUAL-space endpoints 0x41..0x48 (Dec 28, 2026): Tile1.1 = 0x41.
   // A tile may follow any ability family, physical or virtual,
   // command or reply (7x/8x/Ax/Bx): percent/state, tmptr, RGB, AI.
   if (_output >= TILE_ENDPOINT_BASE &&
@@ -922,7 +928,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (virtual endpoints 1..8)
+    ab.name("WHAT TouchMini").ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (virtual endpoints 0x41..0x48)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
