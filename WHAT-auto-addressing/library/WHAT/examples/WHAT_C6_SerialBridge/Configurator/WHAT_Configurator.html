@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122805";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122806";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1309,6 +1309,14 @@ function entryFor(entries, predicate){
 }
 function valueLabel(v){ if (v === null || v === undefined) return "\u2014"; return v === 0 ? "Turn Off" : (v >= 100 ? "Turn On" : "Level " + v); }
 
+// Scroll-to-top after candidate paint (Gary, Dec 28, 2026): repainting
+// kept the old page scroll position, stranding the view at the bottom of
+// the heard/declared list. Return to the top of the list only on the
+// first paint for a newly opened output (or when its candidate list
+// first fills) - never on the ~1s live repaints, and never while the
+// user is typing in a field, so browsing the list is not fought.
+var lastOutputPaintKey = null;
+var lastOutputPaintHadRows = false;
 function renderOutput(){
   if (view.addr === null || view.output === null) return;
   var rec = nodeRec(view.addr);
@@ -1421,6 +1429,19 @@ function renderOutput(){
   document.getElementById("addLinkNote").textContent =
     (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
     "Same-device streams are app-side connections, not configurator candidates. Output-state RPLY_PHYS/RPLY_VIRT streams are candidates (X-way truth); time, schedule, and network/security messages are not. A binding matches the exact stream command and channel shown.";
+  var paintKey = view.addr + "|" + view.outputCmd + "|" + view.output + "|" + view.outputKind;
+  var firstPaint = paintKey !== lastOutputPaintKey || (rows.length > 0 && !lastOutputPaintHadRows);
+  lastOutputPaintKey = paintKey;
+  lastOutputPaintHadRows = rows.length > 0;
+  if (firstPaint){
+    var ae = document.activeElement;
+    var typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT");
+    if (!typing && !pointerIsDown){
+      requestAnimationFrame(function(){
+        document.getElementById("addLinkList").scrollIntoView({ block: "start" });
+      });
+    }
+  }
 }
 function writeBinding(existing, source, command, channel, flags, value, successText){
   var rec = nodeRec(view.addr);
