@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -23,9 +23,12 @@
 // the page actually displayed. Prepared for a future large
 // display (C6 + Teensy panel) without carrying its furniture.
 // Slice 3 (Dec 22, 2026): MONITOR BINDINGS.
-// Tiles are VIRTUAL link-table endpoints 1..8 (Tile1.1 = endpoint 1;
-// Dec 28, 2026 redesign, was 4..11); the aura is physical RGB
-// endpoint 3 in its own space. Unbound tiles show grey "Not Bound".
+// Tiles are VIRTUAL-space link-table endpoints 0x41..0x48
+// (Tile1.1 = 0x41; endpoint top 2 bits = space, low 6 = index,
+// 0 = none - Gary ruling Dec 28, 2026, was 1..8 earlier that day
+// and 4..11 before); the aura stays physical RGB endpoint 0x03.
+// The endpoint byte is unique across spaces. Unbound tiles show
+// grey "Not Bound".
 // Grey after
 // 25 s silence; library freshness delivery refreshes on every
 // matching message, changed or not (base 26122201).
@@ -90,11 +93,12 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       34, 0, 34, 0);
 
 // TOC Mock tile pages
-// Monitor tiles: 2 pages x 4 = 8 tiles, VIRTUAL endpoints 1..8
-// (Dec 28, 2026). Endpoint 0 = none. The aura keeps physical RGB
-// endpoint 3 (separate space; see isAuraEntry in WHAT member).
+// Monitor tiles: 2 pages x 4 = 8 tiles, VIRTUAL-space endpoints
+// 0x41..0x48 (top bits 01, low 6 = tile index 1..8; Gary ruling
+// Dec 28, 2026). Endpoint 0 = none. The aura keeps physical RGB
+// endpoint 0x03 - a different byte now, no overlap.
 #define TILE_PAGES 2
-#define TILE_ENDPOINT_BASE 1   // Tile1.1 = virtual endpoint 1
+#define TILE_ENDPOINT_BASE 0x41   // Tile1.1 = virtual endpoint 0x41
 // Tile-as-data (Dec 23, 2026): one row per tile; Show_tile paints
 // any row, btn_ hit-tests the same geometry. onPress is the btn_
 // callback (Gary's Teensy pattern): generic tiles share one,
@@ -323,8 +327,10 @@ void alertEvaluateDir(int ti, int dir){
 void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
 // Threshold persistence + configurator set (Gary, Dec 25, 2026):
 // directed SET_ALERT_08 (F2 page): tile, hi int16 LE, lo int16 LE (-1 none).
-// Tile byte is 0-based internally = virtual endpoint - 1 (Dec 28, 2026:
-// Tile1.1 is endpoint 1, alert tile 0); DISMISS_ALERT_05 and the
+// Tile byte is 0-based internally = endpoint low-6 index - 1
+// (Dec 28, 2026: Tile1.1 is endpoint 0x41, alert tile 0 - the
+// internal byte is unchanged by the space ruling);
+// DISMISS_ALERT_05 and the
 // ALERT_STATE_08 broadcast use the same 0-based tile index.
 void alertSave(void){
   Preferences prefs; prefs.begin("what-alerts", false);
@@ -430,12 +436,13 @@ void handleButton(bool longPress) {
 
 // TOC WHAT member
 #define APP_LINK_ENTRIES 32
-#define APP_RGB_ENDPOINT 3   // aura: PHYSICAL RGB endpoint 3, separate space from virtual tiles 1..8
+#define APP_RGB_ENDPOINT 0x03   // aura: PHYSICAL RGB endpoint 0x03 (space 00, index 3); tiles are virtual 0x41..0x48
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
-// The one overlap the single output byte cannot separate: virtual
-// tile endpoint 3 (Tile1.3) vs physical aura endpoint 3. An entry
-// at output 3 following an RGB-family stream on channel 1 IS the
-// aura entry; Tile1.3 can follow anything else, incl. RGB ch != 1.
+// Endpoint bytes are unique across spaces since the Dec 28, 2026
+// ruling (aura 0x03 vs Tile1.3 0x43), so this is no longer an
+// overlap disambiguator - it stays as the aura's acceptance rule:
+// an entry at output 0x03 following an RGB-family stream on
+// channel 1 IS the aura entry; anything else at 0x03 is refused.
 static bool isAuraEntry(uint8_t _output, uint16_t _command, uint8_t _channel)
 {
   return (_output == APP_RGB_ENDPOINT) && (_channel == 1) &&
@@ -448,7 +455,7 @@ bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t
   // REPLY_RGB_05, VCMD_RGB_05, VREPLY_RGB_05 (Dec 28, 2026).
   if (isAuraEntry(_output, _command, _channel))
     return true;
-  // Tiles are VIRTUAL endpoints 1..8 (Dec 28, 2026): Tile1.1 = 1.
+  // Tiles are VIRTUAL-space endpoints 0x41..0x48 (Dec 28, 2026): Tile1.1 = 0x41.
   // A tile may follow any ability family, physical or virtual,
   // command or reply (7x/8x/Ax/Bx): percent/state, tmptr, RGB, AI.
   if (_output >= TILE_ENDPOINT_BASE &&
@@ -821,7 +828,7 @@ void setup() {
   gfx->invertDisplay(true);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // RGB 1 = aura (physical endpoint 3); AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (virtual endpoints 1..8)
+    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // RGB 1 = aura (physical endpoint 0x03); AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (virtual endpoints 0x41..0x48)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
