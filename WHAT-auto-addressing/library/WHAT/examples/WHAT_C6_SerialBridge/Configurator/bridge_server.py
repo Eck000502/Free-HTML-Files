@@ -62,6 +62,7 @@ def resource_path(name):
     return Path(__file__).resolve().parent / name
 
 
+BRIDGE_SERVER_VERSION = "26122803"   # YYMMDD##; bump on any change here (matches configurator PAGE_BUILD)
 PAGE_FILE = resource_path("WHAT_Configurator.html")
 # Shared page config (virtual buttons/outputs) lives on the bridge
 # machine, next to the exe/script, so every browser - laptop, phone,
@@ -208,16 +209,26 @@ class Bridge:
             self.clients.discard(q)
 
 
-# Bridge virtual outputs are VIRTUAL commands (Ax page, Gary,
-# Dec 28, 2026): low nibble = ability, channel byte = index.
-# Note the endpoint-space ruling (same day) does not touch this
-# host: link-entry endpoint bytes (top 2 bits = space, low 6 =
-# index, 0 = none) are written by the page and gated by the device
-# app; the bridge relays SEND bytes opaque, and its own virtual
-# outputs are broadcast streams, not link endpoints.
-# 1-254, block [len][cmd][channel][value...]. No mask banks.
-# color=VCMD_RGB_05, pwm=VCMD_PWM_04, digital=VCMD_DI_04,
-# lights=VCMD_LED_04, fet=VCMD_FET_LOW_04, triac=VCMD_TRIAC_04.
+# Bridge virtual outputs are CMD_VIRT commands (Ax page, Gary,
+# Dec 28, 2026; Ax unchanged by the endpoint-command ruling):
+# low nibble = ability, channel byte = index 1-254, block
+# [len][cmd][channel][value...]. No mask banks.
+# color=CMD_VIRT_RGB_05, pwm=CMD_VIRT_PWM_04, digital=CMD_VIRT_DI_04,
+# lights=CMD_VIRT_LED_04, fet=CMD_VIRT_FET_LOW_04, triac=CMD_VIRT_TRIAC_04.
+# Endpoint-command ruling (Gary, Dec 28, 2026) does not change
+# this host's behaviour: link entries name an output by
+# (endpoint-command, endpoint-index) - e.g. Tile 1.1 = CMD_VIRT_DISP
+# 0xAA/01, FET_LOW3 = CMD_PHYS_FET_LOW 0x76/03, aura = 0x75/01 -
+# in SET_LINK_ENTRY (F2 61) data [entry#, endpoint-command,
+# endpoint-index, sourceLo, sourceHi, streamCmdLo, streamCmdHi,
+# channel, flags], REPLY_LINK_ENTRY (F2 63) same layout, GET_LINK
+# query unchanged. The page writes those bytes and the device app
+# gates on them; the bridge relays SEND/TAP bytes opaque (its
+# payload length check already admits the 13-byte SET_LINK block),
+# and its own virtual outputs are broadcast streams, not link
+# endpoints. ESCAPE LAW: a command byte > 0xEF means another
+# command byte follows (two-byte command, e.g. F2 61) - the page
+# parses that in REPLY_LINK; the opaque relay needs no change.
 VIRTUAL_FAMILIES = {"color":0xA5,"pwm":0xA9,"digital":0xA2,"lights":0xA4,"fet":0xA6,"triac":0xA8}
 VIRTUAL_COLORS = {"black":"#000000","white":"#ffffff","red":"#ff0000","green":"#00ff00",
   "blue":"#0000ff","yellow":"#ffff00","cyan":"#00ffff","magenta":"#ff00ff","orange":"#ff8000"}
@@ -420,6 +431,7 @@ def make_handler(bridge):
                 self._events()
             elif self.path == "/status":
                 self._reply(200, json.dumps({
+                    "bridge_server_version": BRIDGE_SERVER_VERSION,
                     "unit_connected": bridge.ser is not None,
                     "port": bridge.port_name,
                     "baud": bridge.baud,
@@ -537,7 +549,7 @@ def main():
 
     server = QuietHTTPServer((args.host, args.http_port), make_handler(bridge))
     server.daemon_threads = True
-    print(f"WHAT Configurator:  http://localhost:{args.http_port}/", flush=True)
+    print(f"WHAT Configurator (bridge_server {BRIDGE_SERVER_VERSION}):  http://localhost:{args.http_port}/", flush=True)
     url = bridge.connect_url()
     if url:
         print(f"From other devices on the home network:  {url}", flush=True)
