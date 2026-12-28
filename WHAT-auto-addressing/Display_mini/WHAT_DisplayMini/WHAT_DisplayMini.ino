@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -23,11 +23,10 @@
 // the page actually displayed. Prepared for a future large
 // display (C6 + Teensy panel) without carrying its furniture.
 // Slice 3 (Dec 22, 2026): MONITOR BINDINGS.
-// Tiles are VIRTUAL-space link-table endpoints 0x41..0x48
-// (Tile1.1 = 0x41; endpoint top 2 bits = space, low 6 = index,
-// 0 = none - Gary ruling Dec 28, 2026, was 1..8 earlier that day
-// and 4..11 before); the aura stays physical RGB endpoint 0x03.
-// The endpoint byte is unique across spaces. Unbound tiles show
+// Tiles are link-table endpoints CMD_VIRT_DISP_04 (AA) index 1..8
+// (Tile1.1 = AA/1 - Gary endpoint-command ruling Dec 28, 2026,
+// replacing that morning's 0x41 space-bit bytes); the aura is
+// CMD_PHYS_RGB_05 index 1 (75/1). Identity is the pair. Unbound tiles show
 // grey "Not Bound".
 // Grey after
 // 25 s silence; library freshness delivery refreshes on every
@@ -93,12 +92,10 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       34, 0, 34, 0);
 
 // TOC Mock tile pages
-// Monitor tiles: 2 pages x 4 = 8 tiles, VIRTUAL-space endpoints
-// 0x41..0x48 (top bits 01, low 6 = tile index 1..8; Gary ruling
-// Dec 28, 2026). Endpoint 0 = none. The aura keeps physical RGB
-// endpoint 0x03 - a different byte now, no overlap.
+// Monitor tiles: 2 pages x 4 = 8 tiles, endpoints CMD_VIRT_DISP_04
+// (AA) index 1..8 (Gary endpoint-command ruling Dec 28, 2026).
+// Index 0 = none. The aura is CMD_PHYS_RGB_05 index 1 (75/1).
 #define TILE_PAGES 2
-#define TILE_ENDPOINT_BASE 0x41   // Tile1.1 = virtual endpoint 0x41
 // Tile-as-data (Dec 23, 2026): one row per tile; Show_tile paints
 // any row, btn_ hit-tests the same geometry. onPress is the btn_
 // callback (Gary's Teensy pattern): generic tiles share one,
@@ -126,7 +123,7 @@ struct Tile {
   // dismissing high never dismisses low.
   bool hiLatched, hiActive, hiSuppressed; unsigned long hiInactiveMs;
   bool loLatched, loActive, loSuppressed; unsigned long loInactiveMs;
-  uint16_t boundCommand;  // family command this tile follows (0 = none); picks the VREPLY mirror
+  uint16_t boundCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
   uint16_t rgbValue;      // last RGB565 heard (RGB-family tiles paint it, broadcast it back)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
@@ -327,9 +324,9 @@ void alertEvaluateDir(int ti, int dir){
 void alertEvaluate(int ti){ alertEvaluateDir(ti,0); alertEvaluateDir(ti,1); }
 // Threshold persistence + configurator set (Gary, Dec 25, 2026):
 // directed SET_ALERT_08 (F2 page): tile, hi int16 LE, lo int16 LE (-1 none).
-// Tile byte is 0-based internally = endpoint low-6 index - 1
-// (Dec 28, 2026: Tile1.1 is endpoint 0x41, alert tile 0 - the
-// internal byte is unchanged by the space ruling);
+// Tile byte is 0-based internally = endpoint-index - 1
+// (Dec 28, 2026: Tile1.1 is AA/1, alert tile 0 - the alert byte
+// is unchanged by the endpoint-command ruling);
 // DISMISS_ALERT_05 and the
 // ALERT_STATE_08 broadcast use the same 0-based tile index.
 void alertSave(void){
@@ -398,7 +395,7 @@ void setBacklight(bool on) {
 void btn_TilePress(int tileIndex) {
   // Virtual button (slice 4): press means the opposite of what the
   // monitored output is doing now (sync rule, Dec 20, 2026). The
-  // broadcast is VCMD_AI_04 channel tile+1 percent from this device
+  // broadcast is CMD_VIRT_AI_04 channel tile+1 percent from this device
   // (Dec 28, 2026 redesign; was a physical PWM command); outputs
   // gate on their link tables (adopt entry for feedback-bound).
   Tile &t = tiles[tileIndex];
@@ -436,43 +433,42 @@ void handleButton(bool longPress) {
 
 // TOC WHAT member
 #define APP_LINK_ENTRIES 32
-#define APP_RGB_ENDPOINT 0x03   // aura: PHYSICAL RGB endpoint 0x03 (space 00, index 3); tiles are virtual 0x41..0x48
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
-// Endpoint bytes are unique across spaces since the Dec 28, 2026
-// ruling (aura 0x03 vs Tile1.3 0x43), so this is no longer an
-// overlap disambiguator - it stays as the aura's acceptance rule:
-// an entry at output 0x03 following an RGB-family stream on
-// channel 1 IS the aura entry; anything else at 0x03 is refused.
-static bool isAuraEntry(uint8_t _output, uint16_t _command, uint8_t _channel)
+// Aura acceptance rule (Dec 28, 2026 endpoint-command ruling): an
+// entry at CMD_PHYS_RGB_05 index 1 (75/1) following an RGB-family
+// stream on channel 1 IS the aura entry; anything else at 75/1 is
+// refused. Tiles are CMD_VIRT_DISP_04 index 1..8 - no overlap.
+static bool isAuraEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _command, uint8_t _channel)
 {
-  return (_output == APP_RGB_ENDPOINT) && (_channel == 1) &&
-         WHAT_CMD_IS_FAMILY(_command) &&
+  return (_endpointCommand == CMD_PHYS_RGB_05) && (_endpointIndex == 1) &&
+         (_channel == 1) && WHAT_CMD_IS_FAMILY(_command) &&
          (WHAT_CMD_ABILITY(_command) == ABILITY_RGB);
 }
-bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
+bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
-  // Aura accepts the whole RGB family on channel 1: CMD_RGB_05,
-  // REPLY_RGB_05, VCMD_RGB_05, VREPLY_RGB_05 (Dec 28, 2026).
-  if (isAuraEntry(_output, _command, _channel))
+  // Aura accepts the whole RGB family on channel 1: CMD_PHYS_RGB_05,
+  // RPLY_PHYS_RGB_05, CMD_VIRT_RGB_05, RPLY_VIRT_RGB_05 (Dec 28, 2026).
+  if (isAuraEntry(_endpointCommand, _endpointIndex, _command, _channel))
     return true;
-  // Tiles are VIRTUAL-space endpoints 0x41..0x48 (Dec 28, 2026): Tile1.1 = 0x41.
+  // Tiles are CMD_VIRT_DISP_04 (AA) index 1..8: Tile1.1 = AA/1.
   // A tile may follow any ability family, physical or virtual,
   // command or reply (7x/8x/Ax/Bx): percent/state, tmptr, RGB, AI.
-  if (_output >= TILE_ENDPOINT_BASE &&
-      _output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) {
+  if ((_endpointCommand == CMD_VIRT_DISP_04) &&
+      (_endpointIndex >= 1) && (_endpointIndex <= TILE_PAGES * 4)) {
     return WHAT_CMD_IS_FAMILY(_command);
   }
   return false;
 }
-void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
+void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
-  if (isAuraEntry(_output, _command, _channel)) {
+  if (isAuraEntry(_endpointCommand, _endpointIndex, _command, _channel)) {
     neopixelWrite(RGB_LED, ((_value >> 11) & 0x1F) << 3,
                   ((_value >> 5) & 0x3F) << 2, (_value & 0x1F) << 3);
     return;
   }
-  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + TILE_PAGES * 4) {
-    int ti = _output - TILE_ENDPOINT_BASE;
+  if ((_endpointCommand == CMD_VIRT_DISP_04) &&
+      (_endpointIndex >= 1) && (_endpointIndex <= TILE_PAGES * 4)) {
+    int ti = _endpointIndex - 1;
     Tile &tile = tiles[ti];
     tile.bound = true;
     tile.boundCommand = _command;
@@ -480,7 +476,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     uint8_t ability = WHAT_CMD_ABILITY(_command);
     bool isReply = ((_command >> 4) == 0x8) || ((_command >> 4) == 0xB);
     bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
-                     (_command == VCMD_AI_04) || (_command == VREPLY_AI_04);
+                     (_command == CMD_VIRT_AI_04) || (_command == RPLY_VIRT_AI_04);
     if (isReply && (isPercent || ability == ABILITY_DI || ability == ABILITY_DO ||
                     ability == ABILITY_LED || ability == ABILITY_FET_LOW ||
                     ability == ABILITY_FET_HI || ability == ABILITY_DISP)) {
@@ -496,7 +492,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     if (ability == ABILITY_TMPTR) {
       snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
       tile.lastNumeric = (int)(int8_t)_value;
-    } else if (_command == CMD_AI_07 || _command == REPLY_AI_07) {
+    } else if (_command == CMD_PHYS_AI_07 || _command == RPLY_PHYS_AI_07) {
       // Library delivers physical AI as centivolts (float volts on wire).
       snprintf(tile.value, 16, "%u.%02uV", (unsigned)(_value / 100), (unsigned)(_value % 100));
       tile.lastNumeric = (int)_value;   // alert thresholds in centivolts
@@ -544,9 +540,11 @@ void learnName(uint16_t addr, const char *name) {
   for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
     if (!tiles[ti].bound) continue;
     for (int e = 0; e < APP_LINK_ENTRIES; e++) {
-      if (appLinkTable[e].output == TILE_ENDPOINT_BASE + ti &&
+      if (appLinkTable[e].endpointCommand == CMD_VIRT_DISP_04 &&
+          appLinkTable[e].endpointIndex == ti + 1 &&
           appLinkTable[e].source == addr &&
-          !isAuraEntry(appLinkTable[e].output, appLinkTable[e].command,
+          !isAuraEntry(appLinkTable[e].endpointCommand, appLinkTable[e].endpointIndex,
+                       appLinkTable[e].command,
                        appLinkTable[e].channel)) {
         snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", name);
         if (screenOn && page == ti / 4) Show_tile(ti % 4);
@@ -559,9 +557,11 @@ void App_OnWhoami(uint16_t source, const char *name) { learnName(source, name); 
 bool isLinkedSource(uint16_t addr) {
   for (int e = 0; e < APP_LINK_ENTRIES; e++)
     if (appLinkTable[e].source == addr &&
-        appLinkTable[e].output >= TILE_ENDPOINT_BASE &&
-        appLinkTable[e].output < TILE_ENDPOINT_BASE + TILE_PAGES * 4 &&
-        !isAuraEntry(appLinkTable[e].output, appLinkTable[e].command,
+        appLinkTable[e].endpointCommand == CMD_VIRT_DISP_04 &&
+        appLinkTable[e].endpointIndex >= 1 &&
+        appLinkTable[e].endpointIndex <= TILE_PAGES * 4 &&
+        !isAuraEntry(appLinkTable[e].endpointCommand, appLinkTable[e].endpointIndex,
+                       appLinkTable[e].command,
                      appLinkTable[e].channel)) return true;
   return false;
 }
@@ -615,9 +615,11 @@ void Loop_NameAsk(void) {
   if (now - lastAskMs < 700) return;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     uint16_t src = appLinkTable[e].source;
-    if (src == 0xFFFF || appLinkTable[e].output < TILE_ENDPOINT_BASE ||
-        appLinkTable[e].output >= TILE_ENDPOINT_BASE + TILE_PAGES * 4 ||
-        isAuraEntry(appLinkTable[e].output, appLinkTable[e].command,
+    if (src == 0xFFFF || appLinkTable[e].endpointCommand != CMD_VIRT_DISP_04 ||
+        appLinkTable[e].endpointIndex < 1 ||
+        appLinkTable[e].endpointIndex > TILE_PAGES * 4 ||
+        isAuraEntry(appLinkTable[e].endpointCommand, appLinkTable[e].endpointIndex,
+                       appLinkTable[e].command,
                     appLinkTable[e].channel)) continue;
     if (cachedName(src)) continue;
     int slot = -1;
@@ -648,8 +650,9 @@ void refreshTileBindings(void)
     bool found = false;
     for (int e = 0; e < APP_LINK_ENTRIES; e++) {
       WHAT_LinkEntry &en = appLinkTable[e];
-      if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF &&
-          !isAuraEntry(en.output, en.command, en.channel)) {
+      if (en.endpointCommand == CMD_VIRT_DISP_04 && en.endpointIndex == ti + 1 &&
+          en.source != 0xFFFF &&
+          !isAuraEntry(en.endpointCommand, en.endpointIndex, en.command, en.channel)) {
         tiles[ti].boundCommand = en.command;
         if (!tiles[ti].bound) {
           const char *nm = cachedName(en.source);
@@ -709,10 +712,10 @@ uint16_t netLampColor(void)
 // TOC Virtual button
 // Virtual button broadcasts (slice 4, Dec 23, 2026; Dec 28, 2026
 // redesign): every tile is a virtual source. Press/refresh sends
-// VCMD_AI_04 channel tile+1 percent, plus the tile's virtual state
-// as a VREPLY mirror of the family it follows (Gary: a tile bound
-// to VCMD_RGB_05 broadcasts VREPLY_RGB_05; an analog tile's actual
-// state is VREPLY_AI_04). Unbound tiles mirror as AI. 8 + 8 blocks
+// CMD_VIRT_AI_04 channel tile+1 percent, plus the tile's virtual state
+// as a RPLY_VIRT mirror of the family it follows (Gary: a tile bound
+// to CMD_VIRT_RGB_05 broadcasts RPLY_VIRT_RGB_05; an analog tile's actual
+// state is RPLY_VIRT_AI_04). Unbound tiles mirror as AI. 8 + 8 blocks
 // cram through the packet builder, splitting packets as needed.
 // On press (force) and 10 s refresh. Declared as AI abilities so
 // the configurator offers them as bindable inputs.
@@ -726,37 +729,37 @@ void broadcastVirtualButtons(bool force) {
   // sends and starts fresh. Press flushes now; refresh drains paced.
   for (int i = 0; i < TILE_PAGES * 4; i++) {
     uint8_t channel = (uint8_t)(i + 1);   // tile virtual channel 1..8
-    WHAT_TxAddBroadcastByte(VCMD_AI_04, channel, tiles[i].sendValue);
+    WHAT_TxAddBroadcastByte(CMD_VIRT_AI_04, channel, tiles[i].sendValue);
     uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].boundCommand)
                         ? WHAT_CMD_ABILITY(tiles[i].boundCommand)
                         : ABILITY_AI;
     switch (ability) {
       case ABILITY_TMPTR:
-        WHAT_TxAddBroadcastByte(VREPLY_TMPTR_04, channel,
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_TMPTR_04, channel,
                                 (uint8_t)(int8_t)tiles[i].lastNumeric); break;
       case ABILITY_DI:
-        WHAT_TxAddBroadcastByte(VREPLY_DI_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_DI_04, channel, tiles[i].sendValue); break;
       case ABILITY_DO:
-        WHAT_TxAddBroadcastByte(VREPLY_DO_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_DO_04, channel, tiles[i].sendValue); break;
       case ABILITY_LED:
-        WHAT_TxAddBroadcastByte(VREPLY_LED_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_LED_04, channel, tiles[i].sendValue); break;
       case ABILITY_RGB: {
         uint8_t data[3] = {channel, (uint8_t)(tiles[i].rgbValue & 0xFF),
                            (uint8_t)(tiles[i].rgbValue >> 8)};
-        WHAT_TxAddBroadcast(VREPLY_RGB_05, data, 3); break;
+        WHAT_TxAddBroadcast(RPLY_VIRT_RGB_05, data, 3); break;
       }
       case ABILITY_FET_LOW:
-        WHAT_TxAddBroadcastByte(VREPLY_FET_LOW_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_FET_LOW_04, channel, tiles[i].sendValue); break;
       case ABILITY_FET_HI:
-        WHAT_TxAddBroadcastByte(VREPLY_FET_HI_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_FET_HI_04, channel, tiles[i].sendValue); break;
       case ABILITY_TRIAC:
-        WHAT_TxAddBroadcastByte(VREPLY_TRIAC_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_TRIAC_04, channel, tiles[i].sendValue); break;
       case ABILITY_PWM:
-        WHAT_TxAddBroadcastByte(VREPLY_PWM_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_PWM_04, channel, tiles[i].sendValue); break;
       case ABILITY_DISP:
-        WHAT_TxAddBroadcastByte(VREPLY_DISP_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_DISP_04, channel, tiles[i].sendValue); break;
       default:   // ABILITY_AI
-        WHAT_TxAddBroadcastByte(VREPLY_AI_04, channel, tiles[i].sendValue); break;
+        WHAT_TxAddBroadcastByte(RPLY_VIRT_AI_04, channel, tiles[i].sendValue); break;
     }
   }
   if (force) WHAT_TxFlush();
@@ -828,7 +831,7 @@ void setup() {
   gfx->invertDisplay(true);
 
   { WHAT_AbilitiesBuilder ab;
-    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // RGB 1 = aura (physical endpoint 0x03); AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (virtual endpoints 0x41..0x48)
+    ab.name("WHAT DisplayMini").ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // RGB 1 = aura (75/1); AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
