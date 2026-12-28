@@ -696,6 +696,19 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
       }
       gblLinkIO.outputValue[_e.endpointIndex - 1] = (uint8_t)_deliver;
     }
+    else if ((_e.flags & LINK_ENTRY_FLAG_INVERT) &&
+             ((_command <= ARRIVE_FROM_VACATION_02) ||
+              (WHAT_CMD_IS_FAMILY(_command) &&
+               (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
+               (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
+               (_command != CMD_PHYS_AI_07) && (_command != RPLY_PHYS_AI_07))))
+    {
+      // Non-primary endpoints (tiles AA/index, Gary Dec 28, 2026):
+      // INVERT applies before the callback too - a named Turn Off
+      // entry delivers 0, not the seen=100 event value. RGB565,
+      // tmptr and centivolts are never inverted.
+      _deliver = 100 - _byteValue;
+    }
     if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.endpointCommand, _e.endpointIndex, _source, _command, _channel, _deliver, _e.flags);
   }
   _linkScanning = false;
