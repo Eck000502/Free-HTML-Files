@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122804   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -198,7 +198,8 @@ struct Tile settingsTiles[4] = {
   {"Rotate Display", "", "", false, 0, nullptr, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 const char *pageNames[3] = {"Monitor 1", "Monitor 2", "Settings"};
-int page = 2;   // pre-membership default: Settings (deck ruling)
+int page = 2;   // boot: Settings until state known (Gary Dec 28, 2026)
+bool bootPagePending = true;   // Alive member -> Page 1; preemie/replacement/Amber/Silver -> Settings
 
 bool screenOn = true;
 unsigned long lastActivityMs = 0;
@@ -967,6 +968,12 @@ void loop() {
     Serial.printf("net state %d color %d amber %d silver %d word %s addr %04X\n",
                   (int)_lastState, (int)_lastColor, _lastAmber, _lastSilver, netStateWord(),
                   mySourceAddress);
+    if (bootPagePending && _lastState != WHAT_STARTUP) {
+      bootPagePending = false;
+      page = (_lastState == WHAT_NET_ALIVE && !_lastAmber && !_lastSilver) ? 0 : 2;
+      Serial.printf("boot page %d (%s)\n", page, pageNames[page]);
+      if (screenOn) drawScreen();
+    }
     if (_lastAmber || _lastSilver) {   // Amber/Silver wake + show Settings
       if (!screenOn) { screenOn = true; setBacklight(true); }
       lastActivityMs = now; page = 2; drawScreen();
