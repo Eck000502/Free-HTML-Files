@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -127,7 +127,12 @@ const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Range"};
 // registers/handles. Named-command can-respond mask is zero: this app has
 // no named-command registry routines yet, so the configurator hard-gates
 // Add Command for this device.
-#define APP_RGB1_ENDPOINT (NUM_OUTPUTS + 0)   // Primary FET outputs 0-2, LED count 0, then RGB 1.
+#define APP_RGB1_ENDPOINT 3   // Physical space index 3, RGB 1 (stays 3, Gary Dec 28, 2026).
+// SCORPION (filed, Gary's next ruling): primary bank is now physical
+// endpoints 1..3, so endpoint 3 is BOTH primary output 3 AND RGB 1.
+// Disambiguated by command family only: RGB-ability commands go to
+// the RGB light, every other family to primary output 3. Validate
+// and match below therefore test the RGB family FIRST.
 void Setup_Abilities(void)
 {
   WHAT_AbilitiesBuilder _abilities;
@@ -147,7 +152,7 @@ bool App_OnLinkEstablished(uint16_t _peer)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(_o, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
+    _ok = WHAT_LinkAdd(_o + 1, _peer, CMD_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary endpoints 1..3 (index 0 = none).
   _ok = WHAT_LinkAdd(APP_RGB1_ENDPOINT, _peer, VCMD_RGB_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;
   return _ok;
 }
@@ -155,7 +160,7 @@ bool App_OnLinkRemoved(uint16_t _peer)
 {
   bool _removed = false;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _removed = WHAT_LinkRemove(_o, _peer, CMD_PWM_04, _o + 1) || _removed;
+    _removed = WHAT_LinkRemove(_o + 1, _peer, CMD_PWM_04, _o + 1) || _removed;
   _removed = WHAT_LinkRemove(APP_RGB1_ENDPOINT, _peer, VCMD_RGB_05, 1) || _removed;
   return _removed;
 }
@@ -185,28 +190,33 @@ static uint8_t gblDirectedOutputs = 0;
 bool App_ValidateLinkEntry(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
   (void)_source; (void)_flags;
-  if (_output < NUM_OUTPUTS)
+  // Endpoint 3 overlap (scorpion above): RGB family first, so an
+  // RGB entry at 3 is not refused by the primary rule, and a
+  // non-RGB entry at 3 still lands on primary output 3.
+  if ((_output == APP_RGB1_ENDPOINT) && WHAT_CMD_IS_FAMILY(_command) &&
+      (WHAT_CMD_ABILITY(_command) == ABILITY_RGB))
+    return (_channel == 1);
+  if ((_output >= 1) && (_output <= NUM_OUTPUTS))   // Primary bank 1..3.
     return WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
            (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) && (_channel >= 1) && (_channel <= 254);
-  if (_output == APP_RGB1_ENDPOINT)
-    return WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1);
   return false;
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
 {
   (void)_entry; (void)_source; (void)_channel; (void)_flags;
-  if (_output < NUM_OUTPUTS)
-  {
-    // Library already wrote gblLinkIO.outputValue[_output] (target
-    // state for toggle entries); Loop_LinkApplyOutputs renders it.
-    gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED = true;
-  }
-  else if ((_output == APP_RGB1_ENDPOINT) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB))
+  if ((_output == APP_RGB1_ENDPOINT) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB))
   {
     _rangeR = ((_value >> 11) & 0x1F) << 3;
     _rangeG = ((_value >> 5) & 0x3F) << 2;
     _rangeB = (_value & 0x1F) << 3;
     _rangeUntil = millis() + 1000;
+  }
+  else if ((_output >= 1) && (_output <= NUM_OUTPUTS))
+  {
+    // Library already wrote gblLinkIO.outputValue[_output - 1]
+    // (target state for toggle entries); Loop_LinkApplyOutputs
+    // renders it. Endpoint 3 non-RGB lands here (scorpion above).
+    gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED = true;
   }
 }
 // TOC App directed registry
