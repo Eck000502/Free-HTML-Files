@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26121204   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -588,7 +588,7 @@ void WHAT_HardwareCheck(void)
 {
 #ifdef WHAT_LINK_APP_SENDS_VALUES
   // WHAT_LINK_APP_SENDS_VALUES (Nov 27, 2026): this folder's app
-  // (WHAT_RemoteControl) already broadcasts its inputs as CMD_PWM01_04
+  // (WHAT_RemoteControl) already broadcasts its inputs as CMD_PWM_04
   // blocks from its own Loop_SendData, on its own scale (percent of
   // measured supply). The link layer originates nothing here, and
   // received values are matched in WHAT_LinkDispatch() - so in this
@@ -596,7 +596,7 @@ void WHAT_HardwareCheck(void)
 #else
   // Host apps that do NOT broadcast their own inputs (WHAT_Remote):
   // read the inputs as percents of full scale and broadcast them as
-  // CMD_PWM01_04 blocks when any of them moves beyond the deadband.
+  // CMD_PWM_04 blocks when any of them moves beyond the deadband.
   // (The Remote Board's inputs arrive through divider networks into
   // analog pins, and A6 has no digital input at all on the Nano -
   // analogRead serves all three.) Received values are matched in
@@ -631,7 +631,7 @@ void WHAT_HardwareCheck(void)
       for (uint8_t _i = 0; _i < NUM_INPUTS; _i++)
       {
         _WHAT_Tx_Packet.payload[_index++] = 4; // Length of this channel's block (including this byte)
-        _WHAT_Tx_Packet.payload[_index++] = CMD_PWM01_04;  //MID (single byte)
+        _WHAT_Tx_Packet.payload[_index++] = CMD_PWM_04;  //MID (single byte)
         _WHAT_Tx_Packet.payload[_index++] = _i + 1;   // Channel number (1-based, as WHAT_RemoteControl sends)
         _WHAT_Tx_Packet.payload[_index++] = _this_InputPercent[_i];  // Data value, 0-100
         _st_lastSentPercent[_i] = _this_InputPercent[_i];
