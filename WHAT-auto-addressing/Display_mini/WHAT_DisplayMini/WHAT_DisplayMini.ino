@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122804   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122805   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -81,7 +81,7 @@
 #define LCD_BL   22
 #define SD_CS    4    // TF slot shares SPI; keep deselected
 #define RGB_LED  8    // WS2812 aura
-#define BOOT_BTN 9    // pressed = low
+#define BOOT_BTN 9    // pressed = low; held at power-up = ESP32-C6 ROM download mode, so no boot-hold gesture here (Gary Dec 28, 2026; TouchMini uses finger-on-Network-tile instead)
 
 #define BLANK_AFTER_MS 180000UL   // 3 minutes (Gary, Dec 23, 2026)
 #define BL_DUTY 128   // backlight PWM ~50% (Waveshare heat caution)
