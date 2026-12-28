@@ -209,7 +209,12 @@ class Bridge:
 
 
 # Bridge virtual outputs are VIRTUAL commands (Ax page, Gary,
-# Dec 28, 2026): low nibble = ability, channel byte = index
+# Dec 28, 2026): low nibble = ability, channel byte = index.
+# Note the endpoint-space ruling (same day) does not touch this
+# host: link-entry endpoint bytes (top 2 bits = space, low 6 =
+# index, 0 = none) are written by the page and gated by the device
+# app; the bridge relays SEND bytes opaque, and its own virtual
+# outputs are broadcast streams, not link endpoints.
 # 1-254, block [len][cmd][channel][value...]. No mask banks.
 # color=VCMD_RGB_05, pwm=VCMD_PWM_04, digital=VCMD_DI_04,
 # lights=VCMD_LED_04, fet=VCMD_FET_LOW_04, triac=VCMD_TRIAC_04.
