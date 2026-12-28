@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122808   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122809   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -900,7 +900,7 @@ void loop() {
       if (!screenOn) { screenOn = true; setBacklight(true); }
       lastActivityMs = now; page = 2; drawScreen();
     } else if (screenOn && page == 2) {
-      Show_tile(2);                     // NetAlive etc: update in place, never wake
+      Show_tile(SETTINGS_IDX_NETWORK);  // NetAlive etc: update in place, never wake (slot moved Dec 28 swap)
     }
   }
 
