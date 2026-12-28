@@ -239,7 +239,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122804";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122805";   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -306,6 +306,7 @@ var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLA
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
 var MAX_ENTRIES = 32;   // Link table capacity (Gary, Dec 12, 2026: 32-entry table; marker flags byte reports the device's real capacity).
 var STALE_MS = 30000;                        // A device not heard for this long goes grey.
+var HEARD_MS = 25000;                        // A stream heard within this window counts as Heard; older drops to declared group (Gary, Dec 28, 2026 - stops rows jumping between groups).
 
 // ---- helpers -----------------------------------------------------------
 function b2(n){ return ("0" + n.toString(16)).slice(-2).toUpperCase(); }
@@ -1398,7 +1399,7 @@ function renderOutput(){
     }
     buttons += '<button class="small remove" data-remove-link="' + i + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>';
     return '<div class="linkrow"><span><b>' + esc(nameOf(r.src)) + " — " + esc(r.label) + '</b>' +
-      '<span class="badge' + (r.evidence === "Heard" ? " heard" : "") + '">' + r.evidence + '</span>' +
+      '<span class="badge' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? " heard" : "") + '">' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? "Heard" : "Declared") + '</span>' +
       ((r.family === "fet" || r.family === "triac" || r.family === "lights" || /Output/.test(r.label)) ? '<span class="badge">Output state</span>' : "") +
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
       '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
@@ -1406,7 +1407,7 @@ function renderOutput(){
   }
   var heardRows = [], declaredRows = [];
   rows.forEach(function(r, i){
-    if (r.evidence === "Heard" || r.heardAt) heardRows.push(candidateRowHtml(r, i));
+    if (r.heardAt && Date.now() - r.heardAt <= HEARD_MS) heardRows.push(candidateRowHtml(r, i));
     else declaredRows.push(candidateRowHtml(r, i));
   });
   document.getElementById("addLinkList").innerHTML = rows.length ?
