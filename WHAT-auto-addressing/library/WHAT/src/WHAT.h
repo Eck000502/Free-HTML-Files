@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26122803   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026).
+#define WHAT_SOFTWARE_VERSION 26122804   // Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; replace-ready keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F066 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -46,7 +46,7 @@
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
 #define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
-#define LINK_ENTRY_FLAG_VALUE 0x02    // Named-command entry kind (value storage is a later slice).
+#define LINK_ENTRY_FLAG_VALUE 0x02    // RETIRED Dec 28, 2026: named command seen = 100, INVERT flag = Turn Off; no stored value. Kept so old entries decode; new writers never set it.
 #define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where dispatch supports it.
 #define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine.
 // EEPROM layout: legacy table area at 0x74 (114 bytes, retired),
@@ -980,11 +980,44 @@ struct WHAT_AbilitiesBuilder
   WHAT_AbilitiesBuilder &name(const char *_whoami) { whoami = _whoami; return *this; }
   WHAT_AbilitiesBuilder &ability(uint8_t _ability, uint8_t _count) { if (_ability < 11) counts[_ability] = _count; return *this; }
   WHAT_AbilitiesBuilder &respondsToNamed(uint16_t _mask) { namedCommandRespondMask = _mask; return *this; }
+  // Named-command builder (Gary, Dec 28, 2026): declare by name, no mask
+  // arithmetic in app code. No declaration = library ignores named
+  // commands and configurator greys Turn On/Turn Off.
+  WHAT_AbilitiesBuilder &goodMorning(void) { namedCommandRespondMask |= (1u << 0); return *this; }
+  WHAT_AbilitiesBuilder &goodnight(void) { namedCommandRespondMask |= (1u << 1); return *this; }
+  WHAT_AbilitiesBuilder &iArrivedHome(void) { namedCommandRespondMask |= (1u << 2); return *this; }
+  WHAT_AbilitiesBuilder &iLeavingHome(void) { namedCommandRespondMask |= (1u << 3); return *this; }
+  WHAT_AbilitiesBuilder &everyoneLeaving(void) { namedCommandRespondMask |= (1u << 4); return *this; }
+  WHAT_AbilitiesBuilder &allAwayXHours(void) { namedCommandRespondMask |= (1u << 5); return *this; }
+  WHAT_AbilitiesBuilder &allAwayXDays(void) { namedCommandRespondMask |= (1u << 6); return *this; }
+  WHAT_AbilitiesBuilder &leaveForVacation(void) { namedCommandRespondMask |= (1u << 7); return *this; }
+  WHAT_AbilitiesBuilder &arriveFromVacation(void) { namedCommandRespondMask |= (1u << 8); return *this; }
+  WHAT_AbilitiesBuilder &allNamed(void) { namedCommandRespondMask |= 0x01FF; return *this; }
   void apply(void) {
     WHAT_SetIdentityPanel(whoami, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5],
                           counts[6], counts[7], counts[8], counts[9], counts[10]);
     WHAT_SetNamedCommandSupport(namedCommandRespondMask);
   }
+};
+
+// TOC Named support builder
+// Standalone form for apps that build identity elsewhere:
+//   WHAT_NamedSupport().goodnight().goodMorning().apply();
+// Same mask the abilities builder carries; apply() hands it to base.
+struct WHAT_NamedSupport
+{
+  uint16_t mask = 0;
+  WHAT_NamedSupport &goodMorning(void) { mask |= (1u << 0); return *this; }
+  WHAT_NamedSupport &goodnight(void) { mask |= (1u << 1); return *this; }
+  WHAT_NamedSupport &iArrivedHome(void) { mask |= (1u << 2); return *this; }
+  WHAT_NamedSupport &iLeavingHome(void) { mask |= (1u << 3); return *this; }
+  WHAT_NamedSupport &everyoneLeaving(void) { mask |= (1u << 4); return *this; }
+  WHAT_NamedSupport &allAwayXHours(void) { mask |= (1u << 5); return *this; }
+  WHAT_NamedSupport &allAwayXDays(void) { mask |= (1u << 6); return *this; }
+  WHAT_NamedSupport &leaveForVacation(void) { mask |= (1u << 7); return *this; }
+  WHAT_NamedSupport &arriveFromVacation(void) { mask |= (1u << 8); return *this; }
+  WHAT_NamedSupport &allNamed(void) { mask |= 0x01FF; return *this; }
+  void apply(void) { WHAT_SetNamedCommandSupport(mask); }
 };
 
 // Link-table API: see Link table section above.
