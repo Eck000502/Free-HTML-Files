@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122802   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -17,7 +17,7 @@
 // board, and an EXAMPLE of the declared/undeclared split (Gary's
 // design, Dec 26, 2026):
 //   Page 1 "Tiles"    - DECLARED. DISP 1 = one page of four
-//     generic monitor tiles, virtual endpoints 0x41..0x44, bindable in the
+//     generic monitor tiles, endpoints AA/1..4, bindable in the
 //     configurator, grey "Not Bound" until bound, honored as
 //     monitors if bound. This is the WHAT-convention page.
 //   Page 2 "Range"    - UNDECLARED app page. Normal page
@@ -109,8 +109,9 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 
 // TOC Declaration
 // WHAT this app declares, and what it deliberately does not:
-//   RGB 1   - physical endpoint 3, the aura. Bind to COM5 Color Light 1.
-//   DISP 1  - page 1, four generic tiles, virtual endpoints 0x41..0x44.
+//   RGB 1   - endpoint CMD_PHYS_RGB_05 index 1 (75/1), the aura.
+//             Bind to COM5 Color Light 1.
+//   DISP 1  - page 1, four generic tiles, endpoints AA/1..4.
 //   Page 2 (Range instrument) and page 3 (Settings) declare
 //   NOTHING. Their tiles are app outputs; no link entry may
 //   name them, and the validator below refuses any endpoint
@@ -161,14 +162,11 @@ int btn_hitTest(int tx, int ty) {
 }
 
 // TOC Range state
-// Endpoints (Gary, Dec 28, 2026): byte top2 bits = space (00 physical,
-// 01 virtual, 10 Expansion1, 11 Expansion2), low6 = index 1-63, 0 = none.
-// RGB aura = physical space index 3 (stays 3); tiles = virtual space
-// indices 1..4. This app declares no primary bank, so endpoint 3 here
-// is RGB only (the Range app's primary-3/RGB-3 overlap does not arise).
+// Endpoints (Gary, Dec 28, 2026 endpoint-command ruling): identity is
+// endpoint-command + endpoint-index 1-254. RGB aura = CMD_PHYS_RGB_05
+// index 1 (75/1); tiles = CMD_VIRT_DISP_04 (AA) index 1..4. This app
+// declares no primary bank.
 #define APP_LINK_ENTRIES 32
-#define RGB_ENDPOINT 3              // Physical space index 3: "RGB 1", the aura.
-#define TILE_ENDPOINT_BASE 0x41     // Virtual space index 1: tiles 0x41..0x44, "Tile 1.1".."Tile 1.4".
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 
 // Page 1 generic monitor tiles (declared DISP 1).
@@ -187,7 +185,7 @@ MonitorTile tiles[4] = {
 };
 
 // Page 2 RGB output tile (undeclared; paints the RGB 1 stream).
-bool rgbBound = false;             // an entry names physical endpoint 3 (RGB)
+bool rgbBound = false;             // an entry names RGB 1 (75/1)
 uint16_t rgbColor565 = 0;          // last color heard
 bool rgbHaveColor = false;
 unsigned long rgbLastHeardMs = 0;  // 0 = never
@@ -409,23 +407,26 @@ void drawScreen(void) {
 }
 
 // TOC WHAT member
-bool App_ValidateLinkEntry(uint8_t _output, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
+bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
-  // RGB 1 takes the color stream, channel 1. Nothing else may
+  // RGB 1 (75/1) takes the color stream, channel 1. Nothing else may
   // name the instrument: page 2/3 tiles are undeclared outputs.
-  if ((_output == RGB_ENDPOINT) && WHAT_CMD_IS_FAMILY(_command) &&
+  if ((_endpointCommand == CMD_PHYS_RGB_05) && (_endpointIndex == 1) &&
+      WHAT_CMD_IS_FAMILY(_command) &&
       (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1))
     return true;
-  // Declared tiles 1.1..1.4 (virtual endpoints 0x41..0x44): monitor families.
-  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
+  // Declared tiles 1.1..1.4 (AA/1..4): monitor families.
+  if ((_endpointCommand == CMD_VIRT_DISP_04) &&
+      (_endpointIndex >= 1) && (_endpointIndex <= 4)) {
     return WHAT_CMD_IS_FAMILY(_command);   // Any ability family, physical/virtual cmd/reply.
   }
   return false;
 }
 
-void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
+void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
-  if ((_output == RGB_ENDPOINT) && (WHAT_CMD_ABILITY(_command) == ABILITY_RGB)) {
+  if ((_endpointCommand == CMD_PHYS_RGB_05) && (_endpointIndex == 1) &&
+      (WHAT_CMD_ABILITY(_command) == ABILITY_RGB)) {
     rgbColor565 = _value;
     rgbHaveColor = true;
     rgbLastHeardMs = millis();
@@ -436,8 +437,9 @@ void App_OnLinkMatch(uint8_t, uint8_t _output, uint16_t _source, uint16_t _comma
     if (page == 1) Show_tileRgb();
     return;
   }
-  if (_output >= TILE_ENDPOINT_BASE && _output < TILE_ENDPOINT_BASE + 4) {
-    int ti = _output - TILE_ENDPOINT_BASE;
+  if ((_endpointCommand == CMD_VIRT_DISP_04) &&
+      (_endpointIndex >= 1) && (_endpointIndex <= 4)) {
+    int ti = _endpointIndex - 1;
     MonitorTile &t = tiles[ti];
     t.bound = true;
     t.lastHeardMs = millis();      // freshness: every match refreshes
@@ -465,8 +467,8 @@ void refreshBindings(void)
   bool rgbFound = false;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     WHAT_LinkEntry &en = appLinkTable[e];
-    if (en.output == RGB_ENDPOINT && en.source != 0xFFFF &&
-        WHAT_CMD_ABILITY(en.command) == ABILITY_RGB) {
+    if (en.endpointCommand == CMD_PHYS_RGB_05 && en.endpointIndex == 1 &&
+        en.source != 0xFFFF && WHAT_CMD_ABILITY(en.command) == ABILITY_RGB) {
       rgbFound = true;
       break;
     }
@@ -480,7 +482,8 @@ void refreshBindings(void)
     bool found = false;
     for (int e = 0; e < APP_LINK_ENTRIES; e++) {
       WHAT_LinkEntry &en = appLinkTable[e];
-      if (en.output == TILE_ENDPOINT_BASE + ti && en.source != 0xFFFF) {
+      if (en.endpointCommand == CMD_VIRT_DISP_04 && en.endpointIndex == ti + 1 &&
+          en.source != 0xFFFF) {
         if (!tiles[ti].bound) {
           snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
           snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
@@ -542,7 +545,7 @@ uint16_t netLampColor(void)
 // broadcasts, bridge traffic, directed config) is filtered out
 // by source/command, never by RSSI.
 // Payload blocks: [total][blockLen][cmd][data...] repeated. The
-// color block is [5][VCMD_RGB_05][channel][colorLo][colorHi];
+// color block is [5][CMD_VIRT_RGB_05][channel][colorLo][colorHi];
 // the rolling counter rides as trailing block
 // [5][F1][66][counterLo][counterHi] (ROLLING_COUNTER_03).
 void fileHop(HopStats &hop, uint8_t rssiByte, unsigned long now) {
