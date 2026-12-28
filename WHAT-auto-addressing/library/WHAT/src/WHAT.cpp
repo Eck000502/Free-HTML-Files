@@ -400,7 +400,7 @@ static bool _linkDumpActive = false;
 static bool _linkDumpSingle = false;   // Selector named one entry: reply that entry, then the marker.
 static bool _LinkEntryValid(uint8_t _output, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
 {
-  if ((_output >= 16) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 8)) return false;
+  if ((_output == 255) || (_source == 0xFFFF) || (_command == 0) || (_channel < 1) || (_channel > 254)) return false;   // Endpoint full byte, channel 1-254 (Gary, Dec 28, 2026); app validator corrals spaces.
   return (!_linkValidateRoutine) || _linkValidateRoutine(_output, _source, _command, _channel, _flags);
 }
 static void _LinkBlank(WHAT_LinkEntry& _e) { _e.output = 0xFF; _e.source = 0xFFFF; _e.command = 0; _e.channel = 0; _e.flags = 0; _e.lastValue = 0xFF; }
@@ -640,6 +640,10 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     if ((_e.source != _source) && (_e.source != 0xFFFE)) continue;
     if (!_LinkEntryValid(_e.output, _e.source, _e.command, _e.channel, _e.flags)) continue;
     uint8_t _byteValue = (_value > 100) ? 100 : (uint8_t)_value;
+    bool _primary = (_e.output < NUM_OUTPUTS) && WHAT_CMD_IS_FAMILY(_command) &&
+                    (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
+                    (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
+                    (_command != CMD_AI_07) && (_command != REPLY_AI_07);
     if (!_always && (_e.lastValue == _byteValue) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))
     {
       // FRESHNESS (Gary, Dec 22, 2026): every message matching the
@@ -648,14 +652,14 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
       // re-running toggle/target mutation, so outputs cannot
       // double-flip and displays can keep their grey timer honest.
       uint16_t _standing = _value;
-      if (_e.output < NUM_OUTPUTS) _standing = _linkTargetState[_e.output];
+      if (_primary) _standing = _linkTargetState[_e.output];
       else if (_e.flags & LINK_ENTRY_FLAG_INVERT) _standing = 100 - _byteValue;
       if (_linkMatchRoutine) _linkMatchRoutine(_i, _e.output, _source, _command, _channel, _standing, _e.flags);
       continue;
     }
     _e.lastValue = _byteValue;
     uint16_t _deliver = _value;
-    if (_e.output < NUM_OUTPUTS)
+    if (_primary)
     {
       if (_e.flags & LINK_ENTRY_FLAG_TOGGLE)
       {
