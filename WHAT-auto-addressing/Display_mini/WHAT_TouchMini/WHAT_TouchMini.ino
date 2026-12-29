@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122815   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122901   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -7,6 +7,7 @@
 // TOC Panel init (JD9853)
 // TOC Mock tile pages
 // TOC Draw screen
+// TOC Analog tiles
 // TOC Alerts
 // TOC Handle button
 // TOC Handle touch
@@ -188,17 +189,22 @@ struct Tile {
   uint16_t boundCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
   bool namedState;     // named-command state latched: event, no 25 s grey decay (Gary, Dec 28, 2026)
   uint16_t rgbValue;      // last RGB565 heard (RGB-family tiles paint it, broadcast it back)
+  uint8_t tileMode;       // analog tiles (Gary Dec 29, 2026): 0 digital toggle, 1 analog +, 2 analog -, 3 analog tap + / hold -
+  uint8_t stepPercent;    // per-tile step, configurator-set, NVS persisted
+  uint8_t pendingValue;   // commanded value awaiting feedback (rapid presses accumulate)
+  bool pendingActive;
+  unsigned long pendingMs;
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 // Settings slots (Gary Dec 28, 2026): Blank Timeout bottom-left,
@@ -418,6 +424,8 @@ void alertSave(void){
   for(int i=0;i<TILE_PAGES*4;i++){
     char k[8]; snprintf(k,sizeof(k),"hi%d",i); prefs.putShort(k,tiles[i].alertHi);
     snprintf(k,sizeof(k),"lo%d",i); prefs.putShort(k,tiles[i].alertLo);
+    snprintf(k,sizeof(k),"mode%d",i); prefs.putUChar(k,tiles[i].tileMode);
+    snprintf(k,sizeof(k),"step%d",i); prefs.putUChar(k,tiles[i].stepPercent);
   }
   prefs.end();
 }
@@ -426,6 +434,10 @@ void alertLoad(void){
   for(int i=0;i<TILE_PAGES*4;i++){
     char k[8]; snprintf(k,sizeof(k),"hi%d",i); tiles[i].alertHi=prefs.getShort(k,-1);
     snprintf(k,sizeof(k),"lo%d",i); tiles[i].alertLo=prefs.getShort(k,-1);
+    snprintf(k,sizeof(k),"mode%d",i); tiles[i].tileMode=prefs.getUChar(k,0);
+    snprintf(k,sizeof(k),"step%d",i); tiles[i].stepPercent=prefs.getUChar(k,10);
+    if(tiles[i].stepPercent<1||tiles[i].stepPercent>100) tiles[i].stepPercent=10;
+    if(tiles[i].tileMode>3) tiles[i].tileMode=0;
     if(tiles[i].alertHi>=0||tiles[i].alertLo>=0)
       Serial.printf("alert tile %d hi %d lo %d (stored)\n",i,tiles[i].alertHi,tiles[i].alertLo);
   }
@@ -483,8 +495,22 @@ void btn_TilePress(int tileIndex) {
   // (Dec 28, 2026 redesign; was a physical PWM command); outputs
   // gate on their link tables (adopt entry for feedback-bound).
   Tile &t = tiles[tileIndex];
-  uint8_t base = t.haveActual ? t.actualValue : t.sendValue;
-  t.sendValue = (base >= 50) ? 0 : 100;
+  // TOC Analog tiles
+  // Gary Dec 29, 2026: mode 0 digital opposite-of-actual; 1/2 step
+  // +/- by stepPercent from actual, rapid presses accumulate from
+  // commanded (pending) value; mode 3 tap + (hold - on TouchMini).
+  // Broadcast CMD_VIRT_AI percent clamped 0..100 (existing path).
+  bool pendingFresh = t.pendingActive && (millis() - t.pendingMs < 5000UL);
+  uint8_t base = pendingFresh ? t.pendingValue
+               : (t.haveActual ? t.actualValue : t.sendValue);
+  int next;
+  if (t.tileMode == 1 || t.tileMode == 3) next = (int)base + t.stepPercent;
+  else if (t.tileMode == 2) next = (int)base - t.stepPercent;
+  else next = (base >= 50) ? 0 : 100;
+  if (next < 0) next = 0;
+  if (next > 100) next = 100;
+  t.sendValue = (uint8_t)next;
+  t.pendingValue = t.sendValue; t.pendingActive = true; t.pendingMs = millis();
   Serial.printf("tile %d press (%s) -> send %u%%\n", tileIndex, t.name, t.sendValue);
   broadcastVirtualButtons(true);
 }
@@ -499,6 +525,28 @@ int btn_hitTest(int tx, int ty) {
   return -1;
 }
 void alertDismissHighlighted(void);   // defined in Alerts
+// Analog mode 3 single-tile (Gary Dec 29, 2026): tap = +, hold
+// 700 ms = -. Tap is deferred until release/hold decides.
+static int analogHoldTile = -1;
+static unsigned long analogHoldMs = 0;
+static bool analogHoldFired = false;
+void Loop_AnalogHold(void){
+  if (analogHoldTile < 0) return;
+  int mx, my;
+  bool down = screenOn && readTouch(mx, my, true);
+  if (down && !analogHoldFired && millis() - analogHoldMs >= 700UL) {
+    analogHoldFired = true;
+    Tile &t = tiles[analogHoldTile];
+    uint8_t savedMode = t.tileMode; t.tileMode = 2;   // decrement once
+    btn_TilePress(analogHoldTile);
+    t.tileMode = savedMode;
+    Serial.printf("tile %d hold -> analog -\n", analogHoldTile);
+  }
+  if (!down) {
+    if (!analogHoldFired) btn_TilePress(analogHoldTile);   // tap = +
+    analogHoldTile = -1; analogHoldFired = false;
+  }
+}
 void networkPress(void);              // defined in Virtual button
 // TOC Handle touch
 // One tap, one action, visible page only (Gary, Dec 23, 2026).
@@ -522,7 +570,8 @@ void handleTouch(int tx, int ty) {
   Serial.printf("touch tile page %d idx %d\n", page, idx);
   if (page < TILE_PAGES) {
     int ti = page * 4 + idx;
-    if (tiles[ti].onPress) tiles[ti].onPress(ti);
+    if (tiles[ti].tileMode == 3) { analogHoldTile = ti; analogHoldMs = millis(); analogHoldFired = false; }
+    else if (tiles[ti].onPress) tiles[ti].onPress(ti);
   } else if (idx == SETTINGS_IDX_NETWORK) {
     // Network tile: Loop_Service polls level - lift <5 s = 800 ms
     // network press, hold 5 s = service page (Gary Dec 28, 2026).
@@ -767,6 +816,19 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
   }
   return false;
 }
+// Analog sync (Gary Dec 29, 2026): feedback matching commanded
+// clears pending; stale feedback (<1.5 s, not yet our value) does
+// not overwrite commanded; later differing feedback is another
+// control intervening - resync send to actual.
+static void tileSyncFeedback(Tile &tile){
+  if (tile.pendingActive && tile.actualValue == tile.pendingValue) {
+    tile.pendingActive = false; tile.sendValue = tile.actualValue;
+  } else if (tile.pendingActive && millis() - tile.pendingMs < 1500UL) {
+    // stale: keep commanded sendValue, actualValue already updated
+  } else {
+    tile.pendingActive = false; tile.sendValue = tile.actualValue;
+  }
+}
 void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
   if ((_endpointCommand == CMD_VIRT_DISP_04) &&
@@ -783,7 +845,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
                      (_command == CMD_VIRT_AI_04) || (_command == RPLY_VIRT_AI_04);
     if (isNamed) {   // seen=100, inverted entry delivers 0: sync press to actual
-      tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tile.sendValue = tile.actualValue;
+      tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tileSyncFeedback(tile);
     }
     if (isReply && (isPercent || ability == ABILITY_DI || ability == ABILITY_DO ||
                     ability == ABILITY_LED || ability == ABILITY_FET_LOW ||
@@ -795,7 +857,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       tile.actualValue = isPercent ? (uint8_t)min(_value, (uint16_t)100)
                                    : (_value ? 100 : 0);
       tile.haveActual = true;
-      tile.sendValue = tile.actualValue;
+      tileSyncFeedback(tile);
     }
     if (isNamed) {
       snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
@@ -893,6 +955,18 @@ void Loop_NameWatch(void) {
         Serial.printf("alert dismissed tile %d %s (configurator)\n",ti,dir?"LOW":"HIGH");
         if(anyAlertLatched()) Show_alerts(); else if(screenOn) drawScreen();
         alertBroadcast();
+      }
+      continue;
+    }
+        if (mid == SET_TILE_MODE_06 && f.destination == mySourceAddress && f.length >= 7) {
+      int ti = f.payload[4];
+      if (ti >= 0 && ti < TILE_PAGES * 4) {
+        tiles[ti].tileMode = f.payload[5] <= 3 ? f.payload[5] : 0;
+        tiles[ti].stepPercent = f.payload[6] >= 1 && f.payload[6] <= 100 ? f.payload[6] : 10;
+        tiles[ti].pendingActive = false;
+        alertSave();   // mode/step persist with thresholds (what-alerts)
+        Serial.printf("tile mode set tile %d mode %u step %u%% (configurator)\n", ti, tiles[ti].tileMode, tiles[ti].stepPercent);
+        if (screenOn && page == ti / 4) Show_tile(ti % 4);
       }
       continue;
     }
@@ -1208,6 +1282,7 @@ void setup() {
 void loop() {
   unsigned long now = millis();
   Loop_Service();
+  Loop_AnalogHold();
   Loop_VirtualButton();
   Loop_WHAT();
   Loop_NameWatch();
