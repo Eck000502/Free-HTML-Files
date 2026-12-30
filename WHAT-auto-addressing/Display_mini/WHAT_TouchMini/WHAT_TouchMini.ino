@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122904   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123001   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -851,7 +851,12 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     tile.namedState = isNamed;   // named latches until opposite word; stream re-arms grey
     uint8_t ability = isNamed ? 0xFF : WHAT_CMD_ABILITY(_command);
     bool isReply = ((_command >> 4) == 0x8) || ((_command >> 4) == 0xB);
+    // FET_LOW/FET_HI/LED replies carry percent duty, not boolean
+    // (Gary Dec 30, 2026: treating FET 95% as boolean 100 made
+    // Analog + step straight back to 100 after Analog - stepped down).
     bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
+                     (ability == ABILITY_FET_LOW) || (ability == ABILITY_FET_HI) ||
+                     (ability == ABILITY_LED) ||
                      (_command == CMD_VIRT_AI_04) || (_command == RPLY_VIRT_AI_04);
     if (isNamed) {   // seen=100, inverted entry delivers 0: sync press to actual
       tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tileSyncFeedback(tile);
