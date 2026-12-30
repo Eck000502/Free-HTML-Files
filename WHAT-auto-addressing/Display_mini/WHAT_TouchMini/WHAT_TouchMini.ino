@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122902   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -15,6 +15,7 @@
 // TOC Service page
 // TOC WHAT member
 // TOC Virtual button
+// TOC Defined settings
 // TOC Setup
 // TOC Loop
 // ***************************
@@ -958,18 +959,6 @@ void Loop_NameWatch(void) {
       }
       continue;
     }
-        if (mid == SET_TILE_MODE_06 && f.destination == mySourceAddress && f.length >= 7) {
-      int ti = f.payload[4];
-      if (ti >= 0 && ti < TILE_PAGES * 4) {
-        tiles[ti].tileMode = f.payload[5] <= 3 ? f.payload[5] : 0;
-        tiles[ti].stepPercent = f.payload[6] >= 1 && f.payload[6] <= 100 ? f.payload[6] : 10;
-        tiles[ti].pendingActive = false;
-        alertSave();   // mode/step persist with thresholds (what-alerts)
-        Serial.printf("tile mode set tile %d mode %u step %u%% (configurator)\n", ti, tiles[ti].tileMode, tiles[ti].stepPercent);
-        if (screenOn && page == ti / 4) Show_tile(ti % 4);
-      }
-      continue;
-    }
     if (mid == SET_ALERT_08 && f.destination == mySourceAddress && f.length >= 9) {
       int ti = f.payload[4];
       if (ti >= 0 && ti < TILE_PAGES * 4) {
@@ -1223,6 +1212,38 @@ void Loop_VirtualButton(void)
   gblMailbox.networkButton = gblVirtualButtonDown || svcButtonDown;
 }
 
+
+// TOC Defined settings
+// Tile mode/step are FA/FB defined settings (Gary, Dec 29, 2026),
+// not library commands: id 1+i*2 = Tile mode (choice), id 2+i*2 =
+// Tile step % (step-value 1..100). Configurator renders generic
+// controls from these declarations; values persist in what-alerts.
+static char tileSettingNames[TILE_PAGES * 4][2][16];
+static const char * const tileModeChoices[4] =
+  { "Digital toggle", "Analog +", "Analog -", "Tap + / hold -" };
+void App_OnSetting(uint8_t id, int16_t value, const char *text) {
+  (void)text;
+  if (id < 1 || id > TILE_PAGES * 8) return;
+  int ti = (id - 1) / 2;
+  if (id % 2 == 1) tiles[ti].tileMode = (value >= 0 && value <= 3) ? (uint8_t)value : 0;
+  else tiles[ti].stepPercent = (value >= 1 && value <= 100) ? (uint8_t)value : 10;
+  tiles[ti].pendingActive = false;
+  alertSave();
+  Serial.printf("tile setting id %u value %d (defined setting)\n", id, value);
+  if (screenOn && page == ti / 4) Show_tile(ti % 4);
+}
+void declareTileSettings(void) {
+  WHAT_SettingsBuilder sb;
+  sb.onChange(&App_OnSetting);
+  for (int i = 0; i < TILE_PAGES * 4; i++) {
+    snprintf(tileSettingNames[i][0], 16, "Tile %d.%d Mode", i / 4 + 1, i % 4 + 1);
+    snprintf(tileSettingNames[i][1], 16, "Tile %d.%d Step %%", i / 4 + 1, i % 4 + 1);
+    sb.choice(1 + i * 2, tileSettingNames[i][0], tileModeChoices, 4, tiles[i].tileMode);
+    sb.step(2 + i * 2, tileSettingNames[i][1], 1, 100, 1, tiles[i].stepPercent);
+  }
+  sb.apply();
+}
+
 // TOC Setup
 void setup() {
   Serial.begin(115200);
@@ -1254,6 +1275,8 @@ void setup() {
   pinMode(TP_INT, INPUT);
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIRQ, FALLING);
 
+  alertLoad();             // thresholds + tile mode/step survive power cycles
+  declareTileSettings();   // FA/FB defined settings (Gary, Dec 29, 2026)
   { WHAT_AbilitiesBuilder ab;
     ab.name("WHAT TouchMini").allNamed().ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // no RGB: no aura here; AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
@@ -1270,8 +1293,7 @@ void setup() {
         : F("service: replacement flag but not preemie - refused"));
     }
     prefs.end(); }
-  alertLoad();             // thresholds survive power cycles
-  refreshTileBindings();   // tiles follow the stored link table
+    refreshTileBindings();   // tiles follow the stored link table
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
