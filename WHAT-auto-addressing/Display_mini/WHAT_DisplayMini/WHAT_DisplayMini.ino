@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123002   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -147,6 +147,10 @@ struct Tile {
   uint8_t pendingValue;   // commanded value awaiting feedback (rapid presses accumulate)
   bool pendingActive;
   unsigned long pendingMs;
+  char customName[21];    // tile name defined text setting (Gary, Dec 30, 2026); empty = WHOAMI/Not Bound default
+  uint8_t valueFormat;    // value display defined setting: 0 Auto, 1 Percent, 2 Raw, 3 On/Off, 4 Hidden
+  char unitText[9];       // unit suffix defined text setting, appended in Auto/Raw (empty = none)
+  uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
@@ -231,7 +235,8 @@ void Show_tile(int idx) {
   // Line 1: WHOAMI, first 9 chars mostly stationary, occasional
   // scroll through the rest, ending back at the first 9 (Gary,
   // Dec 23, 2026). Cycle: hold 4 s, scroll 350 ms/char, hold 1 s.
-  int nameLen = (int)strlen(t.name);
+  const char *dispName = (page < TILE_PAGES && t.customName[0]) ? t.customName : t.name;
+  int nameLen = (int)strlen(dispName);
   int offset = 0;
   if (nameLen > 9) {
     int span = nameLen - 9;
@@ -243,7 +248,7 @@ void Show_tile(int idx) {
       offset = span;
   }
   gfx->setCursor(x + 8, y + 8);
-  for (int i = 0; i < 9 && t.name[offset + i]; i++) gfx->write((uint8_t)t.name[offset + i]);
+  for (int i = 0; i < 9 && dispName[offset + i]; i++) gfx->write((uint8_t)dispName[offset + i]);
   // Line 2: channel (Gary, Dec 23, 2026).
   if (t.sub[0]) {
     gfx->setCursor(x + 8, y + 26);
@@ -295,7 +300,7 @@ void Show_alerts(void){
       if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
       gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
       gfx->setTextSize(2); gfx->setCursor(8,y);
-      gfx->printf("%s %s %s %s", t.name, t.sub, dir?"LOW":"HIGH", t.value);
+      gfx->printf("%s %s %s %s", t.customName[0] ? t.customName : t.name, t.sub, dir?"LOW":"HIGH", t.value);
       if (!active) gfx->print(" (clear)");
       row++; shown++;
     }
@@ -366,6 +371,9 @@ void alertSave(void){
     snprintf(k,sizeof(k),"lo%d",i); prefs.putShort(k,tiles[i].alertLo);
     snprintf(k,sizeof(k),"mode%d",i); prefs.putUChar(k,tiles[i].tileMode);
     snprintf(k,sizeof(k),"step%d",i); prefs.putUChar(k,tiles[i].stepPercent);
+    snprintf(k,sizeof(k),"name%d",i); prefs.putString(k,tiles[i].customName);
+    snprintf(k,sizeof(k),"fmt%d",i); prefs.putUChar(k,tiles[i].valueFormat);
+    snprintf(k,sizeof(k),"unit%d",i); prefs.putString(k,tiles[i].unitText);
   }
   prefs.end();
 }
@@ -378,6 +386,10 @@ void alertLoad(void){
     snprintf(k,sizeof(k),"step%d",i); tiles[i].stepPercent=prefs.getUChar(k,10);
     if(tiles[i].stepPercent<1||tiles[i].stepPercent>100) tiles[i].stepPercent=10;
     if(tiles[i].tileMode>3) tiles[i].tileMode=0;
+    snprintf(k,sizeof(k),"name%d",i); prefs.getString(k,tiles[i].customName,sizeof(tiles[i].customName));
+    snprintf(k,sizeof(k),"fmt%d",i); tiles[i].valueFormat=prefs.getUChar(k,0);
+    if(tiles[i].valueFormat>4) tiles[i].valueFormat=0;
+    snprintf(k,sizeof(k),"unit%d",i); prefs.getString(k,tiles[i].unitText,sizeof(tiles[i].unitText));
     if(tiles[i].alertHi>=0||tiles[i].alertLo>=0)
       Serial.printf("alert tile %d hi %d lo %d (stored)\n",i,tiles[i].alertHi,tiles[i].alertLo);
   }
@@ -537,6 +549,44 @@ static void tileSyncFeedback(Tile &tile){
     tile.pendingActive = false; tile.sendValue = tile.actualValue;
   }
 }
+// Value display format (Gary, Dec 30, 2026): defined setting per
+// tile. Auto = as before (percent/ON-OFF/degF/volts/hex); Percent =
+// monitored 0..100 with %; Raw = numeric as received (degF, AI
+// centivolts, percent number) plus unit suffix; On/Off = nonzero;
+// Hidden = blank. Unit suffix appends in Auto and Raw only.
+static void formatTileValue(int ti){
+  Tile &tile = tiles[ti];
+  if (tile.valueFormat == 4) { tile.value[0] = 0; return; }
+  if (tile.valueFormat == 3) {
+    snprintf(tile.value, sizeof(tile.value), "%s", tile.lastNumeric ? "ON" : "OFF");
+    return;
+  }
+  if (tile.valueFormat == 1) {
+    int pct = tile.haveActual ? tile.actualValue
+              : (tile.lastNumeric < 0 ? 0 : (tile.lastNumeric > 100 ? 100 : tile.lastNumeric));
+    snprintf(tile.value, sizeof(tile.value), "%d%%", pct);
+    return;
+  }
+  if (tile.valueFormat == 2) {
+    snprintf(tile.value, sizeof(tile.value), "%d%s", tile.lastNumeric, tile.unitText);
+    return;
+  }
+  uint16_t cmd = tile.boundCommand;
+  uint8_t ability = isNamedCommand(cmd) ? 0xFF : WHAT_CMD_ABILITY(cmd);
+  bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
+                   (ability == ABILITY_FET_LOW) || (ability == ABILITY_FET_HI) ||
+                   (ability == ABILITY_LED) ||
+                   (cmd == CMD_VIRT_AI_04) || (cmd == RPLY_VIRT_AI_04);
+  char base[16];
+  if (isNamedCommand(cmd)) snprintf(base, sizeof(base), "%s", tile.lastRawValue ? "ON" : "OFF");
+  else if (ability == ABILITY_TMPTR) snprintf(base, sizeof(base), "%dF", (int)(int8_t)tile.lastRawValue);
+  else if (cmd == CMD_PHYS_AI_07 || cmd == RPLY_PHYS_AI_07)
+    snprintf(base, sizeof(base), "%u.%02uV", (unsigned)(tile.lastRawValue / 100), (unsigned)(tile.lastRawValue % 100));
+  else if (ability == ABILITY_RGB) snprintf(base, sizeof(base), "#%04X", (unsigned)tile.lastRawValue);
+  else if (isPercent) snprintf(base, sizeof(base), "%u%%", (unsigned)tile.lastRawValue);
+  else snprintf(base, sizeof(base), "%s", tile.lastRawValue ? "ON" : "OFF");
+  snprintf(tile.value, sizeof(tile.value), "%s%s", base, tile.unitText);
+}
 void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t)
 {
   if (isAuraEntry(_endpointCommand, _endpointIndex, _command, _channel)) {
@@ -577,27 +627,11 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       tile.haveActual = true;
       tileSyncFeedback(tile);
     }
-    if (isNamed) {
-      snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
-      tile.lastNumeric = (int)_value;
-    } else if (ability == ABILITY_TMPTR) {
-      snprintf(tile.value, 16, "%dF", (int)(int8_t)_value);
-      tile.lastNumeric = (int)(int8_t)_value;
-    } else if (_command == CMD_PHYS_AI_07 || _command == RPLY_PHYS_AI_07) {
-      // Library delivers physical AI as centivolts (float volts on wire).
-      snprintf(tile.value, 16, "%u.%02uV", (unsigned)(_value / 100), (unsigned)(_value % 100));
-      tile.lastNumeric = (int)_value;   // alert thresholds in centivolts
-    } else if (ability == ABILITY_RGB) {
-      tile.rgbValue = _value;
-      snprintf(tile.value, 16, "#%04X", (unsigned)_value);
-      tile.lastNumeric = 0;             // colour has no alert numeric
-    } else if (isPercent) {
-      snprintf(tile.value, 16, "%u%%", (unsigned)_value);
-      tile.lastNumeric = (int)_value;
-    } else {
-      snprintf(tile.value, 16, "%s", _value ? "ON" : "OFF");
-      tile.lastNumeric = (int)_value;
-    }
+    tile.lastRawValue = _value;
+    if (ability == ABILITY_TMPTR) tile.lastNumeric = (int)(int8_t)_value;
+    else if (ability == ABILITY_RGB) { tile.rgbValue = _value; tile.lastNumeric = 0; }  // colour has no alert numeric
+    else tile.lastNumeric = (int)_value;   // physical AI: centivolts (alert thresholds likewise)
+    formatTileValue(ti);   // Auto/Percent/Raw/On-Off/Hidden + unit (Gary, Dec 30, 2026)
     Serial.printf("tile %d <- %04X cmd %02X ch %u val %u\n", ti, _source, _command, _channel, _value);
     if (ability != ABILITY_RGB) alertEvaluate(ti);
     if (!anyAlertLatched() && screenOn && page == ti / 4) Show_tile(ti % 4);
@@ -926,22 +960,41 @@ void Loop_VirtualButton(void)
 
 
 // TOC Defined settings
-// Tile mode/step are FA/FB defined settings (Gary, Dec 29, 2026),
-// not library commands: id 1+i*2 = Tile mode (choice), id 2+i*2 =
-// Tile step % (step-value 1..100). Configurator renders generic
-// controls from these declarations; values persist in what-alerts.
-static char tileSettingNames[TILE_PAGES * 4][2][16];
+// Tile mode/step/name/value-format/unit are FA/FB defined settings
+// (Gary, Dec 29-30, 2026), not library commands: id 1+i*2 = Tile
+// mode (choice), id 2+i*2 = Tile step % (step-value 1..100),
+// id 17+i = Tile name (text, empty = WHOAMI/Not Bound default),
+// id 25+i = Tile value format (choice Auto/Percent/Raw/On-Off/
+// Hidden), id 33+i = Tile unit suffix (text). Configurator renders
+// generic controls from these declarations; values persist in
+// what-alerts NVS.
+static char tileSettingNames[TILE_PAGES * 4][5][16];
 static const char * const tileModeChoices[4] =
   { "Digital toggle", "Analog +", "Analog -", "Tap + / hold -" };
+static const char * const tileValueChoices[5] =
+  { "Auto", "Percent", "Raw", "On/Off", "Hidden" };
 void App_OnSetting(uint8_t id, int16_t value, const char *text) {
-  (void)text;
-  if (id < 1 || id > TILE_PAGES * 8) return;
-  int ti = (id - 1) / 2;
-  if (id % 2 == 1) tiles[ti].tileMode = (value >= 0 && value <= 3) ? (uint8_t)value : 0;
-  else tiles[ti].stepPercent = (value >= 1 && value <= 100) ? (uint8_t)value : 10;
-  tiles[ti].pendingActive = false;
+  int ti;
+  if (id >= 1 && id <= TILE_PAGES * 8) {
+    ti = (id - 1) / 2;
+    if (id % 2 == 1) tiles[ti].tileMode = (value >= 0 && value <= 3) ? (uint8_t)value : 0;
+    else tiles[ti].stepPercent = (value >= 1 && value <= 100) ? (uint8_t)value : 10;
+    tiles[ti].pendingActive = false;
+  } else if (id >= 17 && id < 17 + TILE_PAGES * 4) {
+    ti = id - 17;
+    snprintf(tiles[ti].customName, sizeof(tiles[ti].customName), "%s", text ? text : "");
+  } else if (id >= 25 && id < 25 + TILE_PAGES * 4) {
+    ti = id - 25;
+    tiles[ti].valueFormat = (value >= 0 && value <= 4) ? (uint8_t)value : 0;
+    formatTileValue(ti);
+  } else if (id >= 33 && id < 33 + TILE_PAGES * 4) {
+    ti = id - 33;
+    snprintf(tiles[ti].unitText, sizeof(tiles[ti].unitText), "%s", text ? text : "");
+    formatTileValue(ti);
+  } else return;
   alertSave();
-  Serial.printf("tile setting id %u value %d (defined setting)\n", id, value);
+  Serial.printf("tile setting id %u value %d text %s (defined setting)\n",
+                id, value, text ? text : "");
   if (screenOn && page == ti / 4) Show_tile(ti % 4);
 }
 void declareTileSettings(void) {
@@ -950,8 +1003,14 @@ void declareTileSettings(void) {
   for (int i = 0; i < TILE_PAGES * 4; i++) {
     snprintf(tileSettingNames[i][0], 16, "Tile %d.%d Mode", i / 4 + 1, i % 4 + 1);
     snprintf(tileSettingNames[i][1], 16, "Tile %d.%d Step %%", i / 4 + 1, i % 4 + 1);
+    snprintf(tileSettingNames[i][2], 16, "Tile %d.%d Name", i / 4 + 1, i % 4 + 1);
+    snprintf(tileSettingNames[i][3], 16, "Tile %d.%d Value", i / 4 + 1, i % 4 + 1);
+    snprintf(tileSettingNames[i][4], 16, "Tile %d.%d Unit", i / 4 + 1, i % 4 + 1);
     sb.choice(1 + i * 2, tileSettingNames[i][0], tileModeChoices, 4, tiles[i].tileMode);
     sb.step(2 + i * 2, tileSettingNames[i][1], 1, 100, 1, tiles[i].stepPercent);
+    sb.text(17 + i, tileSettingNames[i][2], tiles[i].customName);
+    sb.choice(25 + i, tileSettingNames[i][3], tileValueChoices, 5, tiles[i].valueFormat);
+    sb.text(33 + i, tileSettingNames[i][4], tiles[i].unitText);
   }
   sb.apply();
 }
@@ -1033,7 +1092,7 @@ void loop() {
     _scrollMs = now;
     for (int i = 0; i < 4; i++) {
       Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
-      if (strlen(t.name) > 9) Show_tile(i);
+      if (strlen(t.customName[0] ? t.customName : t.name) > 9) Show_tile(i);
     }
   }
   static unsigned long _bindCheckMs = 0;
