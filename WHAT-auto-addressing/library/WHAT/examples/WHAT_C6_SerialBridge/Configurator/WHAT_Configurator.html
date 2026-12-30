@@ -208,6 +208,10 @@
       <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
     </div>
     <div class="card">
+      <h2>Defined Settings <span class="hint">(declared by the device app, FA/FB)</span></h2>
+      <div id="dvSettings"><div class="hint">Asking the device what settings it declares…</div></div>
+    </div>
+    <div class="card">
       <h2>Outputs <span class="hint">(click an output to link it)</span></h2>
       <div id="dvOutputs"></div>
     </div>
@@ -244,7 +248,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122904";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122905";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -284,7 +288,9 @@ var COMMAND_NAMES = {
   0x00B9:"RPLY_VIRT_PWM_04",     0x00BA:"RPLY_VIRT_DISP_04",
   0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02",
   0x0004:"EVERYONELEAVING_02", 0x0005:"ALL_AWAY_X_HOURS_03", 0x0006:"ALL_AWAY_X_DAYS_03",
-  0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02"};
+  0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02",
+  0xFA01:"GET_SETTING_DEFS_04", 0xFA02:"REPLY_SETTING_DEF_03", 0xFA03:"REPLY_SETTING_TEXT_03", 0xFA04:"REPLY_SETTING_DEFS_END_05",
+  0xFB01:"SET_SETTING_VALUE_06", 0xFB02:"GET_SETTING_VALUE_04", 0xFB03:"REPLY_SETTING_VALUE_07", 0xFB04:"SET_SETTING_TEXT_03", 0xFB05:"REPLY_SETTING_TEXT_03"};
 // The named household commands (Gary's Add Command screen): basic on/offs, no value of their own.
 var NAMED_COMMANDS = [
   { mid: 0x0000, label: "Good Morning" },
@@ -304,6 +310,8 @@ var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SE
             RPLY_PHYS_TMPTR:0x0080, RPLY_PHYS_AI:0x0081, RPLY_PHYS_DI:0x0082, RPLY_PHYS_DO:0x0083, RPLY_PHYS_LED:0x0084, RPLY_PHYS_RGB:0x0085,
             RPLY_PHYS_FET_LOW:0x0086, RPLY_PHYS_FET_HI:0x0087, RPLY_PHYS_TRIAC:0x0088, RPLY_PHYS_PWM:0x0089, RPLY_PHYS_DISP:0x008A,
             CMD_VIRT_TMPTR:0x00A0, CMD_VIRT_AI:0x00A1, CMD_VIRT_DI:0x00A2, CMD_VIRT_DO:0x00A3, CMD_VIRT_LED:0x00A4, CMD_VIRT_RGB:0x00A5,
+            GET_SETTING_DEFS:0xFA01, REPLY_SETTING_DEF:0xFA02, REPLY_SETTING_TEXT:0xFA03, REPLY_SETTING_DEFS_END:0xFA04,
+            SET_SETTING_VALUE:0xFB01, GET_SETTING_VALUE:0xFB02, REPLY_SETTING_VALUE:0xFB03, SET_SETTING_TEXT:0xFB04, REPLY_SETTING_TEXT:0xFB05,
             CMD_VIRT_FET_LOW:0x00A6, CMD_VIRT_FET_HI:0x00A7, CMD_VIRT_TRIAC:0x00A8, CMD_VIRT_PWM:0x00A9, CMD_VIRT_DISP:0x00AA,
             RPLY_VIRT_TMPTR:0x00B0, RPLY_VIRT_AI:0x00B1, RPLY_VIRT_DI:0x00B2, RPLY_VIRT_DO:0x00B3, RPLY_VIRT_LED:0x00B4, RPLY_VIRT_RGB:0x00B5,
             RPLY_VIRT_FET_LOW:0x00B6, RPLY_VIRT_FET_HI:0x00B7, RPLY_VIRT_TRIAC:0x00B8, RPLY_VIRT_PWM:0x00B9, RPLY_VIRT_DISP:0x00BA };
@@ -391,7 +399,8 @@ function nodeRec(addr){
     linkReadPhase: "dump", linkReadExpected: null, linkReadCapacity: null,
     linkReadProbed: new Set(), linkRepairQueue: [], linkRepairCurrent: null,
     linkRepairRetries: 0, linkReadOldFirmware: false,
-    pwmIn: {}, aiVolts: {}, digIn: {}, tempF: null, streams: new Map(), alerts: {} });
+    pwmIn: {}, aiVolts: {}, digIn: {}, tempF: null, streams: new Map(), alerts: {},
+    settings: new Map(), settingsAskedAt: 0, settingsDone: false, settingsTotal: null });
   return nodes.get(addr);
 }
 // Purge a resolved/abandoned address (Gary, Dec 26, 2026): the
@@ -508,11 +517,13 @@ function nameOf(addr){
 // configurator's compatibility vocabulary, unchanged where possible.
 var ABILITY_FAMILIES = ["tmptr","analog","digital","digital","lights","color","fet","fet","triac","pwm","disp"];
 function streamFamily(command){
+  if (command === 0xFB01) return "analog";   // Defined-setting value stream (Gary, Dec 29, 2026): bindable, channel = setting id.
   var page = command & 0xF0, ability = command & 0x0F;
   if ((page !== 0x70 && page !== 0x80 && page !== 0xA0 && page !== 0xB0) || ability > 10) return null;
   return ABILITY_FAMILIES[ability];
 }
 function streamLabel(command, channel){
+  if (command === 0xFB01) return "Defined Setting " + channel;
   var page = command & 0xF0, ability = command & 0x0F;
   if (!streamFamily(command)) return (COMMAND_NAMES[command] || a4(command)) + " ch " + channel;
   var virtual = (page === 0xA0 || page === 0xB0);
@@ -619,6 +630,39 @@ function handleTap(src, dst, pan, rssi, payload){
           : "Last value " + value + "%";
         recordStream(rec, mid, channel, detail);
       }
+    } else if (mid === MID.REPLY_SETTING_DEF && data.length >= 11){
+      var sid = data[0];
+      var st = rec.settings.get(sid) || { id: sid, name: "", choices: [], text: "", status: null };
+      st.kind = data[1]; st.choiceCount = data[2];
+      st.min = data[3] | (data[4] << 8); if (st.min > 32767) st.min -= 65536;
+      st.max = data[5] | (data[6] << 8); if (st.max > 32767) st.max -= 65536;
+      st.step = data[7] | (data[8] << 8); if (st.step > 32767) st.step -= 65536;
+      st.value = data[9] | (data[10] << 8); if (st.value > 32767) st.value -= 65536;
+      rec.settings.set(sid, st);
+    } else if (mid === MID.REPLY_SETTING_TEXT && data.length >= 3){
+      var tid = data[0], part = data[1], txt = "";
+      for (var ti2 = 2; ti2 < data.length && data[ti2] !== 0; ti2++) txt += String.fromCharCode(data[ti2]);
+      var tst = rec.settings.get(tid) || { id: tid, name: "", choices: [], text: "", status: null };
+      if (part === 0) tst.name = txt;
+      else if (part === 1) tst.name = (tst.name || "") + txt;
+      else if (part >= 16) tst.choices[part - 16] = txt;
+      rec.settings.set(tid, tst);
+    } else if (mid === MID.REPLY_SETTING_DEFS_END && data.length >= 2){
+      rec.settingsTotal = data[0]; rec.settingsDone = true;
+    } else if (mid === MID.SET_SETTING_VALUE && data.length >= 3){
+      var vid = data[0], vval = data[1] | (data[2] << 8); if (vval > 32767) vval -= 65536;
+      var vst = rec.settings.get(vid);
+      if (vst){ vst.value = vval; vst.status = 0; }
+      if (dst === 0xFFFF) recordStream(rec, mid, vid, "Last value " + vval);
+    } else if (mid === MID.REPLY_SETTING_VALUE && data.length >= 4){
+      var rid = data[0], rval = data[1] | (data[2] << 8); if (rval > 32767) rval -= 65536;
+      var rst = rec.settings.get(rid) || { id: rid, name: "", choices: [], text: "", status: null };
+      rst.value = rval; rst.status = data[3]; rec.settings.set(rid, rst);
+    } else if (mid === MID.REPLY_SETTING_TEXT && data.length >= 3){
+      var xid = data[0], xtxt = "";
+      for (var xi = 2; xi < data.length && data[xi] !== 0; xi++) xtxt += String.fromCharCode(data[xi]);
+      var xst = rec.settings.get(xid) || { id: xid, name: "", choices: [], text: "", status: null };
+      xst.status = data[1]; xst.text = xtxt; rec.settings.set(xid, xst);
     } else if (mid === 0xF272 && data.length >= 5){
       var aval = data[3] | (data[4] << 8); if (aval > 32767) aval -= 65536;
       rec.alerts[data[0] + ":" + data[1]] = { tile: data[0], dir: data[1], state: data[2], value: aval, at: Date.now() };
@@ -774,6 +818,7 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
     if (view.name !== "device" || view.addr !== _askAddr){ clearInterval(window._lostAskTimer); window._lostAskTimer = null; return; }
     sendMsg(a4(_askAddr), buildPayload(MID.GET_LOST_CHILDREN, []));
   }, 5000);
+  askSettingDefs(view.addr);   // FA/FB: ask definitions before displaying (Gary, Dec 29, 2026)
   askLinks(view.addr);   // Output rows show their first connection (Gary, Dec 23, 2026)
 });
 
@@ -799,11 +844,98 @@ document.getElementById("alertBanner").addEventListener("click", function(e){
   var parts = b.getAttribute("data-alert-dismiss").split(":");
   sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF2,0x74,parseInt(parts[1],10),parseInt(parts[2],10)]);
 });
+
+// FA/FB defined settings (Gary, Dec 29, 2026): ask once before
+// displaying, re-ask every 5 s until the end marker lands (a missed
+// packet must not strand the section at "asking").
+var settingDirty = {};   // "addr:id" -> typed value, repaint must not eat edits
+function askSettingDefs(addr){
+  var rec = nodeRec(addr);
+  rec.settingsAskedAt = Date.now();
+  sendMsg(a4(addr), buildPayload(MID.GET_SETTING_DEFS, [0]));
+}
+function settingValueText(st){
+  if (st.value === 0x7FFF) return "not available";
+  if (st.value === 0x7FFE) return "error";
+  if (st.kind === 0) return st.value ? "On" : "Off";
+  if (st.kind === 2) return (st.choices[st.value] || ("choice " + st.value));
+  if (st.kind === 3) return st.text || "";
+  return String(st.value);
+}
+function renderSettings(rec){
+  var host = document.getElementById("dvSettings"); if (!host) return;
+  if (!rec.settingsDone && Date.now() - rec.settingsAskedAt > 5000) askSettingDefs(rec.addr);
+  var list = Array.from(rec.settings.values()).sort(function(a, b){ return a.id - b.id; });
+  if (!list.length){
+    host.innerHTML = '<div class="hint">' + (rec.settingsDone
+      ? "This device declares no defined settings."
+      : "Asking the device what settings it declares…") + "</div>";
+    return;
+  }
+  host.innerHTML = list.map(function(st){
+    var key = rec.addr + ":" + st.id;
+    var dirty = settingDirty[key];
+    var cur = dirty !== undefined ? dirty : (st.kind === 3 ? (st.text || "") : st.value);
+    var control = "";
+    if (st.kind === 0){
+      control = '<select id="settingVal' + st.id + '">' +
+        '<option value="0"' + (cur == 0 ? " selected" : "") + '>Off</option>' +
+        '<option value="1"' + (cur == 1 ? " selected" : "") + '>On</option></select>';
+    } else if (st.kind === 2){
+      control = '<select id="settingVal' + st.id + '">' +
+        st.choices.map(function(c, i){
+          return '<option value="' + i + '"' + (cur == i ? " selected" : "") + ">" + esc(c || ("choice " + i)) + "</option>";
+        }).join("") + "</select>";
+    } else if (st.kind === 1){
+      control = '<input type="range" id="settingVal' + st.id + '" min="' + st.min + '" max="' + st.max +
+        '" step="' + (st.step || 1) + '" value="' + cur + '"> ' +
+        '<input type="number" size="5" id="settingNum' + st.id + '" min="' + st.min + '" max="' + st.max +
+        '" step="' + (st.step || 1) + '" value="' + cur + '">';
+    } else {
+      control = '<input type="text" size="22" maxlength="20" id="settingVal' + st.id + '" value="' + esc(cur) + '">';
+    }
+    var status = st.status === null || st.status === undefined || st.status === 0 ? "" :
+      ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
+    return '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
+      ' <span class="hint">#' + st.id + " · now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
+      control + ' <button class="small" data-change="1" data-setting-set="' + st.id + '">Set</button></span></div>';
+  }).join("");
+}
+document.getElementById("dvSettings").addEventListener("input", function(e){
+  if (view.addr === null) return;
+  var m = /^setting(?:Val|Num)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  settingDirty[view.addr + ":" + m[1]] = e.target.value;
+  var other = document.getElementById((e.target.id.indexOf("Num") >= 0 ? "settingVal" : "settingNum") + m[1]);
+  if (other) other.value = e.target.value;
+});
+document.getElementById("dvSettings").addEventListener("click", function(e){
+  var b = e.target.closest("button[data-setting-set]");
+  if (!b || view.addr === null) return;
+  if (!requireChanges()) return;
+  var id = parseInt(b.getAttribute("data-setting-set"), 10);
+  var rec = nodeRec(view.addr), st = rec.settings.get(id);
+  var el = document.getElementById("settingVal" + id);
+  if (!st || !el) return;
+  if (st.kind === 3){
+    var bytes = [id];
+    for (var i = 0; i < el.value.length && i < 20; i++) bytes.push(el.value.charCodeAt(i) & 0x7F);
+    bytes.push(0);
+    sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_TEXT, bytes));
+  } else {
+    var v = parseInt(el.value, 10);
+    if (isNaN(v)) return;
+    sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_VALUE, [id, v & 0xFF, (v >> 8) & 0xFF]));
+  }
+  delete settingDirty[view.addr + ":" + id];
+  showMsg("Setting " + id + " sent to " + a4(view.addr) + " (device replies with its value).");
+});
+
 function renderDevice(){
   if (view.addr === null) return;
   var _ae = document.activeElement;
-  if (_ae && /^(alertHi|alertLo|tileMode|tileStep)/.test(_ae.id || "")) return;  // typing/selecting: do not repaint under the user (tile mode dropdown, Gary Dec 29, 2026)
+  if (_ae && /^(alertHi|alertLo|settingVal|settingNum)/.test(_ae.id || "")) return;  // typing/selecting: do not repaint under the user (tile mode dropdown, Gary Dec 29, 2026)
   var rec = nodeRec(view.addr);
+  renderSettings(rec);
   document.getElementById("dvTitle").textContent = rec.name || "WHAT device";
   document.getElementById("dvAddr").textContent = a4(rec.addr);
   document.getElementById("dvAbilities").textContent = rec.abilities !== null ? rec.abilities : "— (ask with a census)";
@@ -870,16 +1002,6 @@ function renderDevice(){
         'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + hiVal + '"> ' +
         '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
         '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
-      var tmMode = dirty && dirty.tileMode !== undefined ? dirty.tileMode : (cfg.tileMode === undefined ? 0 : cfg.tileMode);
-      var tmStep = dirty && dirty.tileStep !== undefined ? dirty.tileStep : (cfg.tileStep === undefined ? 10 : cfg.tileStep);
-      alertRow += '<div class="iorow"><span>Tile mode ' + esc(o.label) + '</span><span>' +
-        '<select id="tileMode' + tileIdx + '">' +
-        '<option value="0"' + (tmMode==0?' selected':'') + '>Digital toggle</option>' +
-        '<option value="1"' + (tmMode==1?' selected':'') + '>Analog +</option>' +
-        '<option value="2"' + (tmMode==2?' selected':'') + '>Analog -</option>' +
-        '<option value="3"' + (tmMode==3?' selected':'') + '>Analog tap + / hold -</option></select> ' +
-        'Step <input type="number" size="3" min="1" max="100" id="tileStep' + tileIdx + '" value="' + tmStep + '">% ' +
-        '<button class="small" data-change="1" data-tilemode-set="' + tileIdx + '">Set tile mode</button></span></div>';
     }
     return '<button class="outbtn" data-output="' + o.epIdx + '" data-output-cmd="' + o.epCmd + '" data-output-kind="' + esc(o.kind) + '">' +
       esc(o.label) + ' <span class="hint">' + esc(endpointLabel(o.epCmd, o.epIdx)) + "</span> →" + summary + "</button>" + alertRow;
@@ -914,43 +1036,13 @@ document.getElementById("dvLost").addEventListener("click", function(e){
 });
 document.getElementById("dvOutputs").addEventListener("input", function(e){
   if (view.addr === null) return;
-  var m = /^(alertHi|alertLo|tileMode|tileStep)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  var m = /^(alertHi|alertLo)(\d+)$/.exec(e.target.id || ""); if (!m) return;
   var key = view.addr + ":" + m[2];
   if (!alertDirty[key]) alertDirty[key] = {};
-  var field = { alertHi: "hi", alertLo: "lo", tileMode: "tileMode", tileStep: "tileStep" }[m[1]];
-  alertDirty[key][field] = m[1] === "tileMode" ? parseInt(e.target.value, 10) : e.target.value;
-});
-document.getElementById("dvOutputs").addEventListener("change", function(e){
-  if (view.addr === null) return;
-  var m = /^(tileMode|tileStep)(\d+)$/.exec(e.target.id || ""); if (!m) return;
-  var key = view.addr + ":" + m[2];
-  if (!alertDirty[key]) alertDirty[key] = {};
-  alertDirty[key][m[1]] = m[1] === "tileMode" ? parseInt(e.target.value, 10) : e.target.value;
+  var field = { alertHi: "hi", alertLo: "lo" }[m[1]];
+  alertDirty[key][field] = e.target.value;
 });
 document.getElementById("dvOutputs").addEventListener("click", function(e){
-  var tmbtn = e.target.closest("button[data-tilemode-set]");
-  if (tmbtn && view.addr !== null){
-    if (!requireChanges()) return;
-    var tmi = parseInt(tmbtn.getAttribute("data-tilemode-set"), 10);
-    var mode = parseInt(document.getElementById("tileMode" + tmi).value, 10);
-    var step = parseInt(document.getElementById("tileStep" + tmi).value, 10);
-    if (isNaN(step) || step < 1) step = 1;
-    if (step > 100) step = 100;
-    // Directed SET_TILE_MODE 0xF276: tile 0-based, mode, step% (Gary Dec 29, 2026)
-    sendMsg(a4(view.addr), [7, 6, 0xF2, 0x76, tmi, mode, step]);
-    try {
-      var savedTm = alertCfgAll();
-      var prevTm = savedTm[view.addr + ":" + tmi] || {};
-      prevTm.tileMode = mode; prevTm.tileStep = step;
-      savedTm[view.addr + ":" + tmi] = prevTm;
-      alertCfgSaveAll(savedTm);
-    } catch(err){}
-    var tmKey = view.addr + ":" + tmi;
-    if (alertDirty[tmKey]){ delete alertDirty[tmKey].tileMode; delete alertDirty[tmKey].tileStep; }
-    showMsg("Tile mode set for tile " + (tmi + 1) + ": mode " + mode + " step " + step + "% (stored on display)");
-    render();
-    return;
-  }
   var rbtn = e.target.closest("button[data-alert-remove]");
   if (rbtn && view.addr !== null){
     if (!requireChanges()) return;
@@ -1324,6 +1416,9 @@ function declaredStreams(rec){
   for (i = 1; i <= abilityCount(rec, 7); i++) add(MID.RPLY_PHYS_FET_HI, i);
   for (i = 1; i <= abilityCount(rec, 8); i++) add(MID.RPLY_PHYS_TRIAC, i);
   for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.RPLY_PHYS_PWM, i);
+  rec.settings.forEach(function(st){   // FB01 value stream per defined setting (channel = id)
+    if (st.kind !== 3) add(MID.SET_SETTING_VALUE, st.id, "Defined Setting " + st.id + (st.name ? " (" + st.name + ")" : ""));
+  });
   return out;
 }
 // Stream families this device declares 15+ of (Gary, Dec 28, 2026):
