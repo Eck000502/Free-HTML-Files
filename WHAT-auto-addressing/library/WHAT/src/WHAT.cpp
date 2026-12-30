@@ -37,6 +37,7 @@
 // TOC Link table
 // TOC Link match callback
 // TOC Ability family decoders
+// TOC FA/FB defined settings
 // TOC App message registry
 // TOC Monitor tap
 // TOC Bridge window mode
@@ -364,6 +365,13 @@ WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
   if ((_messageID == SET_LINK_ENTRY_0C) || (_messageID == GET_LINK_ENTRY_04) ||
       (_messageID == REPLY_LINK_ENTRY_0C) || (_messageID == GET_IDENTITY_03) ||
       (_messageID == SET_WHOAMI_03)) return WHAT_MSG_DIRECTED;
+  // FA/FB defined settings (Gary, Dec 29, 2026): definition asks and
+  // FB set/get/reply are directed/config; FB01 BROADCAST is data (the
+  // bindable value stream), FB01 directed is a set.
+  if ((_messageID & 0xFF00) == 0xFA00) return WHAT_MSG_DIRECTED;
+  if ((_messageID & 0xFF00) == 0xFB00)
+    return ((_messageID == SET_SETTING_VALUE_06) && (_destination == 0xFFFF))
+             ? WHAT_MSG_DATA : WHAT_MSG_DIRECTED;
   if ((_messageID & 0xFF00) == 0xF000) return WHAT_MSG_MAC;   // Incl. FORGET purge.
   if (_destination != 0xFFFF) return WHAT_MSG_DIRECTED;
   return WHAT_MSG_DATA;
@@ -685,7 +693,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
                     ((_e.endpointCommand == CMD_PHYS_DO_04) || (_e.endpointCommand == CMD_PHYS_LED_04) ||
                      (_e.endpointCommand == CMD_PHYS_FET_LOW_04) || (_e.endpointCommand == CMD_PHYS_FET_HI_04) ||
                      (_e.endpointCommand == CMD_PHYS_TRIAC_04) || (_e.endpointCommand == CMD_PHYS_PWM_04)) &&
-                    ((_command <= ARRIVE_FROM_VACATION_02) ||   // Named seen=100 renders primary; INVERT below.
+                    ((_command <= ARRIVE_FROM_VACATION_02) || (_command == SET_SETTING_VALUE_06) ||   // Named seen=100 / FB01 defined-setting value renders primary; INVERT below.
                      (WHAT_CMD_IS_FAMILY(_command) &&
                       (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
                       (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
@@ -723,7 +731,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
       gblLinkIO.outputValue[_e.endpointIndex - 1] = (uint8_t)_deliver;
     }
     else if ((_e.flags & LINK_ENTRY_FLAG_INVERT) &&
-             ((_command <= ARRIVE_FROM_VACATION_02) ||
+             ((_command <= ARRIVE_FROM_VACATION_02) || (_command == SET_SETTING_VALUE_06) ||
               (WHAT_CMD_IS_FAMILY(_command) &&
                (WHAT_CMD_ABILITY(_command) != ABILITY_RGB) &&
                (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR) &&
@@ -786,6 +794,223 @@ static void Rx_NamedCommand(WHAT_Packet _pkt, uint8_t _index)
   if ((_mid > ARRIVE_FROM_VACATION_02) || !(gblIdentity.namedCommandRespondMask & (1u << _mid))) return;   // No declaration = ignore (Gary, Dec 28, 2026).
   _LinkDecode(_pkt.sourceaddress, _mid, 1, 100, true);   // Event, always acts. Seen = 100; entry INVERT flag makes Turn Off (0) before callback.
 }
+
+// TOC FA/FB defined settings
+// FA/FB DEFINED SETTINGS (Gary, Dec 29, 2026): see WHAT_Command.h for
+// the wire and WHAT.h for the builder. Library owns the table (RAM
+// current values), definition replies (paced), set validation, and
+// the FB01 broadcast value stream; the app owns meaning + persistence
+// through one change routine. Undeclared id = default-deny unknown.
+struct _Setting {
+  uint8_t id; uint8_t kind; uint8_t choiceCount;
+  int16_t minValue; int16_t maxValue; int16_t step; int16_t value;
+  const char *name; const char * const *choices; char text[25];
+};
+static _Setting _settings[WHAT_MAX_SETTINGS];
+static uint8_t _settingCount = 0;
+static WHAT_SettingRoutine _settingRoutine = NULL;
+void WHAT_SetSettingRoutine(WHAT_SettingRoutine _routine) { _settingRoutine = _routine; }
+static _Setting *_SettingFind(uint8_t _id)
+{
+  for (uint8_t _i = 0; _i < _settingCount; _i++)
+    if (_settings[_i].id == _id) return &_settings[_i];
+  return NULL;
+}
+static bool _SettingDeclare(uint8_t _id, uint8_t _kind, const char *_name,
+                            int16_t _min, int16_t _max, int16_t _step,
+                            const char * const *_choices, uint8_t _choiceCount,
+                            int16_t _initial, const char *_text)
+{
+  if ((_id < 1) || (_id > 254) || !_name || (_settingCount >= WHAT_MAX_SETTINGS) ||
+      _SettingFind(_id)) return false;
+  _Setting &_s = _settings[_settingCount++];
+  _s.id = _id; _s.kind = _kind; _s.choiceCount = _choiceCount;
+  _s.minValue = _min; _s.maxValue = _max; _s.step = _step;
+  _s.value = _initial; _s.name = _name; _s.choices = _choices;
+  _s.text[0] = 0;
+  if (_text) { strncpy(_s.text, _text, 24); _s.text[24] = 0; }
+  return true;
+}
+bool WHAT_DeclareSettingToggle(uint8_t _id, const char *_name, int16_t _initial)
+{ return _SettingDeclare(_id, WHAT_SETTING_KIND_TOGGLE, _name, 0, 1, 1, NULL, 0, _initial ? 1 : 0, NULL); }
+bool WHAT_DeclareSettingStep(uint8_t _id, const char *_name, int16_t _min, int16_t _max, int16_t _step, int16_t _initial)
+{ return _SettingDeclare(_id, WHAT_SETTING_KIND_STEP, _name, _min, _max, _step, NULL, 0, _initial, NULL); }
+bool WHAT_DeclareSettingChoice(uint8_t _id, const char *_name, const char * const *_choices, uint8_t _choiceCount, int16_t _initial)
+{ return _SettingDeclare(_id, WHAT_SETTING_KIND_CHOICE, _name, 0, (int16_t)_choiceCount - 1, 1, _choices, _choiceCount, _initial, NULL); }
+bool WHAT_DeclareSettingText(uint8_t _id, const char *_name, const char *_initial)
+{ return _SettingDeclare(_id, WHAT_SETTING_KIND_TEXT, _name, 0, 0, 0, NULL, 0, WHAT_SETTING_VALUE_NA, _initial); }
+int16_t WHAT_SettingValue(uint8_t _id)
+{ _Setting *_s = _SettingFind(_id); return _s ? _s->value : (int16_t)WHAT_SETTING_VALUE_NA; }
+const char *WHAT_SettingText(uint8_t _id)
+{ _Setting *_s = _SettingFind(_id); return (_s && (_s->kind == WHAT_SETTING_KIND_TEXT)) ? _s->text : NULL; }
+static void _SettingBroadcast(_Setting &_s)
+{
+  uint8_t _data[3] = { _s.id, (uint8_t)(_s.value & 0xFF), (uint8_t)((_s.value >> 8) & 0xFF) };
+  WHAT_TxAddBroadcast(SET_SETTING_VALUE_06, _data, 3);   // FB01 stream, channel = id.
+}
+bool WHAT_SetSettingValue(uint8_t _id, int16_t _value, bool _broadcast)
+{
+  _Setting *_s = _SettingFind(_id);
+  if (!_s || (_s->kind == WHAT_SETTING_KIND_TEXT)) return false;
+  _s->value = _value;
+  if (_broadcast) _SettingBroadcast(*_s);
+  return true;
+}
+static void _SettingReplyValue(uint16_t _to, uint8_t _id, int16_t _value, uint8_t _status)
+{
+  uint8_t _data[4] = { _id, (uint8_t)(_value & 0xFF), (uint8_t)((_value >> 8) & 0xFF), _status };
+  WHAT_TxAddDirected(_to, REPLY_SETTING_VALUE_07, _data, 4);
+  WHAT_TxFlush();
+}
+// Definition reply pacing: one block per LINK_REPLY_SPACING_MS, like
+// identity/link replies, so asking never bursts the air.
+static struct {
+  bool active; uint16_t to; uint8_t onlyId; uint8_t index;
+  uint8_t phase;   // 0 header, 1 name chunk0, 2 name chunk1, 3 choices, 4 end
+  uint8_t choice; unsigned long nextAt;
+} _settingReply = { false, 0xFFFF, 0, 0, 0, 0, 0 };
+static void _SettingSendTextPart(uint16_t _to, uint8_t _id, uint8_t _part, const char *_text, uint8_t _offset)
+{
+  uint8_t _data[23]; _data[0] = _id; _data[1] = _part;
+  uint8_t _n = 0;
+  if (_text) while ((_n < 20) && _text[_offset + _n]) { _data[2 + _n] = (uint8_t)_text[_offset + _n]; _n++; }
+  _data[2 + _n] = 0;
+  WHAT_TxAddDirected(_to, REPLY_SETTING_TEXT_03, _data, (uint8_t)(3 + _n));
+  WHAT_TxFlush();
+}
+static void WHAT_SettingReplyCheck(void)
+{
+  if (!_settingReply.active || ((int32_t)(millis() - _settingReply.nextAt) < 0)) return;
+  _settingReply.nextAt = millis() + LINK_REPLY_SPACING_MS;
+  while (_settingReply.index < _settingCount)
+  {
+    _Setting &_s = _settings[_settingReply.index];
+    if ((_settingReply.onlyId != 0) && (_s.id != _settingReply.onlyId))
+      { _settingReply.index++; continue; }
+    if (_settingReply.phase == 0)
+    {
+      uint8_t _data[11] = { _s.id, _s.kind, _s.choiceCount,
+        (uint8_t)(_s.minValue & 0xFF), (uint8_t)((_s.minValue >> 8) & 0xFF),
+        (uint8_t)(_s.maxValue & 0xFF), (uint8_t)((_s.maxValue >> 8) & 0xFF),
+        (uint8_t)(_s.step & 0xFF), (uint8_t)((_s.step >> 8) & 0xFF),
+        (uint8_t)(_s.value & 0xFF), (uint8_t)((_s.value >> 8) & 0xFF) };
+      WHAT_TxAddDirected(_settingReply.to, REPLY_SETTING_DEF_03, _data, 11);
+      WHAT_TxFlush();
+      _settingReply.phase = 1; return;
+    }
+    if (_settingReply.phase == 1)
+    { _SettingSendTextPart(_settingReply.to, _s.id, 0, _s.name, 0); _settingReply.phase = 2; return; }
+    if (_settingReply.phase == 2)
+    {
+      _settingReply.phase = 3; _settingReply.choice = 0;
+      if (_s.name && (strlen(_s.name) > 20))
+        { _SettingSendTextPart(_settingReply.to, _s.id, 1, _s.name, 20); return; }
+      continue;
+    }
+    if (_settingReply.phase == 3)
+    {
+      if (_settingReply.choice < _s.choiceCount)
+      {
+        uint8_t _c = _settingReply.choice++;
+        _SettingSendTextPart(_settingReply.to, _s.id, (uint8_t)(16 + _c),
+                             _s.choices ? _s.choices[_c] : "", 0);
+        return;
+      }
+      _settingReply.index++; _settingReply.phase = 0; continue;
+    }
+  }
+  uint8_t _data[2] = { _settingCount, 0xFF };
+  WHAT_TxAddDirected(_settingReply.to, REPLY_SETTING_DEFS_END_05, _data, 2);
+  WHAT_TxFlush();
+  _settingReply.active = false;
+}
+static void Rx_GET_SETTING_DEFS_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
+  uint8_t _start = _pkt.payload[_index + 3];
+  _settingReply.active = true; _settingReply.to = _pkt.sourceaddress;
+  _settingReply.onlyId = (_start == 0xFF) ? 0xFF : _start;   // 0xFF: end/count only (index skips all).
+  if (_start == 0xFF) _settingReply.index = _settingCount;
+  else _settingReply.index = 0;
+  _settingReply.phase = 0; _settingReply.choice = 0;
+  _settingReply.nextAt = millis();
+}
+static void Rx_SET_SETTING_VALUE_06(WHAT_Packet _pkt, uint8_t _index)
+{
+  uint8_t _id = _pkt.payload[_index + 3];
+  int16_t _value = (int16_t)(_pkt.payload[_index + 4] | (_pkt.payload[_index + 5] << 8));
+  if (_pkt.destination == 0xFFFF)
+  {   // Broadcast FB01 = value stream; receiver gates on link table.
+    if ((_id >= 1) && (_id <= 254) &&
+        (_value != (int16_t)WHAT_SETTING_VALUE_NA) && (_value != (int16_t)WHAT_SETTING_VALUE_ERROR))
+      _LinkDecode(_pkt.sourceaddress, SET_SETTING_VALUE_06, _id, (uint16_t)_value, false);
+    return;
+  }
+  if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
+  _Setting *_s = _SettingFind(_id);
+  if (!_s) { _SettingReplyValue(_pkt.sourceaddress, _id, WHAT_SETTING_VALUE_NA, WHAT_SETTING_STATUS_UNKNOWN); return; }
+  if ((_value == (int16_t)WHAT_SETTING_VALUE_NA) || (_value == (int16_t)WHAT_SETTING_VALUE_ERROR) ||
+      (_s->kind == WHAT_SETTING_KIND_TEXT))
+    { _SettingReplyValue(_pkt.sourceaddress, _id, _s->value, WHAT_SETTING_STATUS_ERROR); return; }
+  if (_s->kind == WHAT_SETTING_KIND_TOGGLE) _value = _value ? 1 : 0;
+  else if (_s->kind == WHAT_SETTING_KIND_CHOICE)
+  {
+    if ((_value < 0) || (_value >= _s->choiceCount))
+      { _SettingReplyValue(_pkt.sourceaddress, _id, _s->value, WHAT_SETTING_STATUS_ERROR); return; }
+  }
+  else   // step-value: range-checked, snapped to the step grid from min.
+  {
+    if ((_value < _s->minValue) || (_value > _s->maxValue))
+      { _SettingReplyValue(_pkt.sourceaddress, _id, _s->value, WHAT_SETTING_STATUS_ERROR); return; }
+    if (_s->step > 1)
+      _value = _s->minValue + (int16_t)(((int32_t)_value - _s->minValue + _s->step / 2) / _s->step) * _s->step;
+    if (_value > _s->maxValue) _value = _s->maxValue;
+  }
+  _s->value = _value;
+  if (_settingRoutine) _settingRoutine(_id, _value, NULL);
+  _SettingReplyValue(_pkt.sourceaddress, _id, _value, WHAT_SETTING_STATUS_OK);
+  _SettingBroadcast(*_s);
+}
+static void Rx_GET_SETTING_VALUE_04(WHAT_Packet _pkt, uint8_t _index)
+{
+  if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
+  uint8_t _id = _pkt.payload[_index + 3];
+  if (_id == 0xFF)
+  {
+    for (uint8_t _i = 0; _i < _settingCount; _i++)
+      _SettingReplyValue(_pkt.sourceaddress, _settings[_i].id, _settings[_i].value, WHAT_SETTING_STATUS_OK);
+    return;
+  }
+  _Setting *_s = _SettingFind(_id);
+  if (!_s) _SettingReplyValue(_pkt.sourceaddress, _id, WHAT_SETTING_VALUE_NA, WHAT_SETTING_STATUS_UNKNOWN);
+  else _SettingReplyValue(_pkt.sourceaddress, _id, _s->value, WHAT_SETTING_STATUS_OK);
+}
+static void Rx_SET_SETTING_TEXT_03(WHAT_Packet _pkt, uint8_t _index)
+{
+  if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
+  uint8_t _id = _pkt.payload[_index + 3];
+  _Setting *_s = _SettingFind(_id);
+  uint8_t _status = WHAT_SETTING_STATUS_OK;
+  if (!_s) _status = WHAT_SETTING_STATUS_UNKNOWN;
+  else if (_s->kind != WHAT_SETTING_KIND_TEXT) _status = WHAT_SETTING_STATUS_ERROR;
+  else
+  {
+    uint8_t _n = 0;
+    uint8_t _blockLen = _pkt.payload[_index];
+    while ((_n < 24) && ((_index + 4 + _n) < (_index + _blockLen)) && _pkt.payload[_index + 4 + _n])
+      { _s->text[_n] = (char)_pkt.payload[_index + 4 + _n]; _n++; }
+    _s->text[_n] = 0;
+    if (_settingRoutine) _settingRoutine(_id, WHAT_SETTING_VALUE_NA, _s->text);
+  }
+  uint8_t _data[23]; _data[0] = _id; _data[1] = _status;
+  uint8_t _n = 0;
+  if (_s && (_s->kind == WHAT_SETTING_KIND_TEXT))
+    while ((_n < 20) && _s->text[_n]) { _data[2 + _n] = (uint8_t)_s->text[_n]; _n++; }
+  _data[2 + _n] = 0;
+  WHAT_TxAddDirected(_pkt.sourceaddress, REPLY_SETTING_TEXT_03, _data, (uint8_t)(3 + _n));
+  WHAT_TxFlush();
+}
+
 static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
 {
   // Abandon purges network-wide. Loss/replacement never sends this.
@@ -1346,6 +1571,10 @@ void WHAT_begin(void)
       {GET_IDENTITY_03, &Rx_GET_IDENTITY_03},
       {SET_WHOAMI_03, &Rx_SET_WHOAMI_03},
       {REPLY_WHOAMI_03, &Rx_REPLY_WHOAMI_03},
+      {GET_SETTING_DEFS_04, &Rx_GET_SETTING_DEFS_04},
+      {SET_SETTING_VALUE_06, &Rx_SET_SETTING_VALUE_06},
+      {GET_SETTING_VALUE_04, &Rx_GET_SETTING_VALUE_04},
+      {SET_SETTING_TEXT_03, &Rx_SET_SETTING_TEXT_03},
     };
     for (uint8_t _i = 0; _i < sizeof(_regs) / sizeof(_regs[0]); _i++)
     {
@@ -1434,6 +1663,7 @@ void Loop_WHAT(void)
   // pacing run in the app loop now (App_LinkDispatch /
   // App_LinkDumpCheck in RemoteControl), right after Loop_WHAT().
   WHAT_IdentityReplyCheck();  // IDENTITY (Dec 1, 2026): pace out abilities / whoami replies for a pending GET_IDENTITY.
+  WHAT_SettingReplyCheck();  // FA/FB defined settings (Gary, Dec 29, 2026): pace definition replies.
   WHAT_RepeatDelayCheck();  // CSMA repeat delay (Dec 17, 2026): air due repeats.
   WHAT_BirthRelayCheck();  // BIRTH ANNOUNCEMENT (Nov 30, 2026): re-transmit a heard birth down this device's subtree, once per birth.
   // SUCCESS INDICATION (Gary, Dec 10, 2026): enforce the green hold at
