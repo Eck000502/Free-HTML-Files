@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122804   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26122901   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -194,8 +194,10 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
   if ((_endpointCommand == CMD_PHYS_FET_LOW_04) &&
       (_endpointIndex >= 1) && (_endpointIndex <= NUM_OUTPUTS))   // FET_LOW 1..3.
     return ((_command <= ARRIVE_FROM_VACATION_02) ||   // Named commands: seen=100, INVERT=Turn Off.
+            (_command == SET_SETTING_VALUE_06) ||   // FB01 defined-setting value stream, channel = setting id (Gary, Dec 29, 2026).
             (WHAT_CMD_IS_FAMILY(_command) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))) &&
-           ((_command <= ARRIVE_FROM_VACATION_02) || (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR)) && (_channel >= 1) && (_channel <= 254);
+           ((_command <= ARRIVE_FROM_VACATION_02) || (_command == SET_SETTING_VALUE_06) ||
+            (WHAT_CMD_ABILITY(_command) != ABILITY_TMPTR)) && (_channel >= 1) && (_channel <= 254);
   return false;
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
