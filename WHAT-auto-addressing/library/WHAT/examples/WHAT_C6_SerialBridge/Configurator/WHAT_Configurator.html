@@ -85,7 +85,6 @@
     Live feed: <span id="feedStatus" class="bad">connecting…</span>
     <div class="row" style="margin-top:10px">
       <button id="navMainBtn">Main</button>
-      <button id="navSettingsBtn" class="secondary">Settings</button>
       <button id="navTrafficBtn" class="secondary">Traffic</button>
       <button id="showQrBtn" class="secondary">Show QR code</button>
     </div>
@@ -101,7 +100,10 @@
   <!-- ======================= MAIN: the device list ======================= -->
   <div id="viewMain">
     <div class="card" id="virtualButtonsCard">
-      <h2>Virtual Buttons</h2>
+      <div class="row" style="justify-content:space-between; margin-top:0">
+        <h2 style="margin:0">Virtual Buttons</h2>
+        <button id="navSettingsBtn" class="secondary">Settings</button>
+      </div>
       <div class="row" id="virtualButtons"></div>
       <div class="hint" id="virtualButtonsEmpty">No virtual buttons configured. Open Settings to configure one.</div>
     </div>
@@ -243,7 +245,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122901";   // Dec 29, 2026 (Gary): tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122902";   // Dec 29, 2026 (Gary): Settings button moved into Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
