@@ -73,6 +73,14 @@
   .lamp.amber { background:#f5b301; border-color:#b97e00; box-shadow:0 0 6px #f5b301; }
   .lamp.silver { background:#e8e8ec; border-color:#8a8a94; box-shadow:0 0 6px #c9c9d4; }
   #pageBuild { color:#888; font-size:12.5px; margin-top:14px; text-align:right; }
+  /* Contextual HELP (Gary, Dec 30, 2026): quick summary for the active
+     selection, deeper explanation expandable in place. */
+  #helpCard { border-color:#9db8dd; background:#f2f6fc; }
+  #helpCard details { margin-top:8px; }
+  #helpCard summary { cursor:pointer; color:#2050a0; font-weight:600; }
+  #helpDeep { margin-top:8px; line-height:1.45; }
+  #helpDeep ol, #helpDeep ul { margin:6px 0 6px 20px; padding:0; }
+  .help-topic { color:#2050a0; font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
 </style>
 </head>
 <body>
@@ -87,6 +95,7 @@
       <button id="navMainBtn">Main</button>
       <button id="navTrafficBtn" class="secondary">Traffic</button>
       <button id="showQrBtn" class="secondary">Show QR code</button>
+      <button id="helpBtn" class="secondary" aria-expanded="false">HELP</button>
     </div>
     <div id="qrPanel" style="display:none">
       <div class="hint">Point another device's camera at this code to open WHAT Configurator on the home network.</div>
@@ -97,9 +106,19 @@
     <div id="alertBanner"></div>
   </div>
 
+  <div class="card" id="helpCard" style="display:none">
+    <div class="help-topic" id="helpTopic">Help</div>
+    <h2 id="helpTitle" style="margin-top:2px">How this works</h2>
+    <div id="helpQuick"></div>
+    <details id="helpDetails">
+      <summary>Deeper explanation</summary>
+      <div id="helpDeep"></div>
+    </details>
+  </div>
+
   <!-- ======================= MAIN: the device list ======================= -->
   <div id="viewMain">
-    <div class="card" id="virtualButtonsCard">
+    <div class="card" id="virtualButtonsCard" data-help="virtual">
       <div class="row" style="margin-top:0"><button class="changeEnableBtn change-off" aria-pressed="false">Changes: OFF</button>
       <button id="navSettingsBtn" class="secondary">Settings</button></div>
       <h2>Virtual Buttons</h2>
@@ -108,7 +127,7 @@
     </div>
 
     <div class="card">
-      <h2>Devices on the network <span class="hint">(click to configure)</span></h2>
+      <h2 data-help="main">Devices on the network <span class="hint">(click to configure)</span></h2>
       <div class="row">
         <button id="censusBtn">Census — ask everyone who they are</button>
         <button id="clearBtn" data-change="1">Clear page data</button>
@@ -204,15 +223,15 @@
       </div>
     </div>
     <div class="card">
-      <h2>Inputs</h2>
+      <h2 data-help="tile">Inputs</h2>
       <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
     </div>
     <div class="card">
-      <h2>Defined Settings <span class="hint">(declared by the device app, FA/FB)</span></h2>
+      <h2 data-help="settings">Defined Settings <span class="hint">(declared by the device app, FA/FB)</span></h2>
       <div id="dvSettings"><div class="hint">Asking the device what settings it declares…</div></div>
     </div>
     <div class="card">
-      <h2>Outputs <span class="hint">(click an output to link it)</span></h2>
+      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it)</span></h2>
       <div id="dvOutputs"></div>
     </div>
   </div>
@@ -229,13 +248,13 @@
       <div id="ovLinks"><div class="hint">Asking the device for its link table…</div></div>
     </div>
     <div class="output-grid">
-      <div class="card" id="addCommandCard">
+      <div class="card" id="addCommandCard" data-help="command">
         <h2>Add Command</h2>
         <div class="hint" style="margin-bottom:8px">When the command is heard, this output does what you pick here. The value is stored in the link entry itself — the command carries none. Named commands are always available, even if none has been heard yet.</div>
         <div id="addCommandList"></div>
         <div class="hint" id="addCommandNote" style="margin-top:8px"></div>
       </div>
-      <div class="card" id="addLinkCard">
+      <div class="card" id="addLinkCard" data-help="addlink">
         <h2>Add Link</h2>
         <div class="hint" style="margin-bottom:8px">Bind this output to information available on the network. Candidates come from WHOAMI/abilities and heard traffic, filtered for this output. Binding types are app-by-app: an entry can be stored before that device's app acts on a newer family.</div>
         <div id="addLinkList"></div>
@@ -248,7 +267,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122905";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123001";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -718,11 +737,78 @@ function logLine(text, cls){
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+
+// ---- contextual HELP (Gary, Dec 30, 2026) ----------------------------------
+// Quick summary for the active view/selection; deeper explanation expands
+// in place. Topic follows navigation and clicks/focus in data-help sections,
+// so HELP explains what the user is looking at, not a fixed page.
+var HELP_TOPICS = {
+  main: { title: "Devices and listening",
+    quick: "WHAT information is broadcast, never addressed to a peer. Every device hears it; only a device whose link table says it cares will act. Configuration fills in those listening tables — it does not wire a sender to a receiver.",
+    deep: "<p>Think of each stream as an announcement: <i>“Virtual Analog 1 is now 40%.”</i> The sender does not know or care who acts on it. An output acts only when its own link entry matches that announcement.</p><p>That is why removing a link changes the receiver, not the sender: the tile keeps announcing, the output stops caring.</p>" },
+  virtual: { title: "Virtual Buttons",
+    quick: "A Virtual Button is a software tile in this page, broadcasting from the bridge address. Bind a real output to it in Add Link, then press it here or on a phone.",
+    deep: "<p>The button announces a value; outputs bound to that Virtual Output stream follow it. Nothing is sent <i>to</i> the output — the output chose to listen.</p>" },
+  tile: { title: "A tile is two things: button out, light in",
+    quick: "Tile <b>input</b> (your finger) broadcasts the tile's Virtual Analog / virtual command stream. Tile <b>output</b> (the light and number on glass) follows whatever stream the tile is bound to — normally the real output's reply, so the glass shows actual truth.",
+    deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
+  settings: { title: "Defined Settings (FA/FB)",
+    quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
+    deep: "<p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+  outputs: { title: "Outputs: click one to choose what it listens to",
+    quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
+    deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
+  addlink: { title: "Add Link: choose an announcement to obey",
+    quick: "Expand a device by WHOAMI name, then Follow the stream this output should obey. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> streams are still bindable. Follow Inverted flips the value; REMOVE deletes the entry from this output.",
+    deep: "<p><b>Analog pair recipe:</b></p><ol><li>Set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog − in Defined Settings, with their Step % values.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>On each tile, Add Link → Follow the output's <b>reply / Output State</b> stream, so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
+  command: { title: "Add Command: named announcements",
+    quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this output's link entry. Turn Off is the inverted entry under the label.",
+    deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, this output's app does not declare that it responds to named commands.</p>" },
+  device: { title: "This device",
+    quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
+    deep: "<p>Open Defined Settings to set Tile Mode / Step, then click a tile under Outputs to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
+  config: { title: "Settings and Virtual Outputs",
+    quick: "Configure Virtual Buttons and Virtual Outputs here. Changes must be ON to edit; Stop always works. Settings and button definitions are bridge-shared, so phone and desktop agree.",
+    deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
+  traffic: { title: "Traffic",
+    quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines are repeats for children, not new commands.",
+    deep: "<p>Use Traffic to witness a binding: press a tile and look for its Virtual Analog block, then the output's reply block changing to match.</p>" }
+};
+var helpTopic = "main";
+function renderHelp(){
+  var t = HELP_TOPICS[helpTopic] || HELP_TOPICS.main;
+  document.getElementById("helpTopic").textContent = "Help — " + helpTopic;
+  document.getElementById("helpTitle").textContent = t.title;
+  document.getElementById("helpQuick").innerHTML = t.quick;
+  document.getElementById("helpDeep").innerHTML = t.deep;
+}
+function setHelpTopic(topic){
+  if (!HELP_TOPICS[topic] || topic === helpTopic) { if (HELP_TOPICS[topic]) renderHelp(); return; }
+  helpTopic = topic;
+  renderHelp();
+}
+document.getElementById("helpBtn").addEventListener("click", function(){
+  var card = document.getElementById("helpCard");
+  var open = card.style.display === "none";
+  card.style.display = open ? "" : "none";
+  this.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) renderHelp();
+});
+document.addEventListener("click", function(e){
+  var el = e.target && e.target.closest ? e.target.closest("[data-help]") : null;
+  if (el) setHelpTopic(el.getAttribute("data-help"));
+});
+document.addEventListener("focusin", function(e){
+  var el = e.target && e.target.closest ? e.target.closest("[data-help]") : null;
+  if (el) setHelpTopic(el.getAttribute("data-help"));
+});
+
 // ---- navigation --------------------------------------------------------------
 var view = { name: "main", addr: null, output: null, outputCmd: null, outputKind: null };   // output = endpoint-index, outputCmd = endpoint-command
 var tempUnit = "F";
 function show(name){
   view.name = name;
+  setHelpTopic(name === "device" ? "device" : name === "output" ? "addlink" : name === "settings" ? "config" : name);
   document.getElementById("viewMain").style.display = name === "main" ? "" : "none";
   document.getElementById("viewSettings").style.display = name === "settings" ? "" : "none";
   document.getElementById("viewTraffic").style.display = name === "traffic" ? "" : "none";
