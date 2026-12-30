@@ -267,7 +267,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123001";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123002";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -308,7 +308,7 @@ var COMMAND_NAMES = {
   0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02",
   0x0004:"EVERYONELEAVING_02", 0x0005:"ALL_AWAY_X_HOURS_03", 0x0006:"ALL_AWAY_X_DAYS_03",
   0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02",
-  0xFA01:"GET_SETTING_DEFS_04", 0xFA02:"REPLY_SETTING_DEF_03", 0xFA03:"REPLY_SETTING_TEXT_03", 0xFA04:"REPLY_SETTING_DEFS_END_05",
+  0xFA01:"GET_SETTING_DEFS_04", 0xFA02:"REPLY_SETTING_DEF_03", 0xFA03:"REPLY_SETTING_DEF_TEXT_03", 0xFA04:"REPLY_SETTING_DEFS_END_05",
   0xFB01:"SET_SETTING_VALUE_06", 0xFB02:"GET_SETTING_VALUE_04", 0xFB03:"REPLY_SETTING_VALUE_07", 0xFB04:"SET_SETTING_TEXT_03", 0xFB05:"REPLY_SETTING_TEXT_03"};
 // The named household commands (Gary's Add Command screen): basic on/offs, no value of their own.
 var NAMED_COMMANDS = [
@@ -329,7 +329,7 @@ var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SE
             RPLY_PHYS_TMPTR:0x0080, RPLY_PHYS_AI:0x0081, RPLY_PHYS_DI:0x0082, RPLY_PHYS_DO:0x0083, RPLY_PHYS_LED:0x0084, RPLY_PHYS_RGB:0x0085,
             RPLY_PHYS_FET_LOW:0x0086, RPLY_PHYS_FET_HI:0x0087, RPLY_PHYS_TRIAC:0x0088, RPLY_PHYS_PWM:0x0089, RPLY_PHYS_DISP:0x008A,
             CMD_VIRT_TMPTR:0x00A0, CMD_VIRT_AI:0x00A1, CMD_VIRT_DI:0x00A2, CMD_VIRT_DO:0x00A3, CMD_VIRT_LED:0x00A4, CMD_VIRT_RGB:0x00A5,
-            GET_SETTING_DEFS:0xFA01, REPLY_SETTING_DEF:0xFA02, REPLY_SETTING_TEXT:0xFA03, REPLY_SETTING_DEFS_END:0xFA04,
+            GET_SETTING_DEFS:0xFA01, REPLY_SETTING_DEF:0xFA02, REPLY_SETTING_DEF_TEXT:0xFA03, REPLY_SETTING_DEFS_END:0xFA04,
             SET_SETTING_VALUE:0xFB01, GET_SETTING_VALUE:0xFB02, REPLY_SETTING_VALUE:0xFB03, SET_SETTING_TEXT:0xFB04, REPLY_SETTING_TEXT:0xFB05,
             CMD_VIRT_FET_LOW:0x00A6, CMD_VIRT_FET_HI:0x00A7, CMD_VIRT_TRIAC:0x00A8, CMD_VIRT_PWM:0x00A9, CMD_VIRT_DISP:0x00AA,
             RPLY_VIRT_TMPTR:0x00B0, RPLY_VIRT_AI:0x00B1, RPLY_VIRT_DI:0x00B2, RPLY_VIRT_DO:0x00B3, RPLY_VIRT_LED:0x00B4, RPLY_VIRT_RGB:0x00B5,
@@ -419,7 +419,7 @@ function nodeRec(addr){
     linkReadProbed: new Set(), linkRepairQueue: [], linkRepairCurrent: null,
     linkRepairRetries: 0, linkReadOldFirmware: false,
     pwmIn: {}, aiVolts: {}, digIn: {}, tempF: null, streams: new Map(), alerts: {},
-    settings: new Map(), settingsAskedAt: 0, settingsDone: false, settingsTotal: null });
+    settings: new Map(), settingsAskedAt: 0, settingsLastAt: 0, settingsDone: false, settingsTotal: null });
   return nodes.get(addr);
 }
 // Purge a resolved/abandoned address (Gary, Dec 26, 2026): the
@@ -657,15 +657,16 @@ function handleTap(src, dst, pan, rssi, payload){
       st.max = data[5] | (data[6] << 8); if (st.max > 32767) st.max -= 65536;
       st.step = data[7] | (data[8] << 8); if (st.step > 32767) st.step -= 65536;
       st.value = data[9] | (data[10] << 8); if (st.value > 32767) st.value -= 65536;
-      rec.settings.set(sid, st);
-    } else if (mid === MID.REPLY_SETTING_TEXT && data.length >= 3){
+      rec.settings.set(sid, st); rec.settingsLastAt = Date.now();
+    } else if (mid === MID.REPLY_SETTING_DEF_TEXT && data.length >= 3){
       var tid = data[0], part = data[1], txt = "";
       for (var ti2 = 2; ti2 < data.length && data[ti2] !== 0; ti2++) txt += String.fromCharCode(data[ti2]);
       var tst = rec.settings.get(tid) || { id: tid, name: "", choices: [], text: "", status: null };
       if (part === 0) tst.name = txt;
       else if (part === 1) tst.name = (tst.name || "") + txt;
+      else if (part === 2) { tst.text = txt; tst.status = 0; }   // current text value (Dec 30, 2026)
       else if (part >= 16) tst.choices[part - 16] = txt;
-      rec.settings.set(tid, tst);
+      rec.settings.set(tid, tst); rec.settingsLastAt = Date.now();
     } else if (mid === MID.REPLY_SETTING_DEFS_END && data.length >= 2){
       rec.settingsTotal = data[0]; rec.settingsDone = true;
     } else if (mid === MID.SET_SETTING_VALUE && data.length >= 3){
@@ -754,7 +755,7 @@ var HELP_TOPICS = {
     deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+    deep: "<p>Tile Name (text, empty = WHOAMI default), Tile Value format (Auto / Percent / Raw / On-Off / Hidden), and Tile Unit suffix (text appended in Auto/Raw) are defined settings too — name the tile and shape its number here, no reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
   outputs: { title: "Outputs: click one to choose what it listens to",
     quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
     deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
@@ -937,7 +938,7 @@ document.getElementById("alertBanner").addEventListener("click", function(e){
 var settingDirty = {};   // "addr:id" -> typed value, repaint must not eat edits
 function askSettingDefs(addr){
   var rec = nodeRec(addr);
-  rec.settingsAskedAt = Date.now();
+  rec.settingsAskedAt = Date.now(); rec.settingsLastAt = Date.now();
   sendMsg(a4(addr), buildPayload(MID.GET_SETTING_DEFS, [0]));
 }
 function settingValueText(st){
@@ -950,7 +951,9 @@ function settingValueText(st){
 }
 function renderSettings(rec){
   var host = document.getElementById("dvSettings"); if (!host) return;
-  if (!rec.settingsDone && Date.now() - rec.settingsAskedAt > 5000) askSettingDefs(rec.addr);
+  // Re-ask only on silence: 40 tile settings pace out over ~7 s, and
+  // re-asking mid-stream restarts the reply from zero (Dec 30, 2026).
+  if (!rec.settingsDone && Date.now() - Math.max(rec.settingsAskedAt, rec.settingsLastAt || 0) > 5000) askSettingDefs(rec.addr);
   var list = Array.from(rec.settings.values()).sort(function(a, b){ return a.id - b.id; });
   if (!list.length){
     host.innerHTML = '<div class="hint">' + (rec.settingsDone
