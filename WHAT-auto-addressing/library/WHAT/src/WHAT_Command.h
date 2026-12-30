@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122901   // Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26122902   // Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -65,11 +65,70 @@
 // TOC Join responses from the network
 // TOC Return proof commands
 // TOC Identity commands
+
+// TOC FA/FB defined settings
+// FA/FB DEFINED SETTINGS (Gary, Dec 29, 2026): an app declares its own
+// configurable settings; the configurator asks, renders generic
+// controls, and sets values - no library/configurator change per app
+// feature (the anti-Proprietary-B: the definition travels with the
+// device, CANopen-dictionary style at WHAT size). FA = definition
+// page, FB = defined commands in use. FE stays proprietary.
+// Kinds: 0 toggle (0/1), 1 step-value (int16 min/max/step, J1939
+// resolution-style), 2 choice-list (value = choice index), 3 text
+// (max 20 chars on the wire). Name max 24 chars; choice labels
+// max 20 chars on the wire (one text part per packet - a 32-byte
+// payload with the 5-byte rolling counter reserved cannot carry a
+// name plus choices in one block).
+// NA/ERROR sentinels (J1939 style): value 0x7FFF = not available,
+// 0x7FFE = error. A set carrying a sentinel is rejected, never
+// stored. Status byte: 0 ok, 1 not available, 2 error/rejected,
+// 3 unknown setting id.
+// Wire (block = [len][FA/FB][nn][data...], suffix = total bytes):
+//  FA01 GET_SETTING_DEFS_04 directed, data: startId (0 = all,
+//       1-254 = that one, 0xFF = count/end only). Ask once before
+//       displaying; replies paced one block per 40 ms.
+//  FA02 REPLY_SETTING_DEF_03 variable, data: id, kind, choiceCount,
+//       min int16 LE, max int16 LE, step int16 LE, value int16 LE.
+//       Header only; name/choice text follows in FA03 parts.
+//  FA03 REPLY_SETTING_TEXT_03 variable, data: id, part, text + 0.
+//       part 0/1 = name chunks 0/1 (20 chars each, name cap 24);
+//       part 16+i = choice label i.
+//  FA04 REPLY_SETTING_DEFS_END_05 data: totalCount, nextId
+//       (0xFF = done; slice 1 always sends all, nextId 0xFF).
+//  FB01 SET_SETTING_VALUE_06 data: id (= channel), value int16 LE.
+//       DIRECTED = set this setting. BROADCAST = value stream:
+//       bindable in a link entry as stream-command FB01,
+//       channel = setting id; receiver gates on its link table.
+//  FB02 GET_SETTING_VALUE_04 directed, data: id (0xFF = all).
+//  FB03 REPLY_SETTING_VALUE_07 data: id, value int16 LE, status.
+//  FB04 SET_SETTING_TEXT_03 variable directed, data: id, text + 0.
+//  FB05 REPLY_SETTING_TEXT_03 variable, data: id, status, text + 0.
+#define GET_SETTING_DEFS_04       0xFA01
+#define REPLY_SETTING_DEF_03      0xFA02
+#define REPLY_SETTING_TEXT_03     0xFA03
+#define REPLY_SETTING_DEFS_END_05 0xFA04
+#define SET_SETTING_VALUE_06      0xFB01
+#define GET_SETTING_VALUE_04      0xFB02
+#define REPLY_SETTING_VALUE_07    0xFB03
+#define SET_SETTING_TEXT_03       0xFB04
+#define REPLY_SETTING_TEXT_03     0xFB05
+#define WHAT_SETTING_KIND_TOGGLE 0
+#define WHAT_SETTING_KIND_STEP   1
+#define WHAT_SETTING_KIND_CHOICE 2
+#define WHAT_SETTING_KIND_TEXT   3
+#define WHAT_SETTING_VALUE_NA    0x7FFF  // Not available (J1939 style).
+#define WHAT_SETTING_VALUE_ERROR 0x7FFE  // Error (J1939 style).
+#define WHAT_SETTING_STATUS_OK      0
+#define WHAT_SETTING_STATUS_NA      1
+#define WHAT_SETTING_STATUS_ERROR   2
+#define WHAT_SETTING_STATUS_UNKNOWN 3
+
 // TOC Ability dictionary
 // TOC Network and communications requests
 // TOC Replies
 // TOC Full link commands
 // TOC Page F1 security commands
+// TOC FA/FB defined settings
 // ***************************
 
 //#include "z_WHAT_Command.h"
@@ -330,7 +389,10 @@
 #define SET_ALERT_08                0xF270
 #define ALERT_STATE_08              0xF272
 #define DISMISS_ALERT_05            0xF274
-#define SET_TILE_MODE_06            0xF276   // directed (Gary Dec 29, 2026): tile 0-based, mode (0 digital toggle, 1 analog +, 2 analog -, 3 tap +/hold -), step percent 1..100. Display persists in NVS.
+// SET_TILE_MODE F276 RETIRED Dec 29, 2026 (Gary): tile mode/step are
+// display-app behavior, not library vocabulary - they migrated to
+// FA/FB defined settings below. No handler remains; old configurators
+// sending F276 are ignored. Do not reuse F276 casually.
 
 // TOC Ability dictionary
 // The shared vocabulary of what a node can have, in the command families' own order.
