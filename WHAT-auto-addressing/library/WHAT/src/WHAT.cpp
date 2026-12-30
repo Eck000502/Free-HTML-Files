@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26122806   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26122901   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -1047,7 +1047,18 @@ static void Rx_SET_LINK_ENTRY_0C(WHAT_Packet _pkt, uint8_t _index)
     Serial.println(F(" stream-command truncated escape - rejected"));
     return;
   }
-  if (!_LinkEntryValid(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags)) return;
+  if (!_LinkEntryValid(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags))
+  { // Never silent (Gary, Dec 29, 2026 FB01 bench catch): a rejected
+    // SET looked like a configurator failure. Name the entry/stream.
+    Serial.print(F("LinkTbl: SET entry ")); Serial.print(_entry);
+    Serial.print(F(" ep ")); Serial.print(_endpointCommand, HEX);
+    Serial.print(F("/")); Serial.print(_endpointIndex);
+    Serial.print(F(" src ")); Serial.print(_source, HEX);
+    Serial.print(F(" cmd ")); Serial.print(_command, HEX);
+    Serial.print(F(" ch ")); Serial.print(_channel);
+    Serial.println(F(" rejected by validation"));
+    return;
+  }
   WHAT_LinkEntry& _e = _linkEntries[_entry];
   _e.endpointCommand = _endpointCommand; _e.endpointIndex = _endpointIndex;
   _e.source = _source; _e.command = _command;
