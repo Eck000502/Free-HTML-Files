@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26122903   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26122904   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -519,7 +519,8 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
   // command or reply (7x/8x/Ax/Bx): percent/state, tmptr, RGB, AI.
   if ((_endpointCommand == CMD_VIRT_DISP_04) &&
       (_endpointIndex >= 1) && (_endpointIndex <= TILE_PAGES * 4)) {
-    return WHAT_CMD_IS_FAMILY(_command) || (_command <= ARRIVE_FROM_VACATION_02);   // Tiles may respond to named commands.
+    return WHAT_CMD_IS_FAMILY(_command) || (_command <= ARRIVE_FROM_VACATION_02) ||
+           (_command == SET_SETTING_VALUE_06);   // Named commands; FB01 defined-setting value stream, channel = setting id (Gary, Dec 29, 2026).
   }
   return false;
 }
