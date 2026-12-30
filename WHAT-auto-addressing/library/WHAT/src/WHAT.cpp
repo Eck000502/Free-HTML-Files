@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26122901   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123001   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -866,7 +866,7 @@ static void _SettingReplyValue(uint16_t _to, uint8_t _id, int16_t _value, uint8_
 // identity/link replies, so asking never bursts the air.
 static struct {
   bool active; uint16_t to; uint8_t onlyId; uint8_t index;
-  uint8_t phase;   // 0 header, 1 name chunk0, 2 name chunk1, 3 choices, 4 end
+  uint8_t phase;   // 0 header, 1 name chunk0, 2 name chunk1, 3 choices, 4 current text (text kind)
   uint8_t choice; unsigned long nextAt;
 } _settingReply = { false, 0xFFFF, 0, 0, 0, 0, 0 };
 static void _SettingSendTextPart(uint16_t _to, uint8_t _id, uint8_t _part, const char *_text, uint8_t _offset)
@@ -875,7 +875,7 @@ static void _SettingSendTextPart(uint16_t _to, uint8_t _id, uint8_t _part, const
   uint8_t _n = 0;
   if (_text) while ((_n < 20) && _text[_offset + _n]) { _data[2 + _n] = (uint8_t)_text[_offset + _n]; _n++; }
   _data[2 + _n] = 0;
-  WHAT_TxAddDirected(_to, REPLY_SETTING_TEXT_03, _data, (uint8_t)(3 + _n));
+  WHAT_TxAddDirected(_to, REPLY_SETTING_DEF_TEXT_03, _data, (uint8_t)(3 + _n));
   WHAT_TxFlush();
 }
 static void WHAT_SettingReplyCheck(void)
@@ -916,7 +916,14 @@ static void WHAT_SettingReplyCheck(void)
                              _s.choices ? _s.choices[_c] : "", 0);
         return;
       }
-      _settingReply.index++; _settingReply.phase = 0; continue;
+      _settingReply.phase = 4; continue;
+    }
+    if (_settingReply.phase == 4)
+    {
+      _settingReply.index++; _settingReply.phase = 0;
+      if (_s.kind == WHAT_SETTING_KIND_TEXT)
+        { _SettingSendTextPart(_settingReply.to, _s.id, 2, _s.text, 0); return; }
+      continue;
     }
   }
   uint8_t _data[2] = { _settingCount, 0xFF };
