@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26122902   // Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26123001   // Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -90,8 +90,9 @@
 //  FA02 REPLY_SETTING_DEF_03 variable, data: id, kind, choiceCount,
 //       min int16 LE, max int16 LE, step int16 LE, value int16 LE.
 //       Header only; name/choice text follows in FA03 parts.
-//  FA03 REPLY_SETTING_TEXT_03 variable, data: id, part, text + 0.
+//  FA03 REPLY_SETTING_DEF_TEXT_03 variable, data: id, part, text + 0.
 //       part 0/1 = name chunks 0/1 (20 chars each, name cap 24);
+//       part 2 = current text value (text kind only, Dec 30, 2026);
 //       part 16+i = choice label i.
 //  FA04 REPLY_SETTING_DEFS_END_05 data: totalCount, nextId
 //       (0xFF = done; slice 1 always sends all, nextId 0xFF).
@@ -105,7 +106,7 @@
 //  FB05 REPLY_SETTING_TEXT_03 variable, data: id, status, text + 0.
 #define GET_SETTING_DEFS_04       0xFA01
 #define REPLY_SETTING_DEF_03      0xFA02
-#define REPLY_SETTING_TEXT_03     0xFA03
+#define REPLY_SETTING_DEF_TEXT_03 0xFA03
 #define REPLY_SETTING_DEFS_END_05 0xFA04
 #define SET_SETTING_VALUE_06      0xFB01
 #define GET_SETTING_VALUE_04      0xFB02
