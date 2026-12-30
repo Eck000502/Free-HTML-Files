@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26122902   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26122903   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -52,6 +52,13 @@
 #include <WHAT.h>
 #include <WHAT_Command.h>
 #include <Preferences.h>   // alert thresholds persist (Gary, Dec 25, 2026)
+
+// Forward declarations (Dec 29, 2026 compile fix): Arduino inserts
+// auto-prototypes after the includes, before struct Tile exists, so
+// tileSyncFeedback(Tile &) failed to compile. Declare Tile (and, on
+// TouchMini, readTouch used by Loop_AnalogHold) up front.
+struct Tile;
+bool readTouch(int &mx, int &my, bool quiet);
 
 // TOC Pin assignments
 // Genuine Touch-LCD-1.47 (JD9853 panel, AXS5106L touch), proven
@@ -496,7 +503,7 @@ void btn_TilePress(int tileIndex) {
   // (Dec 28, 2026 redesign; was a physical PWM command); outputs
   // gate on their link tables (adopt entry for feedback-bound).
   Tile &t = tiles[tileIndex];
-  // TOC Analog tiles
+// TOC Analog tiles
   // Gary Dec 29, 2026: mode 0 digital opposite-of-actual; 1/2 step
   // +/- by stepPercent from actual, rapid presses accumulate from
   // commanded (pending) value; mode 3 tap + (hold - on TouchMini).
