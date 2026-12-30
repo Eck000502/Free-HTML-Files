@@ -244,7 +244,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26122903";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26122904";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -802,7 +802,7 @@ document.getElementById("alertBanner").addEventListener("click", function(e){
 function renderDevice(){
   if (view.addr === null) return;
   var _ae = document.activeElement;
-  if (_ae && (_ae.id.indexOf("alertHi") === 0 || _ae.id.indexOf("alertLo") === 0)) return;  // typing: do not repaint under the user
+  if (_ae && /^(alertHi|alertLo|tileMode|tileStep)/.test(_ae.id || "")) return;  // typing/selecting: do not repaint under the user (tile mode dropdown, Gary Dec 29, 2026)
   var rec = nodeRec(view.addr);
   document.getElementById("dvTitle").textContent = rec.name || "WHAT device";
   document.getElementById("dvAddr").textContent = a4(rec.addr);
@@ -870,8 +870,8 @@ function renderDevice(){
         'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + hiVal + '"> ' +
         '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
         '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
-      var tmMode = cfg.tileMode === undefined ? 0 : cfg.tileMode;
-      var tmStep = cfg.tileStep === undefined ? 10 : cfg.tileStep;
+      var tmMode = dirty && dirty.tileMode !== undefined ? dirty.tileMode : (cfg.tileMode === undefined ? 0 : cfg.tileMode);
+      var tmStep = dirty && dirty.tileStep !== undefined ? dirty.tileStep : (cfg.tileStep === undefined ? 10 : cfg.tileStep);
       alertRow += '<div class="iorow"><span>Tile mode ' + esc(o.label) + '</span><span>' +
         '<select id="tileMode' + tileIdx + '">' +
         '<option value="0"' + (tmMode==0?' selected':'') + '>Digital toggle</option>' +
@@ -914,10 +914,18 @@ document.getElementById("dvLost").addEventListener("click", function(e){
 });
 document.getElementById("dvOutputs").addEventListener("input", function(e){
   if (view.addr === null) return;
-  var m = /^(alertHi|alertLo)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  var m = /^(alertHi|alertLo|tileMode|tileStep)(\d+)$/.exec(e.target.id || ""); if (!m) return;
   var key = view.addr + ":" + m[2];
   if (!alertDirty[key]) alertDirty[key] = {};
-  alertDirty[key][m[1] === "alertHi" ? "hi" : "lo"] = e.target.value;
+  var field = { alertHi: "hi", alertLo: "lo", tileMode: "tileMode", tileStep: "tileStep" }[m[1]];
+  alertDirty[key][field] = m[1] === "tileMode" ? parseInt(e.target.value, 10) : e.target.value;
+});
+document.getElementById("dvOutputs").addEventListener("change", function(e){
+  if (view.addr === null) return;
+  var m = /^(tileMode|tileStep)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  var key = view.addr + ":" + m[2];
+  if (!alertDirty[key]) alertDirty[key] = {};
+  alertDirty[key][m[1]] = m[1] === "tileMode" ? parseInt(e.target.value, 10) : e.target.value;
 });
 document.getElementById("dvOutputs").addEventListener("click", function(e){
   var tmbtn = e.target.closest("button[data-tilemode-set]");
@@ -937,7 +945,10 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
       savedTm[view.addr + ":" + tmi] = prevTm;
       alertCfgSaveAll(savedTm);
     } catch(err){}
+    var tmKey = view.addr + ":" + tmi;
+    if (alertDirty[tmKey]){ delete alertDirty[tmKey].tileMode; delete alertDirty[tmKey].tileStep; }
     showMsg("Tile mode set for tile " + (tmi + 1) + ": mode " + mode + " step " + step + "% (stored on display)");
+    render();
     return;
   }
   var rbtn = e.target.closest("button[data-alert-remove]");
@@ -949,7 +960,7 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     delete alertDirty[view.addr + ":" + rti];
     try {
       var savedR = alertCfgAll();
-      savedR[view.addr + ":" + rti] = { hi: "", lo: "" };
+      var prevR = savedR[view.addr + ":" + rti] || {}; prevR.hi = ""; prevR.lo = ""; savedR[view.addr + ":" + rti] = prevR;
       alertCfgSaveAll(savedR);
     } catch(err){}
     showMsg("Alert removed for tile " + (rti + 1) + " (hi/lo -1 sent).");
@@ -970,7 +981,7 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     sendMsg(a4(view.addr), [9, 8, 0xF2, 0x70, ti, hi & 0xFF, (hi >> 8) & 0xFF, lo & 0xFF, (lo >> 8) & 0xFF]);
     try {
       var saved = alertCfgAll();
-      saved[view.addr + ":" + ti] = { hi: hiEl.value, lo: loEl.value };
+      var prevA = saved[view.addr + ":" + ti] || {}; prevA.hi = hiEl.value; prevA.lo = loEl.value; saved[view.addr + ":" + ti] = prevA;
       alertCfgSaveAll(saved);
     } catch(err){}
     showMsg("Alert set for tile " + (ti + 1) + ": hi " + hi + " lo " + lo + " (stored on display)");
