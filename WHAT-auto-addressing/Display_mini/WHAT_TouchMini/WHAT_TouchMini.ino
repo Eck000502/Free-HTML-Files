@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123104   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123105   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -352,6 +352,11 @@ bool anyAlertActive(void){
   return false;
 }
 void Show_alerts(void){
+  // Alert text larger + scrolling like tile names (Gary, Dec 31,
+  // 2026): size 3 (was 2), 13 chars visible beside the arrows,
+  // 4 rows; a longer line holds 4 s, scrolls 350 ms/char, holds
+  // 1 s at the end, then returns - same cycle as tile line 1.
+  // The Loop name-scroll repaint drives the motion.
   gfx->fillScreen(0xF800);   // red alert screen (deck)
   gfx->setTextColor(0xFFFF); gfx->setTextWrap(false);
   gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
@@ -359,21 +364,35 @@ void Show_alerts(void){
   for (int i=0;i<TILE_PAGES*4;i++){ if(tiles[i].hiLatched)total++; if(tiles[i].loLatched)total++; }
   if (alertHighlight >= total) alertHighlight = total ? total-1 : 0;
   if (alertHighlight < alertWindowStart) alertWindowStart = alertHighlight;
-  if (alertHighlight > alertWindowStart + 4) alertWindowStart = alertHighlight - 4;
+  if (alertHighlight > alertWindowStart + 3) alertWindowStart = alertHighlight - 3;
   int row=0, shown=0;
   for (int i=0;i<TILE_PAGES*4 && shown<15;i++){
     for(int dir=0;dir<2 && shown<15;dir++){
       Tile &t=tiles[i];
       bool latched = dir? t.loLatched : t.hiLatched;
       if(!latched) continue;
-      if (shown >= alertWindowStart && row < 5) {
+      if (shown >= alertWindowStart && row < 4) {
         bool active = dir? t.loActive : t.hiActive;
-        int y=44+row*24;
-        if (shown==alertHighlight) gfx->fillRect(2,y-2,246,22,0xFFFF);
+        int y=42+row*32;
+        if (shown==alertHighlight) gfx->fillRect(2,y-3,246,30,0xFFFF);
         gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
-        gfx->setTextSize(2); gfx->setCursor(8,y);
-        gfx->printf("%s %s %s %s", t.customName[0] ? t.customName : t.name, t.sub, dir?"LOW":"HIGH", t.value);
-        if (!active) gfx->print(" (clear)");
+        gfx->setTextSize(3); gfx->setCursor(8,y);
+        char line[72];
+        snprintf(line,sizeof(line),"%s %s %s %s%s",
+                 t.customName[0] ? t.customName : t.name,
+                 t.line2Text[0] ? t.line2Text : t.sub,
+                 dir?"LOW":"HIGH", t.value, active?"":" (clear)");
+        int len=(int)strlen(line), offset=0;
+        if (len > 13) {
+          int span=len-13;
+          unsigned long cycle=5000UL+(unsigned long)span*350UL;
+          unsigned long ph=millis()%cycle;
+          if (ph>=4000UL && ph<4000UL+(unsigned long)span*350UL)
+            offset=1+(int)((ph-4000UL)/350UL);
+          else if (ph>=4000UL+(unsigned long)span*350UL)
+            offset=span;
+        }
+        for (int c=0;c<13 && line[offset+c];c++) gfx->write((uint8_t)line[offset+c]);
         row++;
       }
       shown++;
@@ -1460,7 +1479,8 @@ void loop() {
   static unsigned long _scrollMs = 0;
   if (screenOn && now - _scrollMs > 350) {
     _scrollMs = now;
-    for (int i = 0; i < 4 && !serviceActive; i++) {
+    if (anyAlertLatched()) Show_alerts();   // alert lines scroll like tile names (Gary, Dec 31, 2026)
+    else for (int i = 0; i < 4 && !serviceActive; i++) {
       Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
       if (strlen(t.customName[0] ? t.customName : t.name) > 9) Show_tile(i);
     }
