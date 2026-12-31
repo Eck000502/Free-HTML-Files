@@ -18,7 +18,7 @@ with the known regression traps scored explicitly.
 | Library `WHAT.cpp` (`WHAT_NETWORK_VERSION`) | 26123103 | Source / identity readback |
 | `WHAT_Command.h` | 26123103 | Source |
 | `WHAT_FullLink.h` | 26123101 | Source |
-| Configurator page (`PAGE_BUILD`) | 26123109 | Page footer — **footer, not the repo file** |
+| Configurator page (`PAGE_BUILD`) | 26123110 | Page footer — **footer, not the repo file** |
 
 Newer stamps are fine: record what you actually have in §1 and test behavior.
 A stamp *older* than baseline, or Touch and Configurator from different
@@ -54,20 +54,20 @@ generations of a paired change, is a stop-and-fix before scoring anything else.
 - Keep-address signed release and orphan-reparenting origination: unbuilt; subtree not migrated on re-address.
 - Ability count 15+ on real device: no bench device declares it yet.
 - Named-command expiry: none by design for now; latch until opposite.
-- Ratio / precision percent for analog: discussed, not built. Physical AI is float volts; percent is convenience.
+- Ratio / precision percent: discussed, not built. Physical AI is float volts; percent is convenience.
 - True steady-voltage analog **output**: no AO ability/output in current apps (see terminology below).
 - Amber indication on configurator, COM9-style mostly-green linger, yellow lamp looking green: filed warts; log if seen.
 - Dec 27 join anomaly: data point, not explained; capture offers/adoption if recurs.
 
-### Terminology — analog is not PWM (Gary, Dec 31)
+### Terminology — analog is not PWM
 - **Analog** means a steady voltage, nominally 0–5 V or 0–supply. Physical AI broadcasts float volts. Test analog by monitoring a steady voltage / device-created analog value in volts; do not call a duty cycle analog voltage.
-- **PWM** means a switched waveform whose duty percent is the value. Tile Analog +/− modes and Virtual Analog percent are percent commands; when bound to FET/PWM they render PWM duty at the pin. Section 8 is therefore PWM testing.
+- **PWM** means a switched waveform whose duty percent is the value. Percent tile modes are **PWM + / PWM −** and the tile percent stream is **Virtual PWM** in the configurator. Do not call percent controls analog controls.
 - **Software implication:** no software change is needed to test existing PWM duty or monitor existing AI volts. A true steady 0–5 V analog output would need new hardware (DAC or filtered PWM + buffer) and software: a new AO ability/command family or an app-declared defined-setting/output, rendering, reply/output-state, configurator candidate labeling, and tile percent-to-volts mapping. Do not score absence of AO as a failure in this regime.
 
 ### Bench hardware limits and execution order
-- Gary does not have enough hardware to create actual signal inputs for every DI/AI/TMPTR channel. Do not require injected inputs. Monitor device-created outputs, broadcasts, replies, glass, scope/LED, and configurator readback. Floating/unconnected inputs are observations, not passes.
-- **Start every unit from preemie.** No section assumes a pre-existing network.
-- Execution order: §1 setup/preemie → §2A configurator verification → §3 join (bridge preemie first) → §4 abandon/replace → §5 link table → §7 Touch tiles + §11 display → §8 PWM via virtual controls → §9 naming → §10 alerts → §6 Range IO → §12–§19. Section numbers/row IDs stay stable for defect references; order above governs.
+- If the tester does not have the ability to create the needed signals, that test should be skipped.
+- **Start every unit from preemie.** No section assumes a pre-existing network, and the configurator is not used until §5.
+- Execution order: §1 single Range preemie → §2 second Range, founding, timeouts, connection matrix → §3 abandon / Amber / Replace with the same two units, serial commands only → §4 Bridge join → §5 configurator verification and virtual controls commanding the first two units independently → complex testing (§5B/§5A onward: link table, Touch/display, PWM pair, naming, alerts, Range IO, FA/FB, named, Bridge/virtual/HELP, persistence, range/repeat, security, regressions, soak). Later section numbers/row IDs stay stable for defect references; this order governs.
 
 - Destructive rows (abandon, replace, clear-lost, factory rename erase) say so.
   Do them in regime order; later sections assume the network §3–§4 leave behind.
@@ -89,106 +89,150 @@ generations of a paired change, is a stop-and-fix before scoring anything else.
 
 ---
 
-## 1. Setup prerequisites, versions, census
+## Preflight — before testing (not scored)
+
+- Arduino board selection on every unit: ESP32C6 Dev Module, **USB CDC Enabled**. Do not switch board selection to make a build fit.
+- Flash from the pulled repo; compile baseline first, then the new build. Record app/library stamps from boot banners in the run header. Library base stamp comes from banner/census, not the app stamp.
+- Instruments: serial terminal/log capture for each COM port, stopwatch, scope or LED+resistor for FET duty. Second browser/phone is for §5 onward.
+- Make **every** unit preemie before §1 (Range ×2, Bridge, Touch). WHOAMI may survive; network state, address, and link expectations do not. Power nothing except as each section directs.
+
+## 1. Single preemie — one Range unit alone
+
+*Flash one unit as Range. It is the only WHAT unit powered. No configurator.*
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 1.1 | Confirm Arduino board selection on every unit before flashing | ESP32C6 Dev Module, **USB CDC Enabled**, esp32 package 3.3.x. Board selection was not switched to make a build fit |
-| ☐P ☐F | 1.2 | Flash Touch, each Range, and Bridge from the pulled repo; compile baseline first, then the new build | Each compiles clean; no twin-folder doubt — the folder line in the IDE matches the repo path you pulled |
-| ☐P ☐F | 1.3 | After any Configurator HTML change: close exe → run `build_exe.bat` in `WHAT_C6_SerialBridge/Configurator/` → run fresh `dist\WHAT_Configurator.exe` → reload page | Footer shows the new PAGE_BUILD (baseline 26123109 or newer). Virtual Output broadcasts stop across the restart and the bridge reconnects — that interruption is expected, not a fault |
-| ☐P ☐F | 1.4 | Force the bridge port from the dist folder, e.g. `.\WHAT_Configurator.exe --port COM7` | Configurator connects to the intended bridge unit, not whichever COM port enumerated first |
-| ☐P ☐F | 1.5 | Record every stamp from boot banners / census / footer into the run header | Library base stamp read from banner/census (not app stamp); Touch, Range, Bridge, Configurator stamps all ≥ baseline or the shortfall is logged as a defect before proceeding |
-| ☐P ☐F | 1.6 | Power the full bench: founder Range, second Range, Touch, Bridge | Each unit boots without hanging on serial (native USB CDC, prints drop rather than stall); Touch glass paints; no unit sits in a reboot loop |
-| ☐P ☐F | 1.7 | Open Configurator, run Census | Every powered member appears with address, WHOAMI, abilities, live RSSI; the bridge itself gets no device card (it never hears itself) |
-| ☐P ☐F | 1.8 | Verify addresses by census, not from memory | Run header addresses match census exactly; any address that moved since last session is noted, and old link expectations are re-derived from readback, not assumed |
-| ☐P ☐F | 1.9 | Open each device view once | Abilities match the app: Range = TMPTR 1, AI 3, DI 3, DO 3, LED, RGB 1, FET_LOW 3, FET_HI 0, TRIAC 0, PWM 0, DISP 0 (or recorded actuals); Touch = DISP tiles; Bridge = window, no bindable outputs, Add Command grey |
-| ☐P ☐F | 1.10 | Check Changes gate on fresh page load | Changes starts **OFF** on every load; a Changes button is present on every card |
-| ☐P ☐F | 1.11 | Confirm test instruments ready: scope or LED+resistor on a FET output, second browser/phone for Configurator, stopwatch | FET duty can be witnessed independently of glass/configurator claims |
-| ☐P ☐F | 1.12 | Make **every** unit preemie before powering the regime (Touch, each Range, Bridge); record preemie lamp/serial for each | No unit is a member, founder, replacement-ready, or carrying a usable old address/link expectation; WHOAMI may survive, network state does not |
-| ☐P ☐F | 1.13 | Power **Bridge preemie first, alone**, before any founder/member; press BOOT/status; wait several minutes | Bridge does **not** found a network, does not become founder, does not button-allow, and does not claim address 0000 as founder; it searches/waits as a window/leaf. Any founding is a Fail |
-| ☐P ☐F | 1.14 | With Bridge still preemie, power one Range preemie and allow founding per §3; then join Bridge as leaf | Range founds; Bridge joins only as leaf/window after member allow; configurator census then works. If Bridge leaf-join fails, log known-open parked item and continue only if configurator path can be established without masking the failure |
+| ☐P ☐F | 1.1 | Power the single Range preemie; capture serial from boot | Boot banner, app/library stamps, and preemie/searching state logged; no hang on native USB CDC, no reboot loop |
+| ☐P ☐F | 1.2 | Observe and log the lamp pattern for at least 2 min; time the blink | Slow blue preemie/searching pattern; **never green** while preemie; pattern and period recorded in the run log |
+| ☐P ☐F | 1.3 | Watch serial while it searches | Searching/preemie messages only; no founder claim, no member address, no app/output traffic presented as network truth |
+| ☐P ☐F | 1.4 | Press BOOT (network button) once; keep watching serial + lamp | Press is witnessed in serial/lamp behavior; a lone preemie does not invent a peer, join nothing, and does not wear green |
+| ☐P ☐F | 1.5 | Send serial `h` | Help lists `a`=abandon, `x`=replace-ready (preemie), `h`=help; no state change from help |
+| ☐P ☐F | 1.6 | Send serial `a` while already preemie | Refused/no-op with a clear serial message ("already a preemie" or equivalent); still slow blue searching |
+| ☐P ☐F | 1.7 | Leave it powered and searching into §2 | Still preemie at the start of §2; log file and COM port for this unit recorded |
 
+## 2. Second Range — founding, NetAlert/NetSeen, timeouts, connection matrix
 
-## 2A. Configurator verification — very early, before tile/PWM scoring
-
-*Do this as soon as Bridge is a leaf and census works, before §7/§8. The
-configurator is the test instrument for virtual controls; prove the instrument
-first.*
+*Flash a second unit as Range, also preemie. Still no Bridge, no Touch, no
+configurator. The two Range units are the whole network for §2–§3.*
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 2A.1 | Verify exe/footer PAGE_BUILD, bridge port, census, device views, Changes starts OFF | Footer is the build under test; every member truthful; Bridge has no bindable outputs |
-| ☐P ☐F | 2A.2 | Changes OFF: click a Set/link edit | Changes buttons blink, stay OFF, nothing sent (§14.9) |
-| ☐P ☐F | 2A.3 | Changes ON: open Touch + Range views; read link tables and defined settings | Readback count-verified; grouped tile Mode/Step/Name/Line 2/Value/Unit; per-mode help follows selection |
-| ☐P ☐F | 2A.4 | Create one Virtual Button and one Virtual Output (PWM percent), bind Range FET, press/start/stop from configurator | Scope/LED duty and FET reply follow virtual control; Stop works with Changes OFF; phone/desktop agree |
-| ☐P ☐F | 2A.5 | HELP on Main, tile Mode, Defined Settings, Add Link, Virtual Outputs | Help matches observed behavior, especially analog-vs-PWM terminology and pair recipe |
-| ☐P ☐F | 2A.6 | Reload page; restart exe/host if safe | Virtual definitions/settings persist; running broadcast behavior matches §14.6/14.7; Changes returns OFF |
+| ☐P ☐F | 2.1 | Power the second Range preemie beside the first; watch both lamps and both serial logs | One unit flashes **fast blue** (forming network); the other continues **slow blue** (preemie). **Note which COM port the fast-blue/founder-forming unit is** in the run header |
+| ☐P ☐F | 2.2 | Wait without pressing anything; watch the transition | After a moment the founder shows **blue/green (NetAlert)** and the preemie shows **blue/green (NetSeen)**; serial on each side agrees with its lamp |
+| ☐P ☐F | 2.3 | Press the network button (BOOT) on the founder/member to allow the join | Member press initiates offers; preemie joins; joined indication on both sides (green solid ~5 s), then healthy green member pattern on both; neither unit is preemie any longer |
+| ☐P ☐F | 2.4 | Read both serial logs end to end for the join | Founder address is the lowest/first address; second unit takes the next sane address; offer/allow/adoption chain is coherent; no unexplained missed single packet (§0) |
+| ☐P ☐F | 2.5 | Idle both units 2 min | Heartbeats/periodic traffic on cadence (~10 s) in serial/TAP if captured; lamps stay healthy green; no Amber/Silver, no output changes state on its own |
+| ☐P ☐F | 2.6 | Allow-window timeout: make a unit preemie only if §3 order allows, otherwise defer — press member with no preemie searching and time the window | Press freshness lasts the full 60 s allow window; expiry cooldown breathes dim green to off, never a NetAlert-like pattern; network returns to healthy green |
+| ☐P ☐F | 2.7 | Join anomaly watch | If either unit lands under an unexpected/vanished parent or at an unexpected address, **capture offers + adoption prints before touching anything**, file as data point, do not explain it away. Clean join: mark P, note "no anomaly" |
 
-## 2. Baseline traffic sanity
+### Connection matrix — two units, every power/press combination
+
+*Score each row from the stated start state. Restore both-members-healthy
+between rows unless the row says otherwise.*
+
+| P/F | ID | Start state → action | Expected |
+|---|---|---|---|
+| ☐P ☐F | 2.8 | Both members → depower child (non-founder) | Founder/parent shows **Amber** after the 25 s lost timeout (10 s heartbeat) — not before ~2 heartbeats, not never (§3 scores Amber in full) |
+| ☐P ☐F | 2.9 | Amber showing → repower same child, no press | Child resumes its place; Amber clears; no re-join ritual, no new address |
+| ☐P ☐F | 2.10 | Both members → depower founder/parent | Child shows **Silver** (parent lost) after 25 s; Silver outranks Amber/pairing if both apply |
+| ☐P ☐F | 2.11 | Silver showing → repower founder, no press | Network heals; Silver clears; addresses unchanged; traffic resumes |
+| ☐P ☐F | 2.12 | Both members → depower both → repower both together | Network reforms with the same addresses; no unit stuck preemie; no duplicate-address eviction from their own return |
+| ☐P ☐F | 2.13 | Both members → depower both → repower child first, founder 30 s later | Child waits/searches or shows parent-lost truthfully, never green-as-preemie and never founds a rival network; heals when founder returns |
+| ☐P ☐F | 2.14 | Both members → press BOOT on founder, then on child (separately) | Each press witnessed (serial/lamp); no state corruption, no address churn, healthy green returns after each |
+| ☐P ☐F | 2.15 | Both members, in range → move/shield one unit until traffic stops, then restore | Loss indication (Amber/Silver per role) after timeout; recovery without ritual when back in range; every missed packet logged (§0) |
+
+## 3. Abandon, Amber, Replace — same two units, serial commands only
+
+*Two units are enough. No configurator exists yet in this regime, so abandon
+and replace are driven by serial commands: `a` = abandon, `x` =
+replace-ready (preemie only), `h` = help. Guided/configurator replace and
+signed clear-lost-slot are scored later in §5A, after the configurator is
+proven.*
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 2.1 | Watch Traffic/TAP for 60 s idle | Heartbeats / periodic refreshes arrive on cadence (~10 s); no unexplained gaps; no duplicate storms |
-| ☐P ☐F | 2.2 | Filter log to system/MAC only, then back to all | Filter hides data traffic as labeled; nothing is lost from the underlying TAP when filter is cleared |
-| ☐P ☐F | 2.3 | Note each unit's network lamp at idle | Members: green healthy pattern. No preemie wears green. No Amber/Silver with everything powered and in range |
-| ☐P ☐F | 2.4 | Press nothing; confirm no output changes state on its own for 2 min | FET/RGB/tile values hold; unchanged rebroadcasts have no vote (see §18.1) |
+| ☐P ☐F | 3.1 | Both members healthy → send serial `a` to the child | Abandon ritual plays (hold-release-press in serial); child leaves, returns to slow-blue preemie searching, never green; links on it return to non-configured |
+| ☐P ☐F | 3.2 | Watch the founder after 3.1 | Founder shows **Amber** for the lost child after the 25 s timeout; Amber is the parent's truth, not a configurator invention |
+| ☐P ☐F | 3.3 | Rejoin the abandoned child: press founder BOOT to allow | Child rejoins (§2.3 lamps); Amber clears; census-equivalent serial state is clean; old links do not silently resurrect |
+| ☐P ☐F | 3.4 | Send serial `x` to a unit that is still a member | Refused with clear serial message (replace-ready is preemie-only; abandon first); membership unchanged |
+| ☐P ☐F | 3.5 | Replace: abandon the child (`a`), confirm Amber on founder, then send serial `x` to the abandoned unit | Unit becomes replace-ready: steady white, flagged replacement offers only; it does not join as an ordinary preemie and does not steal an unrelated slot |
+| ☐P ☐F | 3.6 | Arm/allow replacement from the founder (BOOT press per ritual); watch both lamps + serial | Replacement completes into the lost slot; Amber clears; both units healthy green; replacement carries the slot's place without manual re-addressing |
+| ☐P ☐F | 3.7 | Replace-ready discipline: with no lost slot, put a preemie in replace-ready (`x`) near the healthy pair | Members refuse it until a replacement is armed; it collects only flagged offers; ordinary preemie behavior does not bypass the flag. Restore it to ordinary preemie/member before §4 |
+| ☐P ☐F | 3.8 | Abandon the founder itself (`a` on founder) with child still member; observe; then restore a healthy two-unit network | Child shows Silver/parent-lost truthfully; abandoned founder is slow-blue preemie; restoration path (rejoin/re-found per serial evidence) is logged exactly as seen — this row scores truthful indication, not a preferred mechanism |
+| ☐P ☐F | 3.9 | End of base network testing: both Range units members, healthy green, addresses/COM ports recorded | Base network functionality verified with no Bridge/configurator involvement. Only now flash/join the Bridge (§4) |
 
-## 3. Join — founding, allow, preemie behavior
-
-*Use a spare Range or the second Range made preemie for 3.2 onward. Restore a
-working network before §5.*
-
-| P/F | ID | Step | Expected |
-|---|---|---|---|
-| ☐P ☐F | 3.1 | Power one preemie alone, no network in range | It founds or keeps searching per first-to-hear rule; blue searching pattern (2 s); never green while preemie; does no app traffic until member |
-| ☐P ☐F | 3.2 | With network running, power a preemie; press network button on any member | Member press initiates offers; preemie blue 500 ms (sees network) → 100 ms (evaluating) → joins; member green/blue alternating while waiting for allow; green solid 5 s when joined both sides |
-| ☐P ☐F | 3.3 | Repeat 3.2 with two members able to offer | Preemie chooses the **lowest address** (founder fills first); RSSI is diagnostic only and does not choose the parent — moving the preemie nearer a higher-address member does not change the choice |
-| ☐P ☐F | 3.4 | Time the allow window: press member, wait, then power preemie late in the window | Press freshness lasts the full 60 s window; a join completing inside it is accepted without a second press |
-| ☐P ☐F | 3.5 | Let an allow window expire with no preemie | Cooldown breathes dim green to off — never a NetAlert-like pattern; network returns to healthy green |
-| ☐P ☐F | 3.6 | Missed-search case: power preemie where a member misses its search, then press that member | Allow-engage + CSMA backoff binds the temp ID from the heard allow and engages to offer; join completes without power-cycling either side |
-| ☐P ☐F | 3.7 | Bridge discipline: make the bridge a preemie near the network; press its BOOT/status button | Bridge never founds and never button-allows; BOOT press prints status only, no network action. (Bridge leaf-join failure is parked unresolved — if it will not join as a leaf, log it as the known parked item, do not chase it here) |
-| ☐P ☐F | 3.8 | After each join, census + exercise one pre-existing link | New unit present with sane address; old links still work; census alone was not taken as the pass — lamp sequence and link exercise were witnessed |
-| ☐P ☐F | 3.9 | Join anomaly watch (Dec 27 data point) | If a unit lands under an unexpected/vanished parent or at an unexpected address (e.g. Touch at 0011 under a vanished 0001), **capture offers + adoption prints from the log before touching anything**, file as data point, do not explain it away. Clean joins: mark P and note "no anomaly" |
-
-## 4. Abandon, replace, clear-lost-slot
+## 4. Bridge — flash, join as leaf, light testing
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 4.1 | Abandon a leaf via serial `a` (configurator deliberately has **no** abandon function) | Unit leaves, returns to preemie searching (blue, never green); its tiles/links return to non-configured state; parent eventually shows Amber for the lost child |
-| ☐P ☐F | 4.2 | Confirm configurator offers no directed abandon | No abandon control exists in the page; eviction requires physical/serial access or signed paths — a network-only visitor cannot evict units |
-| ☐P ☐F | 4.3 | Depower a child; watch parent | After **25 s** lost timeout (10 s heartbeat) parent shows Amber (flashing yellow, child lost); not before ~2 heartbeats, not never |
-| ☐P ☐F | 4.4 | Depower a parent; watch its child | After 25 s child shows Silver (flashing white, parent lost); Silver outranks Amber and the pairing pattern if both apply |
-| ☐P ☐F | 4.5 | Repower the lost unit (same unit, no ritual) | It resumes its place; Amber/Silver clear; links work with **no re-linking**; persistence both ways |
-| ☐P ☐F | 4.6 | Guided Replace via configurator: follow the one-verified-step-at-a-time walkthrough for a lost slot | Guide warns the spare must not be the lost unit itself, opens the spare's serial first, waits for parent red/white before BOOT; press stays consent at each step; replacement completes and census is clean |
-| ☐P ☐F | 4.7 | Replace-ready preemie discipline: serial `x` on a spare (steady white) near a healthy network with no lost slot | Members refuse it until abandon/replacement arming; it collects only flagged replacement offers; an ordinary preemie does not steal a replacement slot — and if one apparently accepts a flagged offer as lowest heard, capture the log (§3.9) |
-| ☐P ☐F | 4.8 | Replacement privacy: arm replacement with the slot-owning parent's press | The arming press skips the allow broadcast (replacement is private); NetAlert stops once a replacement search is seen |
-| ☐P ☐F | 4.9 | Multiple lost slots: lose two children, offer one replacement | First/lowest slot wins — not operator-chosen (slot picker is future work; GET_LOST_CHILDREN feeds it later) |
-| ☐P ☐F | 4.10 | Signed clear-lost-slot **with** parent press: configurator per-child Resolve, press parent within 30 s | Challenge/reply/signed clear completes; slot blanked; Amber clears; signed ABANDON_ADDRESS purge seen in traffic |
-| ☐P ☐F | 4.11 | Signed clear-lost-slot **without** parent press: Resolve, do not press | Clear does **not** complete; Amber remains. The press tooth is real in both directions |
-| ☐P ☐F | 4.12 | After 4.10, rejoin a fresh unit | It joins normally (§3.2) and can take links; no ghost of the cleared slot interferes |
-| ☐P ☐F | 4.13 | Touch service-page Make Preemie (§11.6 covers the page; score the network effect here) | Touch abandons and rejoins cleanly; tiles return per link table after rejoin |
-| ☐P ☐F | 4.14 | Touch service-page Make Replacement | Touch reboots white (replace-ready), replaces the intended lost unit, clean census after |
+| ☐P ☐F | 4.1 | Flash the Bridge unit; make it preemie; power it beside the healthy two-Range network; press nothing | Bridge searches/waits as a window; it does **not** found a rival network, does not claim founder address, does not button-allow |
+| ☐P ☐F | 4.2 | Press Bridge BOOT/status | Status print only; no network action, no allow, no founding |
+| ☐P ☐F | 4.3 | Allow the Bridge to join from a member press (founder BOOT) | Bridge joins **as leaf/window only**; both Range units stay healthy; Bridge lamp/serial agree it is a member leaf, never a parent. If leaf-join fails, log the known-open parked bridge leaf-join item and stop — do not chase it here |
+| ☐P ☐F | 4.4 | Depower Bridge; exercise the two Range units (press, traffic) | Network is autonomous without the window; nothing about Range behavior depended on the Bridge |
+| ☐P ☐F | 4.5 | Repower Bridge | Rejoins as leaf/window; no founding, no allow from the Bridge, no disruption to the Range pair |
 
-## 5. Link table — the receiver gates
+## 5. Configurator verification — virtual controls command the first two units
+
+*Only now is the configurator used. Prove the instrument, then prove the two
+Range units are independent under virtual control, before any complex
+testing.*
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 5.1 | Changes ON; open a Range FET output; Add Link → Expand a device by WHOAMI | Candidates grouped by device name; Expand reveals only that device's streams; compatible-streams count shown; identical streams deduped into one row with Virtual Output aliases |
-| ☐P ☐F | 5.2 | Follow a heard stream; read the link table back | Entry written and read back exactly (endpoint-command + endpoint-index + source + command + channel); count-verified readback, not just a success toast |
-| ☐P ☐F | 5.3 | Follow Inverted on a second output from the same stream | Inverted output moves opposite the normal one from the same broadcast — receiver-side gating, sender unchanged |
-| ☐P ☐F | 5.4 | REMOVE a binding | That output stops responding; the sender keeps announcing; other outputs bound to the same stream are unaffected |
-| ☐P ☐F | 5.5 | Try to bind a device to its own stream | Same-device streams are hidden from Add Link (self-control is app-side); output-state streams remain bindable and are labeled "Output state" |
-| ☐P ☐F | 5.6 | Bind a declared-but-not-heard stream (bottom section of candidate list) | Bindable before first heard; after 25 s silence it shows in the declared section with Heard timeout honored; view returns to top after paint |
-| ☐P ☐F | 5.7 | Channel edges: bind channel 1 and a high channel (≤254) where the app allows entry | Channel 1–254 accepted; 0 / 255 rejected or unenterable; tile endpoint identity is AA/index, not stream position |
-| ☐P ☐F | 5.8 | Invalid entry attempt (incompatible ability / FB01 to a validator that should refuse) | Rejected **and logged** — no silent swallow; serial shows the rejected SET_LINK reason |
-| ☐P ☐F | 5.9 | Fill toward the 32-entry table limit on one device (or as far as bench allows) | Entries accumulate without corrupting earlier ones; readback count matches writes; overflow, if reached, refuses cleanly rather than wrapping |
-| ☐P ☐F | 5.10 | Power-cycle the bound device (§15 repeats this in matrix form) | Link table survives; output responds after reboot with no re-binding |
-| ☐P ☐F | 5.11 | Any-Source binding where offered | Tile/output follows the stream from any source and names itself "Any Source" on glass |
-| ☐P ☐F | 5.12 | Same output, multiple abilities (organic clause) | An output may declare/respond under multiple abilities; configurator does not guardrail implausible-but-legal misconfigurations — fan-out mistakes are self-evident, not blocked |
+| ☐P ☐F | 5.1 | After any Configurator HTML change: close exe → run `build_exe.bat` in `WHAT_C6_SerialBridge/Configurator/` → run fresh `dist\\WHAT_Configurator.exe` → reload page | Footer shows the new PAGE_BUILD (baseline 26123110 or newer). Virtual Output broadcasts stop across the restart and the bridge reconnects — expected, not a fault |
+| ☐P ☐F | 5.2 | Force the bridge port from the dist folder, e.g. `.\\WHAT_Configurator.exe --port COM7` (use the actual Bridge COM port) | Configurator connects to the intended Bridge unit, not whichever COM port enumerated first |
+| ☐P ☐F | 5.3 | Census | Both Range units appear with address, WHOAMI, abilities, live RSSI matching §2–§3 records; the Bridge itself gets no device card (it never hears itself); addresses verified by census, not memory |
+| ☐P ☐F | 5.4 | Open each Range device view; check Changes gate on fresh load | Abilities match Range (TMPTR 1, AI 3, DI 3, DO 3, LED, RGB 1, FET_LOW 3, FET_HI 0, TRIAC 0, PWM 0, DISP 0, or recorded actuals); Changes starts **OFF** on every load |
+| ☐P ☐F | 5.5 | Changes OFF: click a Set/link edit | Changes buttons blink, stay OFF, nothing sent (full row §14.9) |
+| ☐P ☐F | 5.6 | Create Virtual Button/Output A bound to Range #1 FET 1; create Virtual Button/Output B bound to Range #2 FET 1 (Changes ON for setup) | Each binding read back count-verified on its own unit; no entry appears on the other unit |
+| ☐P ☐F | 5.7 | Drive A through 0/25/50/90/100%; watch both units (scope/LED + reply + Traffic) | Range #1 duty and FET reply follow A exactly; **Range #2 does not move** — independence proven in this direction |
+| ☐P ☐F | 5.8 | Drive B through 0/25/50/90/100%; watch both units | Range #2 follows B exactly; **Range #1 holds** its last value — independence proven in the other direction; unchanged rebroadcasts have no vote |
+| ☐P ☐F | 5.9 | Stop both virtual controls (Stop with Changes OFF); reload page | Stop works with Changes OFF; virtual definitions persist across reload; Changes returns OFF; phone/desktop agree if a phone is used |
+| ☐P ☐F | 5.10 | HELP on Main, Virtual Outputs, Add Link | Help matches observed behavior, including PWM (not analog) percent-control terminology |
+| ☐P ☐F | 5.11 | Baseline traffic sanity, 60 s idle, then 2 min hands-off | Heartbeats/refreshes ~10 s, no unexplained gaps or duplicate storms; lamps healthy green; no output changes state on its own |
+
+*Complex testing starts here. Touch is flashed/joined next; §7 Touch tiles
+and display (including §11 blank/rotate/service/boot) are tested before
+§6 Range IO, and §8 PWM pair uses configurator virtual controls first, tile
+stepping second.*
+
+## 5B. Link table — the receiver gates
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | 5B.1 | Changes ON; open a Range FET output; Add Link → Expand a device by WHOAMI | Candidates grouped by device name; Expand reveals only that device's streams; compatible-streams count shown; identical streams deduped into one row with Virtual Output aliases |
+| ☐P ☐F | 5B.2 | Follow a heard stream; read the link table back | Entry written and read back exactly (endpoint-command + endpoint-index + source + command + channel); count-verified readback, not just a success toast |
+| ☐P ☐F | 5B.3 | Follow Inverted on a second output from the same stream | Inverted output moves opposite the normal one from the same broadcast — receiver-side gating, sender unchanged |
+| ☐P ☐F | 5B.4 | REMOVE a binding | That output stops responding; the sender keeps announcing; other outputs bound to the same stream are unaffected |
+| ☐P ☐F | 5B.5 | Try to bind a device to its own stream | Same-device streams are hidden from Add Link (self-control is app-side); output-state streams remain bindable and are labeled "Output state" |
+| ☐P ☐F | 5B.6 | Bind a declared-but-not-heard stream (bottom section of candidate list) | Bindable before first heard; after 25 s silence it shows in the declared section with Heard timeout honored; view returns to top after paint |
+| ☐P ☐F | 5B.7 | Channel edges: bind channel 1 and a high channel (≤254) where the app allows entry | Channel 1–254 accepted; 0 / 255 rejected or unenterable; tile endpoint identity is AA/index, not stream position |
+| ☐P ☐F | 5B.8 | Invalid entry attempt (incompatible ability / FB01 to a validator that should refuse) | Rejected **and logged** — no silent swallow; serial shows the rejected SET_LINK reason |
+| ☐P ☐F | 5B.9 | Fill toward the 32-entry table limit on one device (or as far as bench allows) | Entries accumulate without corrupting earlier ones; readback count matches writes; overflow, if reached, refuses cleanly rather than wrapping |
+| ☐P ☐F | 5B.10 | Power-cycle the bound device (§15 repeats this in matrix form) | Link table survives; output responds after reboot with no re-binding |
+| ☐P ☐F | 5B.11 | Any-Source binding where offered | Tile/output follows the stream from any source and names itself "Any Source" on glass |
+| ☐P ☐F | 5B.12 | Same output, multiple abilities (organic clause) | An output may declare/respond under multiple abilities; configurator does not guardrail implausible-but-legal misconfigurations — fan-out mistakes are self-evident, not blocked |
+
+## 5A. Guided Replace and signed clear-lost-slot — configurator paths
+
+*Serial abandon/replace were scored in §3 with two units. These rows need
+the proven configurator (§5) and a spare/lost slot.*
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | 5A.1 | Confirm configurator offers no directed abandon | No abandon control exists in the page; eviction requires physical/serial access or signed paths |
+| ☐P ☐F | 5A.2 | Guided Replace via configurator for a lost slot | One-verified-step-at-a-time walkthrough; warns spare must not be the lost unit; press stays consent; replacement completes, census clean |
+| ☐P ☐F | 5A.3 | Replacement privacy: arm replacement with slot-owning parent's press | Arming press skips the allow broadcast; NetAlert stops once replacement search is seen |
+| ☐P ☐F | 5A.4 | Multiple lost slots: lose two children, offer one replacement | First/lowest slot wins — not operator-chosen (slot picker is future work) |
+| ☐P ☐F | 5A.5 | Signed clear-lost-slot **with** parent press within 30 s (configurator Resolve) | Challenge/reply/signed clear completes; slot blanked; Amber clears; signed ABANDON_ADDRESS purge in traffic |
+| ☐P ☐F | 5A.6 | Signed clear-lost-slot **without** parent press | Clear does **not** complete; Amber remains. The press tooth is real in both directions |
+| ☐P ☐F | 5A.7 | After 5A.5, rejoin a fresh unit | Joins normally (§2.3) and can take links; no ghost of the cleared slot interferes |
+| ☐P ☐F | 5A.8 | Touch service-page Make Preemie / Make Replacement (page scored §11.6) | Touch abandons/rejoins or reboots white and replaces the intended lost unit; clean census after |
+
 
 ## 7. Touch tiles and display — modes, glass, blank, rotate, service, boot (tested before Range IO)
 
-*Canonical rig for §7–§10: Tile 1.1 and Tile 1.3 bound as an analog pair to
+*Canonical rig for §7–§10: Tile 1.1 and Tile 1.3 bound as an PWM pair to
 Range FET 1 (§8 recipe), at least one digital tile, one tile bound to TMPTR or
 AI, one unbound tile.*
 
@@ -223,28 +267,28 @@ AI, one unbound tile.*
 
 ## 8. PWM pair — virtual controls first, tile stepping second
 
-**Primary PWM test source is configurator Virtual Controls (§2A), not tile presses.** First drive FET/PWM duty 0/25/50/90/95/100 from a Virtual Output/Button, verify scope duty + FET reply percent + tile feedback, then score tile stepping as the second source. **Tile pair recipe (score setup itself):** Changes ON → Tile 1.1 Mode =
-Analog +, Tile 1.3 Mode = Analog −, each Step % set and **Set** pressed →
-on the Range output, Add Link → Expand Touch → Follow **Virtual Analog 1**
-*and* **Virtual Analog 3** (one entry per stepping tile) → click each tile
+**Primary PWM test source is configurator Virtual Controls (§5), not tile presses.** First drive FET/PWM duty 0/25/50/90/95/100 from a Virtual Output/Button, verify scope duty + FET reply percent + tile feedback, then score tile stepping as the second source. **Tile pair recipe (score setup itself):** Changes ON → Tile 1.1 Mode =
+PWM +, Tile 1.3 Mode = PWM −, each Step % set and **Set** pressed →
+on the Range output, Add Link → Expand Touch → Follow **Virtual PWM 1**
+*and* **Virtual PWM 3** (one entry per stepping tile) → click each tile
 under Outputs → Add Link → Expand Range → Follow its reply row (FET Low
-Output 1, "Output state" badge). Bind the heard **Virtual Analog** row
+Output 1, "Output state" badge). Bind the heard **Virtual PWM** row
 (A1/channel), **not** the declared "Analog Input" row (0x71 — a stream tiles
 never send; it binds fine and never moves).
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 8.1 | Build the pair exactly per recipe; read back all four entries | Output holds two entries (VA1, VA3); each tile holds its feedback entry to the FET reply; readback counts match |
-| ☐P ☐F | 8.2 | From 0%: Analog + repeatedly (Step 10) to 100 | FET steps 10→20→…→100 on scope/LED and glass; every press lands; no missed single packet (§0) |
-| ☐P ☐F | 8.3 | **Boolean-FET trap:** settle at 50%, press Analog + once | Goes to **60%**, not 100%. (Regression: FET reply treated as boolean made Analog + jump straight back to 100 after stepping down) |
-| ☐P ☐F | 8.4 | From 100%: Analog − repeatedly to 0 | Steps down cleanly through 90/80/…; clamps at 0, never wraps or goes negative |
-| ☐P ☐F | 8.5 | **Stale sibling vote trap:** settle at 90%, press Analog + once; then wait through two 10 s refreshes without touching | Reaches **100% and stays**. (Regression: sibling tile's previous-actual 90% rode in the all-tiles press packet after the new 100%, counted as a changed vote, overwrote it, and unchanged rebroadcasts never restored 100 — Analog + stopped at 90) |
-| ☐P ☐F | 8.6 | Press-packet contents: capture TAP for one Analog + press | Press packet carries **only the pressed tile**; the 10 s refresh announces every known tile, by then all synced to the same actual |
-| ☐P ☐F | 8.7 | Rapid presses: 5× Analog + quickly from 0 | Accumulates from the commanded value to 50%; stale feedback reporting the pre-command value does not revert the commanded value mid-burst |
+| ☐P ☐F | 8.1 | Build the pair exactly per recipe; read back all four entries | Output holds two entries (Virtual PWM 1, Virtual PWM 3); each tile holds its feedback entry to the FET reply; readback counts match |
+| ☐P ☐F | 8.2 | From 0%: PWM + repeatedly (Step 10) to 100 | FET steps 10→20→…→100 on scope/LED and glass; every press lands; no missed single packet (§0) |
+| ☐P ☐F | 8.3 | **Boolean-FET trap:** settle at 50%, press PWM + once | Goes to **60%**, not 100%. (Regression: FET reply treated as boolean made PWM + jump straight back to 100 after stepping down) |
+| ☐P ☐F | 8.4 | From 100%: PWM − repeatedly to 0 | Steps down cleanly through 90/80/…; clamps at 0, never wraps or goes negative |
+| ☐P ☐F | 8.5 | **Stale sibling vote trap:** settle at 90%, press PWM + once; then wait through two 10 s refreshes without touching | Reaches **100% and stays**. (Regression: sibling tile's previous-actual 90% rode in the all-tiles press packet after the new 100%, counted as a changed vote, overwrote it, and unchanged rebroadcasts never restored 100 — PWM + stopped at 90) |
+| ☐P ☐F | 8.6 | Press-packet contents: capture TAP for one PWM + press | Press packet carries **only the pressed tile**; the 10 s refresh announces every known tile, by then all synced to the same actual |
+| ☐P ☐F | 8.7 | Rapid presses: 5× PWM + quickly from 0 | Accumulates from the commanded value to 50%; stale feedback reporting the pre-command value does not revert the commanded value mid-burst |
 | ☐P ☐F | 8.8 | Change Step % (e.g. 10 → 25) via defined setting, Set, step again | New step applies immediately; 25% increments; overshoot clamps at 100 |
-| ☐P ☐F | 8.9 | Break the recipe on purpose: remove VA3 from the output, press Analog − | Output does not move (receiver gating — the tile still announces); glass feedback still shows truth. Restore VA3 and confirm recovery. This is the operator-error shape, self-evident, no protection machinery |
+| ☐P ☐F | 8.9 | Break the recipe on purpose: remove the Virtual PWM 3 entry from the output, press PWM − | Output does not move (receiver gating — the tile still announces); glass feedback still shows truth. Restore Virtual PWM 3 and confirm recovery. This is the operator-error shape, self-evident, no protection machinery |
 | ☐P ☐F | 8.10 | Remove one tile's feedback binding; step with the other tile | The feedback-less tile's belief can clamp against reality (documented behavior); restoring feedback re-syncs it. Note: paired-tiles-share-one-channel and destination-specific PWM% are **(known-open)** — not scored |
-| ☐P ☐F | 8.11 | X-way: change FET from configurator Virtual Output, then Analog + | Tile stepping starts from the actual value the reply reported, not from its last commanded value |
+| ☐P ☐F | 8.11 | X-way: change FET from configurator Virtual Output, then PWM + | Tile stepping starts from the actual value the reply reported, not from its last commanded value |
 | ☐P ☐F | 8.12 | **Boot-0 trap:** settle FET at 60%, power-cycle Touch only, touch nothing for 30 s | FET **stays at 60%**. (Regression: boot sendValue 0 was announced before the reply was adopted and drove the output to 0% on power cycle). Unknown tiles stay silent until press or reply/named sync |
 | ☐P ☐F | 8.13 | Same as 8.12 but rebind a tile instead of rebooting | Retained send value stays off the wire until feedback sync; output does not jump |
 
@@ -341,7 +385,7 @@ never send; it binds fine and never moves).
 | ☐P ☐F | 14.9 | **Changes OFF blink trap:** with Changes OFF, click Set on a defined setting (and one link edit) | Every Changes button blinks several times, text stays "Changes: OFF" throughout, message says Changes are OFF, and **nothing is sent** — TAP shows no set/link frame; the value on the device is unchanged |
 | ☐P ☐F | 14.10 | Edit button names / Virtual Output parameters with Changes OFF | Allowed (documented exception); starting/sending them is not |
 | ☐P ☐F | 14.11 | Census, alert Dismiss with Changes OFF | Both still work; editing/sending gates remain OFF |
-| ☐P ☐F | 14.12 | HELP: open HELP on Main, Virtual Buttons, tile, Defined Settings, Outputs, Add Link, Add Command, device, Settings, Traffic views | Topic follows the active view/section; quick summary plus expandable deeper explanation; tile input/output and analog-pair recipe present and accurate against §8 |
+| ☐P ☐F | 14.12 | HELP: open HELP on Main, Virtual Buttons, tile, Defined Settings, Outputs, Add Link, Add Command, device, Settings, Traffic views | Topic follows the active view/section; quick summary plus expandable deeper explanation; tile input/output and PWM-pair recipe present and accurate against §8 |
 | ☐P ☐F | 14.13 | HELP accuracy spot-checks | Broadcast/receiver-gate explanation, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions, and bridge-owned Virtual Outputs all match observed behavior in this run |
 | ☐P ☐F | 14.14 | Bridge depowered entirely; exercise Touch↔Range links | Network is autonomous: links, tiles, named commands keep working with no bridge/configurator (window, never master) |
 | ☐P ☐F | 14.15 | Bridge rejoins after depower | Rejoins as leaf/window; configurator census truthful again; no network disruption, no founding, no allow from the bridge |
@@ -381,7 +425,7 @@ reboot with no re-entry, no re-link, no re-join ritual.*
 | P/F | ID | Step | Expected |
 |---|---|---|---|
 | ☐P ☐F | 17.1 | Key distribution inspection: capture a join in TAP | Founder-kept 32-bit key + epoch rotates every birth; distribution is wrapped parent→child, **never in the clear**; latchkey never appears in Adoption traffic |
-| ☐P ☐F | 17.2 | Signed net-allow, happy path | Keyed members accept the signed allow; join completes (§3.2 lamps still scored) |
+| ☐P ☐F | 17.2 | Signed net-allow, happy path | Keyed members accept the signed allow; join completes (§2.3 lamps still scored) |
 | ☐P ☐F | 17.3 | Signed allow fail-closed: unsigned/forged allow presented to a keyed member (raw send if bench-safe) | Refused. A preemie blocking new allows is preferred over a nefarious preemie joining |
 | ☐P ☐F | 17.4 | Duplicate return: a second unit appears claiming an existing address | Network alerts; parent proof-challenges and abandons that address network-wide; legitimate unit recovers per Adoption; hijack flag set unconditionally |
 | ☐P ☐F | 17.5 | Signed Adoption on eviction/re-address | Old→new migration carries links; adopted unit works at its new address without manual re-binding; a missed adoption is rejected on replay |
@@ -400,15 +444,15 @@ again.*
 
 | P/F | ID | Trap | Expected |
 |---|---|---|---|
-| ☐P ☐F | 18.1 | **Stale sibling vote** (Dec 31): analog pair at 90%, Analog + once, wait 20 s | 100% reached and held; press packet carried only the pressed tile; stale sibling resynced before refresh (§8.5/8.6) |
-| ☐P ☐F | 18.2 | **Boolean FET reply** (Dec 30): pair at 50%, Analog + once | 60%, not 100%; FET_LOW/FET_HI/LED replies carry percent duty (§6.6/8.3) |
+| ☐P ☐F | 18.1 | **Stale sibling vote** (Dec 31): PWM pair at 90%, PWM + once, wait 20 s | 100% reached and held; press packet carried only the pressed tile; stale sibling resynced before refresh (§8.5/8.6) |
+| ☐P ☐F | 18.2 | **Boolean FET reply** (Dec 30): pair at 50%, PWM + once | 60%, not 100%; FET_LOW/FET_HI/LED replies carry percent duty (§6.6/8.3) |
 | ☐P ☐F | 18.3 | **Boot 0** (Dec 31): FET at 60%, power-cycle Touch, hands off 30 s | FET stays 60%; unknown sendValue never announced (§8.12) |
 | ☐P ☐F | 18.4 | **Changes OFF blink** (Dec 31): Set clicked with Changes OFF | All Changes buttons blink, text stays OFF, nothing sent on TAP (§14.9) |
 | ☐P ☐F | 18.5 | **Flicker** (Dec 31): long scrolling Name/Line 2, paging, alert scroll, value updates | No tile/page flicker, no black-flash repaint; only changed regions redraw (§7.7/7.8) |
 | ☐P ☐F | 18.6 | **24-char** (Dec 31): Name, Line 2, Unit, WHOAMI at exactly 24; attempt 25 | 24 stored/shown/read-back whole everywhere incl. configurator box and FA03/FB05 reply; 25 capped with message (§9.4/9.5/12.11) |
 | ☐P ☐F | 18.7 | FB01 no-refresh-on-bind (§12.5) and Mode-as-percent (§12.6) and catalog-session (§12.7) traps | Each recognized as documented behavior, not filed as a new bug; workarounds (Set to broadcast, score with Step, open device view first) verified |
-| ☐P ☐F | 18.8 | Declared "Analog Input" (0x71) bind trap | Recognized: binds fine, never moves; correct bind is heard Virtual Analog A1/channel (§8 recipe) |
-| ☐P ☐F | 18.9 | Exe-bundles-HTML trap | Configurator change not scored until exe rebuilt and footer PAGE_BUILD verified (§1.3); "pulled but nothing changed" is a delivery failure, not a code pass |
+| ☐P ☐F | 18.8 | Declared "Analog Input" (0x71) bind trap | Recognized: binds fine, never moves; correct bind is heard Virtual PWM A1/channel (§8 recipe) |
+| ☐P ☐F | 18.9 | Exe-bundles-HTML trap | Configurator change not scored until exe rebuilt and footer PAGE_BUILD verified (§5.1); "pulled but nothing changed" is a delivery failure, not a code pass |
 | ☐P ☐F | 18.10 | Census-as-pass trap | No ritual in this run was passed on census/address alone; lamps, presses, readbacks, and link exercise witnessed (§0) |
 | ☐P ☐F | 18.11 | Known warts re-checked, not re-litigated | Yellow lamp may look green on WS2812s; COM9-style mostly-green linger during replace and Amber-not-on-configurator, if seen, are logged with unit/build — filed warts, scored only if behavior changed |
 | ☐P ☐F | 18.12 | Missed single packet, anywhere in the run | Every miss logged with time/unit/traffic; zero unexplained misses is the pass bar (§0) |
@@ -417,7 +461,7 @@ again.*
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 19.1 | 30-min soak: full bench, analog pair exercised every few minutes, Virtual Output at modest rate | No hangs, no address churn, no lamp anomalies, no unexplained missed packets; tile values truthful throughout |
+| ☐P ☐F | 19.1 | 30-min soak: full bench, PWM pair exercised every few minutes, Virtual Output at modest rate | No hangs, no address churn, no lamp anomalies, no unexplained missed packets; tile values truthful throughout |
 | ☐P ☐F | 19.2 | Simultaneous presses: two tiles / tile + Virtual Button at once | Both commands land; final state is one of the commanded values, never a corrupted blend; replies restore truth on glass |
 | ☐P ☐F | 19.3 | Power flicker a Range (off <2 s, on) | Recovers to member state; no duplicate-address eviction triggered by its own return; links intact |
 | ☐P ☐F | 19.4 | Close configurator, kill bridge host mid-soak | WHAT network continues autonomously (§14.14); nothing on glass or outputs changes because the window closed |
@@ -429,11 +473,13 @@ again.*
 
 | Section | P | F | Notes |
 |---|---|---|---|
-| 1 Setup/versions/census | | | |
-| 2 Baseline traffic | | | |
-| 3 Join | | | |
-| 4 Abandon/replace/clear-lost | | | |
-| 5 Link table | | | |
+| 1 Single Range preemie | | | |
+| 2 Second Range/founding/matrix | | | |
+| 3 Abandon/Amber/Replace (serial) | | | |
+| 4 Bridge join | | | |
+| 5 Configurator/virtual independence | | | |
+| 5A Guided replace/clear-lost | | | |
+| 5B Link table | | | |
 | 7 Touch tiles/display (incl. 11) | | | |
 | 8 PWM pair/virtual controls | | | |
 | 6 Range IO | | | |
