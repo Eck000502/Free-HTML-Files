@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123002   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123101   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -58,6 +58,7 @@
 // tileSyncFeedback(Tile &) failed to compile. Declare Tile (and, on
 // TouchMini, readTouch used by Loop_AnalogHold) up front.
 struct Tile;
+static void tileResyncStale(Tile &tile);   // defined at Analog sync (Gary, Dec 31, 2026)
 bool readTouch(int &mx, int &my, bool quiet);
 
 // TOC Pin assignments
@@ -206,6 +207,7 @@ struct Tile {
   uint8_t valueFormat;    // value display defined setting: 0 Auto, 1 Percent, 2 Raw, 3 On/Off, 4 Hidden
   char unitText[9];       // unit suffix defined text setting, appended in Auto/Raw (empty = none)
   uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
+  unsigned long actualMs; // when actualValue feedback last arrived (stale-commanded guard, Gary Dec 31, 2026)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
@@ -520,6 +522,7 @@ void btn_TilePress(int tileIndex) {
   // +/- by stepPercent from actual, rapid presses accumulate from
   // commanded (pending) value; mode 3 tap + (hold - on TouchMini).
   // Broadcast CMD_VIRT_AI percent clamped 0..100 (existing path).
+  tileResyncStale(t);   // stranded commanded yields to actual (Gary, Dec 31, 2026)
   bool pendingFresh = t.pendingActive && (millis() - t.pendingMs < 5000UL);
   uint8_t base = pendingFresh ? t.pendingValue
                : (t.haveActual ? t.actualValue : t.sendValue);
@@ -850,6 +853,25 @@ static void tileSyncFeedback(Tile &tile){
     tile.pendingActive = false; tile.sendValue = tile.actualValue;
   }
 }
+// Stale-commanded guard (Gary, Dec 31, 2026): Tile 1.3 Analog -
+// stepped the FET to 50%, then Tile 1.1's periodic Virtual Analog
+// rebroadcast reasserted its stranded commanded 100% and the PWM
+// returned to 100. Differing feedback inside the 1.5 s stale window
+// leaves sendValue commanded; if no later feedback resyncs it, the
+// periodic (or next press-forced, all-tiles) broadcast must not
+// reassert it. Commanded yields to actual when feedback heard AFTER
+// the press still differs once the stale window has passed. No
+// feedback after the press = commanded kept: rapid presses still
+// accumulate and a missed press packet still heals on rebroadcast.
+static void tileResyncStale(Tile &tile){
+  if (!tile.haveActual || tile.sendValue == tile.actualValue) return;
+  if (tile.pendingActive &&
+      (tile.actualMs <= tile.pendingMs || millis() - tile.pendingMs < 1500UL))
+    return;   // awaiting feedback, or still inside the stale window
+  Serial.printf("tile resync stale send %u%% -> actual %u%%\n",
+                tile.sendValue, tile.actualValue);
+  tile.pendingActive = false; tile.sendValue = tile.actualValue;
+}
 // Value display format (Gary, Dec 30, 2026): defined setting per
 // tile. Auto = as before (percent/ON-OFF/degF/volts/hex); Percent =
 // monitored 0..100 with %; Raw = numeric as received (degF, AI
@@ -909,7 +931,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
                      (ability == ABILITY_LED) ||
                      (_command == CMD_VIRT_AI_04) || (_command == RPLY_VIRT_AI_04);
     if (isNamed) {   // seen=100, inverted entry delivers 0: sync press to actual
-      tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tileSyncFeedback(tile);
+      tile.actualValue = _value ? 100 : 0; tile.haveActual = true; tile.actualMs = millis(); tileSyncFeedback(tile);
     }
     if (isReply && (isPercent || ability == ABILITY_DI || ability == ABILITY_DO ||
                     ability == ABILITY_LED || ability == ABILITY_FET_LOW ||
@@ -920,7 +942,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       // AI replies are centivolts, not percent, so they never sync.
       tile.actualValue = isPercent ? (uint8_t)min(_value, (uint16_t)100)
                                    : (_value ? 100 : 0);
-      tile.haveActual = true;
+      tile.haveActual = true; tile.actualMs = millis();
       tileSyncFeedback(tile);
     }
     tile.lastRawValue = _value;
@@ -1166,6 +1188,9 @@ void broadcastVirtualButtons(bool force) {
   unsigned long now = millis();
   if (!force && now - lastSendMs < 10000UL) return;
   lastSendMs = now;
+  // Every tile in the packet, not just the pressed one: a stranded
+  // commanded value on a sibling tile is the Dec 31 override vector.
+  for (int i = 0; i < TILE_PAGES * 4; i++) tileResyncStale(tiles[i]);
   // Pre-buffer (Gary, Dec 23, 2026): cram every tile in; overflow
   // sends and starts fresh. Press flushes now; refresh drains paced.
   for (int i = 0; i < TILE_PAGES * 4; i++) {
