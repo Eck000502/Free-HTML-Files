@@ -227,12 +227,12 @@
       <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
     </div>
     <div class="card">
-      <h2 data-help="settings">Defined Settings <span class="hint">(declared by the device app, FA/FB)</span></h2>
-      <div id="dvSettings"><div class="hint">Asking the device what settings it declares…</div></div>
-    </div>
-    <div class="card">
-      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it)</span></h2>
+      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it; tile alert + Mode/Step/Name/Value/Unit grouped with each tile)</span></h2>
       <div id="dvOutputs"></div>
+    </div>
+    <div class="card" id="dvSettingsCard">
+      <h2 data-help="settings">Defined Settings <span class="hint">(declared by the device app, FA/FB; tile settings are grouped with their tile above)</span></h2>
+      <div id="dvSettings"><div class="hint">Asking the device what settings it declares…</div></div>
     </div>
   </div>
 
@@ -267,7 +267,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123002";   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123101";   // Dec 31, 2026 (Gary): tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -761,13 +761,13 @@ var HELP_TOPICS = {
     deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
   addlink: { title: "Add Link: choose an announcement to obey",
     quick: "Expand a device by WHOAMI name, then Follow the stream this output should obey. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> streams are still bindable. Follow Inverted flips the value; REMOVE deletes the entry from this output.",
-    deep: "<p><b>Analog pair recipe:</b></p><ol><li>Set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog − in Defined Settings, with their Step % values.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>On each tile, Add Link → Follow the output's <b>reply / Output State</b> stream, so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
+    deep: "<p><b>Analog pair recipe:</b></p><ol><li>Set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog − grouped with each tile under Outputs, with their Step % values.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>On each tile, Add Link → Follow the output's <b>reply / Output State</b> stream, so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
   command: { title: "Add Command: named announcements",
     quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this output's link entry. Turn Off is the inverted entry under the label.",
     deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, this output's app does not declare that it responds to named commands.</p>" },
   device: { title: "This device",
     quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
-    deep: "<p>Open Defined Settings to set Tile Mode / Step, then click a tile under Outputs to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
+    deep: "<p>Set Tile Mode / Step / Name / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
   config: { title: "Settings and Virtual Outputs",
     quick: "Configure Virtual Buttons and Virtual Outputs here. Changes must be ON to edit; Stop always works. Settings and button definitions are bridge-shared, so phone and desktop agree.",
     deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
@@ -942,28 +942,30 @@ function askSettingDefs(addr){
   sendMsg(a4(addr), buildPayload(MID.GET_SETTING_DEFS, [0]));
 }
 function settingValueText(st){
+  // Text settings carry NA in the numeric field by design; the text
+  // itself is the value (Tile Name showed "not available", Gary
+  // Dec 31, 2026). Check kind before the NA/error sentinels.
+  if (st.kind === 3) return st.text ? "\"" + st.text + "\"" : "(empty)";
   if (st.value === 0x7FFF) return "not available";
   if (st.value === 0x7FFE) return "error";
   if (st.kind === 0) return st.value ? "On" : "Off";
   if (st.kind === 2) return (st.choices[st.value] || ("choice " + st.value));
-  if (st.kind === 3) return st.text || "";
   return String(st.value);
 }
-function renderSettings(rec){
-  var host = document.getElementById("dvSettings"); if (!host) return;
-  // Re-ask only on silence: 40 tile settings pace out over ~7 s, and
-  // re-asking mid-stream restarts the reply from zero (Dec 30, 2026).
-  if (!rec.settingsDone && Date.now() - Math.max(rec.settingsAskedAt, rec.settingsLastAt || 0) > 5000) askSettingDefs(rec.addr);
-  var list = Array.from(rec.settings.values()).sort(function(a, b){ return a.id - b.id; });
-  if (!list.length){
-    host.innerHTML = '<div class="hint">' + (rec.settingsDone
-      ? "This device declares no defined settings."
-      : "Asking the device what settings it declares…") + "</div>";
-    return;
-  }
-  host.innerHTML = list.map(function(st){
+// Tile settings are declared as "Tile x.y Mode/Step %/Name/Value/
+// Unit"; group them with that tile's output + alert instead of a
+// separate Defined Settings place (Gary, Dec 31, 2026).
+function tileSettingTile(st){
+  var m = /^Tile (\d+)\.(\d+) (Mode|Step %|Name|Value|Unit)$/.exec(st.name || "");
+  if (!m) return -1;
+  return (parseInt(m[1], 10) - 1) * 4 + (parseInt(m[2], 10) - 1);
+}
+function settingRowHtml(rec, st){
     var key = rec.addr + ":" + st.id;
     var dirty = settingDirty[key];
+    // A dirty value only counts if its type fits the kind: a stale
+    // choice label must never land in a text input (Dec 31, 2026).
+    if (dirty !== undefined && st.kind !== 3 && isNaN(parseInt(dirty, 10))) dirty = undefined;
     var cur = dirty !== undefined ? dirty : (st.kind === 3 ? (st.text || "") : st.value);
     var control = "";
     if (st.kind === 0){
@@ -986,38 +988,63 @@ function renderSettings(rec){
     var status = st.status === null || st.status === undefined || st.status === 0 ? "" :
       ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
     return '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
-      ' <span class="hint">#' + st.id + " · now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
+      ' <span class="hint">#' + st.id + " \u00B7 now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
       control + ' <button class="small" data-change="1" data-setting-set="' + st.id + '">Set</button></span></div>';
-  }).join("");
 }
-document.getElementById("dvSettings").addEventListener("input", function(e){
+function renderSettings(rec){
+  var host = document.getElementById("dvSettings"); if (!host) return;
+  // Re-ask only on silence: 40 tile settings pace out over ~7 s, and
+  // re-asking mid-stream restarts the reply from zero (Dec 30, 2026).
+  if (!rec.settingsDone && Date.now() - Math.max(rec.settingsAskedAt, rec.settingsLastAt || 0) > 5000) askSettingDefs(rec.addr);
+  // Tile settings render grouped with their tile in Outputs; this
+  // card keeps only the rest, and hides when there is no rest
+  // (Gary, Dec 31, 2026).
+  var list = Array.from(rec.settings.values())
+    .filter(function(st){ return tileSettingTile(st) < 0; })
+    .sort(function(a, b){ return a.id - b.id; });
+  var card = document.getElementById("dvSettingsCard");
+  if (!list.length){
+    if (card) card.style.display = rec.settingsDone ? "none" : "";
+    host.innerHTML = '<div class="hint">' + (rec.settingsDone
+      ? "This device declares no defined settings beyond its tiles."
+      : "Asking the device what settings it declares\u2026") + "</div>";
+    return;
+  }
+  if (card) card.style.display = "";
+  host.innerHTML = list.map(function(st){ return settingRowHtml(rec, st); }).join("");
+}
+function settingInputHandler(e){
   if (view.addr === null) return;
   var m = /^setting(?:Val|Num)(\d+)$/.exec(e.target.id || ""); if (!m) return;
   settingDirty[view.addr + ":" + m[1]] = e.target.value;
   var other = document.getElementById((e.target.id.indexOf("Num") >= 0 ? "settingVal" : "settingNum") + m[1]);
   if (other) other.value = e.target.value;
-});
-document.getElementById("dvSettings").addEventListener("click", function(e){
+}
+function settingClickHandler(e){
   var b = e.target.closest("button[data-setting-set]");
-  if (!b || view.addr === null) return;
-  if (!requireChanges()) return;
+  if (!b || view.addr === null) return false;
+  if (!requireChanges()) return true;
   var id = parseInt(b.getAttribute("data-setting-set"), 10);
   var rec = nodeRec(view.addr), st = rec.settings.get(id);
   var el = document.getElementById("settingVal" + id);
-  if (!st || !el) return;
+  if (!st || !el) return true;
   if (st.kind === 3){
     var bytes = [id];
     for (var i = 0; i < el.value.length && i < 20; i++) bytes.push(el.value.charCodeAt(i) & 0x7F);
     bytes.push(0);
     sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_TEXT, bytes));
+    st.text = el.value;   // optimistic; FB05 reply confirms/corrects
   } else {
     var v = parseInt(el.value, 10);
-    if (isNaN(v)) return;
+    if (isNaN(v)) return true;
     sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_VALUE, [id, v & 0xFF, (v >> 8) & 0xFF]));
   }
   delete settingDirty[view.addr + ":" + id];
   showMsg("Setting " + id + " sent to " + a4(view.addr) + " (device replies with its value).");
-});
+  return true;
+}
+document.getElementById("dvSettings").addEventListener("input", settingInputHandler);
+document.getElementById("dvSettings").addEventListener("click", settingClickHandler);
 
 function renderDevice(){
   if (view.addr === null) return;
@@ -1092,8 +1119,23 @@ function renderDevice(){
         '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
         '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
     }
+    var tileSettingsHtml = "";
+    if (o.kind === "Display"){
+      var tIdx = o.epIdx - 1;
+      var order = { "Mode": 0, "Step %": 1, "Name": 2, "Value": 3, "Unit": 4 };
+      tileSettingsHtml = Array.from(rec.settings.values())
+        .filter(function(st){ return tileSettingTile(st) === tIdx; })
+        .sort(function(a, b){
+          var ka = order[(a.name || "").replace(/^Tile \d+\.\d+ /, "")] || 0;
+          var kb = order[(b.name || "").replace(/^Tile \d+\.\d+ /, "")] || 0;
+          return ka - kb;
+        })
+        .map(function(st){ return settingRowHtml(rec, st); }).join("");
+      if (!tileSettingsHtml && !rec.settingsDone)
+        tileSettingsHtml = '<div class="hint">Asking tile settings\u2026</div>';
+    }
     return '<button class="outbtn" data-output="' + o.epIdx + '" data-output-cmd="' + o.epCmd + '" data-output-kind="' + esc(o.kind) + '">' +
-      esc(o.label) + ' <span class="hint">' + esc(endpointLabel(o.epCmd, o.epIdx)) + "</span> →" + summary + "</button>" + alertRow;
+      esc(o.label) + ' <span class="hint">' + esc(endpointLabel(o.epCmd, o.epIdx)) + "</span> →" + summary + "</button>" + alertRow + tileSettingsHtml;
   }).join("");
 }
 document.getElementById("dvLost").addEventListener("click", function(e){
@@ -1124,6 +1166,7 @@ document.getElementById("dvLost").addEventListener("click", function(e){
   }, 5000);
 });
 document.getElementById("dvOutputs").addEventListener("input", function(e){
+  settingInputHandler(e);
   if (view.addr === null) return;
   var m = /^(alertHi|alertLo)(\d+)$/.exec(e.target.id || ""); if (!m) return;
   var key = view.addr + ":" + m[2];
@@ -1132,6 +1175,7 @@ document.getElementById("dvOutputs").addEventListener("input", function(e){
   alertDirty[key][field] = e.target.value;
 });
 document.getElementById("dvOutputs").addEventListener("click", function(e){
+  if (settingClickHandler(e)) return;
   var rbtn = e.target.closest("button[data-alert-remove]");
   if (rbtn && view.addr !== null){
     if (!requireChanges()) return;
