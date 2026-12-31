@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123001   // Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123101   // Dec 31, 2026 (Gary): comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -20,7 +20,6 @@
 // TOC Source in a child subtree
 // TOC Indicated lost child
 // TOC Control the network light
-// TOC Initialize the MRF24J
 // TOC Manual Restore PREEMIE state
 // TOC Complete the PREEMIE reset
 // TOC EEPROM initialization
@@ -64,7 +63,6 @@
 // TOC Cooldown breathing green
 // TOC Attempt binding (member side)
 // TOC Proof duplicate suppression
-// TOC Recieve MRF24J buffer
 // TOC Recieve raw MRF24J messages
 // TOC Retransmit (repeat only if children)
 // TOC Rolling counter (16-bit freshness)
@@ -77,6 +75,7 @@
 // TOC Parent watch (Silver)
 
 // TOC Individual Recieve messages
+// TOC Handle the recieve payload
       //TOC  WHAT_Buffer_RX returns TRUE if there is a new message in the recieve buffer.
 // TOC Identify the message type and act accordingly
   // TOC Rx Beacon message
@@ -102,7 +101,6 @@
 // TOC Handle Light color based on network status
 
 // TOC Put new message into buffer
-// TOC Transmit Message from buffer
 // ***************************
 
   TODO:
@@ -1497,7 +1495,7 @@ void WHAT_begin(void)
   #ifdef CHILD_MONITOR
   Serial.println(F("WHAT Auto-addressing enabled"));
   #endif
-  // Registration table (flash): one loop instead of 25 call sites.
+  // Registration table (flash): one loop instead of 86 call sites.
   // The reusable slot is the 0xFFFF holding entry, found BY ID below -
   // never by position. Dec 26, 2026 bench catch: it was hardcoded
   // index 11, and inserting GET_LOST/GET_CLEAR handlers shifted
@@ -2048,7 +2046,7 @@ void WHAT_RepeatCheck(void)
 // ROLLING COUNTER (Gary, Dec 17, 2026 - priority 3, built with the
 // offer-repeat exclusion): slim 16-bit counter, minimally invasive.
 // Wire format: the ORIGINATOR appends one trailing block
-//   [5][0xF0][0x66][counter lo][counter hi]
+//   [5][0xF1][0x66][counter lo][counter hi]
 // (ROLLING_COUNTER_03) to its packet in WHAT_TransmitPacket, when
 // the packet fits in NUM_PAYLOAD_BYTES with 5 bytes to spare.
 // Repeaters re-air verbatim, so the counter is the originator's,
@@ -4206,7 +4204,7 @@ void WHAT_StateCheck(void)
   //static double gbl_t_flash = millis();
   //static WHAT_State _last_WHAT_network_State = WHAT_STARTUP;
 
-  //TOC Evaluate WHAT network state
+  // TOC Evaluate WHAT network state
 //  switch (gblMailbox.networkState)
 //  {
     /**********************************************************************************/
