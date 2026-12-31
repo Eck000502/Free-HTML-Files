@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123101   // Dec 31, 2026 (Gary): comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123102   // Dec 31, 2026 (Gary): FA/FB identifier renames only (FA02 _0E, text _VAR), wire unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -873,7 +873,7 @@ static void _SettingSendTextPart(uint16_t _to, uint8_t _id, uint8_t _part, const
   uint8_t _n = 0;
   if (_text) while ((_n < 20) && _text[_offset + _n]) { _data[2 + _n] = (uint8_t)_text[_offset + _n]; _n++; }
   _data[2 + _n] = 0;
-  WHAT_TxAddDirected(_to, REPLY_SETTING_DEF_TEXT_03, _data, (uint8_t)(3 + _n));
+  WHAT_TxAddDirected(_to, REPLY_SETTING_DEF_TEXT_VAR, _data, (uint8_t)(3 + _n));
   WHAT_TxFlush();
 }
 static void WHAT_SettingReplyCheck(void)
@@ -892,7 +892,7 @@ static void WHAT_SettingReplyCheck(void)
         (uint8_t)(_s.maxValue & 0xFF), (uint8_t)((_s.maxValue >> 8) & 0xFF),
         (uint8_t)(_s.step & 0xFF), (uint8_t)((_s.step >> 8) & 0xFF),
         (uint8_t)(_s.value & 0xFF), (uint8_t)((_s.value >> 8) & 0xFF) };
-      WHAT_TxAddDirected(_settingReply.to, REPLY_SETTING_DEF_03, _data, 11);
+      WHAT_TxAddDirected(_settingReply.to, REPLY_SETTING_DEF_0E, _data, 11);
       WHAT_TxFlush();
       _settingReply.phase = 1; return;
     }
@@ -990,7 +990,7 @@ static void Rx_GET_SETTING_VALUE_04(WHAT_Packet _pkt, uint8_t _index)
   if (!_s) _SettingReplyValue(_pkt.sourceaddress, _id, WHAT_SETTING_VALUE_NA, WHAT_SETTING_STATUS_UNKNOWN);
   else _SettingReplyValue(_pkt.sourceaddress, _id, _s->value, WHAT_SETTING_STATUS_OK);
 }
-static void Rx_SET_SETTING_TEXT_03(WHAT_Packet _pkt, uint8_t _index)
+static void Rx_SET_SETTING_TEXT_VAR(WHAT_Packet _pkt, uint8_t _index)
 {
   if ((_pkt.destination != mySourceAddress) || (gblNetwork.panID == 0xFFFF)) return;
   uint8_t _id = _pkt.payload[_index + 3];
@@ -1012,7 +1012,7 @@ static void Rx_SET_SETTING_TEXT_03(WHAT_Packet _pkt, uint8_t _index)
   if (_s && (_s->kind == WHAT_SETTING_KIND_TEXT))
     while ((_n < 20) && _s->text[_n]) { _data[2 + _n] = (uint8_t)_s->text[_n]; _n++; }
   _data[2 + _n] = 0;
-  WHAT_TxAddDirected(_pkt.sourceaddress, REPLY_SETTING_TEXT_03, _data, (uint8_t)(3 + _n));
+  WHAT_TxAddDirected(_pkt.sourceaddress, REPLY_SETTING_TEXT_VAR, _data, (uint8_t)(3 + _n));
   WHAT_TxFlush();
 }
 
@@ -1590,7 +1590,7 @@ void WHAT_begin(void)
       {GET_SETTING_DEFS_04, &Rx_GET_SETTING_DEFS_04},
       {SET_SETTING_VALUE_06, &Rx_SET_SETTING_VALUE_06},
       {GET_SETTING_VALUE_04, &Rx_GET_SETTING_VALUE_04},
-      {SET_SETTING_TEXT_03, &Rx_SET_SETTING_TEXT_03},
+      {SET_SETTING_TEXT_VAR, &Rx_SET_SETTING_TEXT_VAR},
     };
     for (uint8_t _i = 0; _i < sizeof(_regs) / sizeof(_regs[0]); _i++)
     {
