@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26123001   // Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26123101   // Dec 31, 2026 (Gary): comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -13,10 +13,17 @@
 //                                   standing state)
 //   <ability> = low nibble: 0 TMPTR, 1 AI, 2 DI, 3 DO, 4 LED, 5 RGB,
 //   6 FET_LOW, 7 FET_HI, 8 TRIAC, 9 PWM, A DISP (see Ability dictionary).
-//   <nn> = TOTAL block bytes, always: [length][command][data...] counted
-//   whole (length byte and command byte(s) included), in hex. A 2-byte
-//   command counts both bytes. Example: CMD_PHYS_RGB_05 is the 5-byte
-//   block [05][75][channel][colorLo][colorHi].
+//   <nn> = TOTAL block bytes for ability families and newer F-page
+//   commands: [length][command][data...] counted whole (length byte
+//   and command byte(s) included), in hex. A 2-byte command counts
+//   both bytes. Example: CMD_PHYS_RGB_05 is the 5-byte block
+//   [05][75][channel][colorLo][colorHi]. HONEST EXCEPTION (Dec 31,
+//   2026 audit): many older F-page identifiers carry a legacy suffix
+//   that is NOT the block length (e.g. REPLY_SETTING_DEF_03 is a
+//   fixed 14-byte block; variable text blocks keep _03), and a few
+//   decimal-looking suffixes predate the hex law. The wire layout in
+//   each section comment is authoritative; renaming those identifiers
+//   is a separate code change, not done in a comment pass.
 //   Channel byte (ability families): 1-254; 0 and 255 reserved/none.
 // ABILITIES COUNT '15+' (Gary, Dec 28, 2026): each ability count is
 //   ONE nibble in the abilities word. 0-14 is the exact count; 15
@@ -66,6 +73,14 @@
 // TOC Return proof commands
 // TOC Identity commands
 
+// TOC Ability dictionary
+// TOC Network and communications requests
+// TOC Replies
+// TOC Full link commands
+// TOC Page F1 security commands
+// TOC FA/FB defined settings
+// ***************************
+
 // TOC FA/FB defined settings
 // FA/FB DEFINED SETTINGS (Gary, Dec 29, 2026): an app declares its own
 // configurable settings; the configurator asks, renders generic
@@ -73,37 +88,66 @@
 // feature (the anti-Proprietary-B: the definition travels with the
 // device, CANopen-dictionary style at WHAT size). FA = definition
 // page, FB = defined commands in use. FE stays proprietary.
-// Kinds: 0 toggle (0/1), 1 step-value (int16 min/max/step, J1939
-// resolution-style), 2 choice-list (value = choice index), 3 text
-// (max 20 chars on the wire). Name max 24 chars; choice labels
-// max 20 chars on the wire (one text part per packet - a 32-byte
+// Kinds: 0 toggle (0/1; a set coerces any nonzero to 1), 1 step-value
+// (int16 min/max/step; a set snaps to the step grid when step > 1,
+// then clamps to min/max, so a clamped value can land off-grid),
+// 2 choice-list (value = choice index), 3 text. Caps as implemented
+// Dec 31, 2026: text storage/FB04 acceptance is 24 chars, but FA03
+// part 2 and FB05 replies truncate text to 20 chars - declare/set
+// text at 20 chars or fewer until that mismatch is fixed in code.
+// Setting names should be 24 chars or fewer; declare does not check,
+// and the wire carries at most 40 (two 20-char chunks). Choice labels
+// truncate to 20 chars with no continuation; keep choice count well
+// under 240 (part byte is 16+i). One text part per packet - a 32-byte
 // payload with the 5-byte rolling counter reserved cannot carry a
-// name plus choices in one block).
+// name plus choices in one block.
 // NA/ERROR sentinels (J1939 style): value 0x7FFF = not available,
-// 0x7FFE = error. A set carrying a sentinel is rejected, never
-// stored. Status byte: 0 ok, 1 not available, 2 error/rejected,
+// 0x7FFE = error. A DIRECTED wire set carrying a sentinel is
+// rejected, never stored; a broadcast FB01 sentinel is ignored.
+// (App-local WHAT_SetSettingValue does not range/sentinel-check -
+// the app owns what it stores/broadcasts.) Status byte: 0 ok,
+// 1 not available (defined, not currently emitted - a text setting
+// read by FB02 returns value NA with status ok), 2 error/rejected,
 // 3 unknown setting id.
-// Wire (block = [len][FA/FB][nn][data...], suffix = total bytes):
-//  FA01 GET_SETTING_DEFS_04 directed, data: startId (0 = all,
-//       1-254 = that one, 0xFF = count/end only). Ask once before
-//       displaying; replies paced one block per 40 ms.
-//  FA02 REPLY_SETTING_DEF_03 variable, data: id, kind, choiceCount,
-//       min int16 LE, max int16 LE, step int16 LE, value int16 LE.
-//       Header only; name/choice text follows in FA03 parts.
-//  FA03 REPLY_SETTING_DEF_TEXT_03 variable, data: id, part, text + 0.
-//       part 0/1 = name chunks 0/1 (20 chars each, name cap 24);
+// Wire (block = [len][FA/FB][nn][data...]; legacy _03 suffixes on
+// FA02/FA03/FB04/FB05 are NOT block lengths - see each line):
+//  FA01 GET_SETTING_DEFS_04 directed (4-byte block), data: startId
+//       (0 = all, 1-254 = that one, 0xFF = count/end only). Ask on
+//       device-page open; configurator re-asks after 5 s of silence
+//       until the end marker. One definition reply in flight per
+//       node - a new ask replaces it. Unknown id: only FA04 returns.
+//       Definition replies: first block immediate, later blocks
+//       paced 40 ms apart. FA02/03/04/FB03/FB05 have no library
+//       receive handler; they are for configurator/app (tap) use.
+//  FA02 REPLY_SETTING_DEF_03 FIXED 14-byte block (legacy suffix),
+//       data: id, kind, choiceCount, min int16 LE, max int16 LE,
+//       step int16 LE, value int16 LE. By kind: toggle 0/1/1,
+//       choice 0/(count-1)/1, text 0/0/0 with value NA. Header
+//       only; name/choice text follows in FA03 parts, in order:
+//       name part 0, name part 1 only if name > 20 chars, choice
+//       parts 16+i, then part 2 current text (text kind only).
+//  FA03 REPLY_SETTING_DEF_TEXT_03 variable 6-26 byte block (legacy
+//       suffix), data: id, part, text (max 20 chars) + 0.
+//       part 0/1 = name chunks 0/1 (20 chars each);
 //       part 2 = current text value (text kind only, Dec 30, 2026);
 //       part 16+i = choice label i.
 //  FA04 REPLY_SETTING_DEFS_END_05 data: totalCount, nextId
-//       (0xFF = done; slice 1 always sends all, nextId 0xFF).
+//       (0xFF = done; always sends all requested, nextId 0xFF).
 //  FB01 SET_SETTING_VALUE_06 data: id (= channel), value int16 LE.
-//       DIRECTED = set this setting. BROADCAST = value stream:
-//       bindable in a link entry as stream-command FB01,
+//       DIRECTED = set this setting; the node answers FB03 and
+//       rebroadcasts FB01 immediately. BROADCAST = numeric value
+//       stream: bindable in a link entry as stream-command FB01,
 //       channel = setting id; receiver gates on its link table.
+//       Text settings have no FB01 stream. Delivered values clamp
+//       to 0-100 at primary endpoints; negative values can arrive
+//       large at non-primary endpoints - bind percent-like values.
 //  FB02 GET_SETTING_VALUE_04 directed, data: id (0xFF = all).
-//  FB03 REPLY_SETTING_VALUE_07 data: id, value int16 LE, status.
-//  FB04 SET_SETTING_TEXT_03 variable directed, data: id, text + 0.
-//  FB05 REPLY_SETTING_TEXT_03 variable, data: id, status, text + 0.
+//       Replies are immediate; id 0xFF sends one FB03 per setting,
+//       unpaced. FB03 REPLY_SETTING_VALUE_07: id, value LE, status.
+//  FB04 SET_SETTING_TEXT_03 variable directed (5-29 byte block,
+//       legacy suffix), data: id, text (accepted to 24 chars) + 0;
+//       answers FB05 immediately. FB05 REPLY_SETTING_TEXT_03
+//       variable 6-26 bytes: id, status, text (truncated 20) + 0.
 #define GET_SETTING_DEFS_04       0xFA01
 #define REPLY_SETTING_DEF_03      0xFA02
 #define REPLY_SETTING_DEF_TEXT_03 0xFA03
@@ -124,13 +168,6 @@
 #define WHAT_SETTING_STATUS_ERROR   2
 #define WHAT_SETTING_STATUS_UNKNOWN 3
 
-// TOC Ability dictionary
-// TOC Network and communications requests
-// TOC Replies
-// TOC Full link commands
-// TOC Page F1 security commands
-// TOC FA/FB defined settings
-// ***************************
 
 //#include "z_WHAT_Command.h"
 
@@ -167,12 +204,12 @@
 #define LOCAL_DATE_NTPv4         0x3D
 #define LOCAL_DATE_NTPv4_ERA_10  0x3E  // 1 byte length, 1 byte command,8 bytes This is an invalid 64 bit format. Upper 32bit is Era, lower is seconds since January 1,1900
 
-#define WAKE_TIME_00_05         0x40    // 1 byte length, 1 byte command,NEXT alarm, H,M,S     // 1 byte command, 3 byte of data (thus the 04 total bytes)
-#define WAKE_TIME_01_05         0x41    // 1 byte length, 1 byte command,Second alarm, H,M,S   // 1 byte command, 3 byte of data (thus the 04 total bytes)
-#define WAKE_WEEK_01_06         0x45    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus the 05 total bytes)
-#define WAKE_WEEK_02_06         0x46    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus the 05 total bytes)
-#define WAKE_WEEK_03_06         0x47    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus the 05 total bytes)
-#define WAKE_DATE_13            0x4A    // 1 byte length, 1 byte command,Alarm time H,M,S,LOCAL_DATE_NTPv4_ERA_08 (see date specification above)    // 1 byte command, 4 byte of data (thus the 05 total bytes)
+#define WAKE_TIME_00_05         0x40    // 1 byte length, 1 byte command,NEXT alarm, H,M,S     // 1 byte command, 3 byte of data (thus 5 total bytes)
+#define WAKE_TIME_01_05         0x41    // 1 byte length, 1 byte command,Second alarm, H,M,S   // 1 byte command, 3 byte of data (thus 5 total bytes)
+#define WAKE_WEEK_01_06         0x45    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus 6 total bytes)
+#define WAKE_WEEK_02_06         0x46    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus 6 total bytes)
+#define WAKE_WEEK_03_06         0x47    // 1 byte length, 1 byte command,BULK Alarm times for monday-sunday H,M,S,(SMUWRFA)  (mask for Sunday,Monday...)     // 1 byte command, 4 byte of data (thus 6 total bytes)
+#define WAKE_DATE_13            0x4A    // 1 byte length, 1 byte command, Alarm time H,M,S + 8-byte date = 13 decimal total (legacy decimal suffix, not hex _0D)
 
 // TOC One-byte commands
 // TOC Ability family commands
@@ -196,7 +233,8 @@
 // tile = AA/index, FET_LOW 3 = 76/3, RGB 1 = 75/1.
 // Expansion is the escape law (Naming dictionary): a command byte
 // greater than 0xEF means another command byte follows; ability
-// 0xFF escapes to the next ability page.
+// 0xFF is RESERVED for a next ability page - not implemented; a
+// 0xFF first byte parses as an escaped 2-byte command and is skipped.
 // Abilities 11-15 reserved in each page (7B-7F, 8B-8F, AB-AF, BB-BF).
 // LEGACY retired Dec 28, 2026 (superseded, IDs reused by families):
 // TEMPERATURE01_DEG_C/F_03, CMD/REPLY_ANALOG01-03_06, CMD/REPLY_DIG01-03_04,
@@ -267,7 +305,10 @@
 // TOC Page F0 network commands
 // *************************************page F0 commands ***************************************
 // ************************************ Network Creation ***************************************
-/*
+/* HISTORICAL (pre-Step-1) narrative - timings, message names and
+* offer contents below do NOT describe the current join machine;
+* the define comments and WHAT.cpp are authoritative. Kept for
+* design history only (labelled Dec 31, 2026).
 *	Network creation:	- This is all built into WHAT.ino, and enabled by #define AUTO_ADDRESSING
 *	All new devices are programmed with PANID FFFF and source address FFFF (considered a preemie)
 *   When a device recognizes it is a preemie (PANID and SA are FFFF), it will periodically send a "REQUEST_JOIN_NETWORK_02" message.
@@ -279,8 +320,7 @@
 *			A (grand)child of the SECOND child is address "0x0012", 2nd child OF THE 2nd child is "0x0022"
 *				A great-grand child - for example, a child of the 3rd (grand)child of the 2nd child would be address "0x0132"
 *			Device 0x0000 is the only device that does not have a parent.
-*			Device 0x3FFF is the highest allowed address on this network. (16383 max devices)
-*			Highest two bits are used for mesh direction and reserved purposes.
+*			Address is trunk nibble + path nibbles; there is no 0x3FFF ceiling in current code (offers run below 0xFFFF).
 *			Address used as source address will be the address responded to as a destination address.
 *
 *	Preemie device sends a REQUEST_JOIN_NETWORK_03 message Every 5 seconds 
@@ -298,7 +338,7 @@
 *			- Sends a NETWORK_ALERT_PREEMIE message so other devices know a preemie is joining (so they can blink their network light)
 *						- This has an advantage of identifying addresses that can see the preemie
 *			- Begins blinking its network light
-*			- Determines if it has a child address available (ChildMask <0x0F) (each device can have up to 16 children)
+*			- Determines if it has a child address available (ChildMask <0x0F) (each device can have up to 14 children; slot 0 is itself)
 *			- Sends a PROPOSE_CHILD_NUMBER_06 message which includes:
 *					Proposed child address
 *					Proposed Latchkey value
@@ -338,10 +378,10 @@
 // TOC Join requests from a preemie
 //New device joining network (preemie) (corresponding responses from network in the 0xF01? section)
 #define REQUEST_JOIN_NETWORK_03  0xF001 // 1 byte length, 2 byte command, 2 byte preemie temp ID, 1 byte flags   // preemie requests joining network listed in PANID (invalid for PAN 0xFFFF). STEP 1 (Nov 24, 2026): the temp ID is a random per-attempt ID that binds this join attempt - offers, the allow, and the accept must echo it, so a second preemie (or a jokester) cannot claim-jump the allow window. PROPOSED (Nov 25, 2026): a trailing flags byte was appended (older builds simply do not read it) - flag 0x01 means the preemie powered on with its network button held and is offering itself as a REPLACEMENT for a lost child; only the parent holding that lost record may answer it with a replacement offer, and only with its own network button.
-#define CHOOSE_NETWORK_05        0xF003 // 1 byte length, 2 byte command, 2 byte PANID - PANID of 0xFFFF must be used in transmission.  Other networks should send NETWORK_JOIN_ABORT_03 to stop trying to join this device.
+#define CHOOSE_NETWORK_05        0xF003 // RESERVED/unimplemented: no sender or handler in current library. // 1 byte length, 2 byte command, 2 byte PANID - PANID of 0xFFFF must be used in transmission.  Other networks should send NETWORK_JOIN_ABORT_03 to stop trying to join this device.
                // Preemie assigns itself the PANID of this network for further connection activities.
 #define ACCEPT_PARENT_06         0xF005 // 1 byte length, 2 byte command, 2 byte parent, 4 byte latchkey, 1 byte relation type, 4 byte confirm nonce, 2 byte preemie temp ID // preemie accepts offer from parent, and proposes latch key value. STEP 1 (Nov 24, 2026): latchkey is now 32 bits and randomly generated (was 16 bits from millis()); the nonce lets the parent prove it holds the latchkey in NETWORK_JOIN_COMPLETE_03 without ever re-sending it; the temp ID must match the one in this preemie's REQUEST_JOIN_NETWORK_03.
-#define REQUEST_SECURITY_KEY_03  0xF007 // 1 byte length, 2 byte command   // Upon reciept of this message, the parent accepts this child.
+#define REQUEST_SECURITY_KEY_03  0xF007 // RESERVED/unimplemented: no sender/handler; key is parent-pushed wrapped (SECURITY_KEY_GIVE) plus GET_SECURITY_KEY_03 resync.
 
 // TOC Join responses from the network
 //New device is joining network (mature response)  (see requests from child in the 0x0? section)
@@ -361,7 +401,7 @@
 #define REJECT_PROOF_03             0xF02E   // 1 byte length, 2 byte command, 4 byte nonce, 4 byte failed proof. (destination is the claimant, source is the challenger) RETURN PROOF (Nov 29, 2026): the challenger's answer when a REPLY_PROOF_03 does not verify. It names the failed attempt - the nonce and the exact proof value that failed - so the claimant can tell a genuine rejection of ITS answer from noise. A claimant whose own answer is rejected concludes its claim to its address is dead and resigns itself to preemie (see Rx_REJECT_PROOF_03 in z_WHAT.ino). The count is WHAT_PROOF_MAX_REJECTS (z_WHAT.h) - 1 since Nov 30, 2026 (Gary's ruling: a counted rejection is bound to a live challenge's nonce, so it cannot be sent accidentally; one is a trustworthy signal).
 #define FORGET_ADDRESS_03           0xF032   // 1 byte length, 2 byte command, 2 byte forgotten address. (destination is broadcast, source is the parent that confirmed the abandon) FORGET ON ABANDON (Nov 30, 2026, Gary's ruling): when a parent confirms a verified ABANDON_CHILD_05 it broadcasts this notice, and every device clears its link-table entries naming the departed address - link entries leave by the device's own verified act, exactly as child records do. ABANDON ONLY: a lost declaration never triggers it (a lost child may return, and a replacement at a lost address keeps its inherited entries). No proof field: a forged notice can only erase link entries, which a configurator or the pairing ritual can rewrite - it grants no authority.
 
-#define PARENT_GIVE_SECURITY_KEY_17 0xF030  //1 byte length, 2 byte command, 14 bytes with latchkey followed by security key.
+#define PARENT_GIVE_SECURITY_KEY_17 0xF030  // RETIRED/unused, superseded by SECURITY_KEY_GIVE_03 (F168 wrapped give). Legacy decimal suffix.
 
 // TOC Identity commands
 // IDENTITY / WHOAMI (Dec 1, 2026, Gary's design): a configurator (Teensy/PC) can census the
@@ -372,13 +412,12 @@
 // broadcast asks everyone (members only), replies paced from the loop with an address-keyed
 // stagger, like the link census. The abilities reply's data area is 24 bytes: version (4, BCD -
 // the bytes read as the date, e.g. 0x26 0x11 0x30 0x04), abilities word (8, see the Ability
-// dictionary below), parent address (2, high byte first), then spare bytes to the end, zero
-// until a future field earns one. The whoami reply carries the node's name as bytes ending in a 0
+// dictionary below), parent address (2, high byte first), named-command mask (2 LE), then 8 spare zero bytes. The whoami reply carries the node's name as bytes ending in a 0
 // byte (names are capped at 24 characters, so name + 0 always fits one packet).
 #define GET_IDENTITY_03             0xF234   // 1 byte length, 2 byte command, 1 byte selector (parts mask: 1 abilities, 2 whoami, 3 both)
-#define REPLY_ABILITIES_03          0xF236   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 10 spare zero)
+#define REPLY_ABILITIES_03          0xF236   // 1 byte length, 2 byte command, 24 bytes of abilities data (4 version BCD, 8 abilities word, 2 parent high/low, 2 named-mask LE, 8 spare zero)
 #define REPLY_WHOAMI_03             0xF238   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte (max 24 chars + 0)
-#define SET_WHOAMI_03               0xF23A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the identity panel (z_WHAT.h).
+#define SET_WHOAMI_03               0xF23A   // 1 byte length, 2 byte command, name bytes + a terminating 0 byte. DIRECTED ONLY, never broadcast. Renames the receiving node: it stores the name in EEPROM (magic-guarded) and answers with REPLY_WHOAMI_03. An empty name (just the 0) erases the EEPROM name - back to the factory name in the app identity panel/builder.
 
 // Alerts (Gary, Dec 25, 2026): display tile thresholds + state.
 // The alert tile byte is UNCHANGED by the Dec 28, 2026 endpoint ruling:
@@ -403,15 +442,15 @@
 // in this order, no decoder needed (Gary's "Binary Coded Hex"). Positions are APPEND-ONLY:
 // never reuse a position, never renumber - a configurator reads old and new nodes with the
 // same dictionary. Positions 11-15 are reserved for abilities not yet invented.
-// A node's own counts are declared in its Identity panel in z_WHAT.h (WHAT_COUNT_*).
+// A node's own counts are declared at runtime by its identity panel / abilities builder.
 #define ABILITY_TMPTR      0   // Temperature sensors (family: CMD_PHYS_TMPTR_04)
 #define ABILITY_AI        1   // Analog inputs (family: CMD_PHYS_AI_07)
-#define ABILITY_DI        2   // Digital inputs (family: CMD_PHYS_DI_04 / CMD_PHYS_DO_04)
-#define ABILITY_DO        3   // Digital outputs (family: CMD_PHYS_DI_04 / CMD_PHYS_DO_04)
+#define ABILITY_DI        2   // Digital inputs (family: CMD_PHYS_DI_04)
+#define ABILITY_DO        3   // Digital outputs (family: CMD_PHYS_DO_04)
 #define ABILITY_LED       4   // Plain lights / LEDs (family: CMD_PHYS_LED_04)
 #define ABILITY_RGB       5   // Colour lights (family: CMD_PHYS_RGB_05)
-#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_PHYS_FET_LOW_04 / CMD_PHYS_FET_HI_04)
-#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_PHYS_FET_LOW_04 / CMD_PHYS_FET_HI_04)
+#define ABILITY_FET_LOW   6   // Low-side FET outputs (family: CMD_PHYS_FET_LOW_04)
+#define ABILITY_FET_HI    7   // High-side FET outputs (family: CMD_PHYS_FET_HI_04)
 #define ABILITY_TRIAC     8   // Triac outputs (family: CMD_PHYS_TRIAC_04)
 #define ABILITY_PWM       9   // Dedicated PWM channels (family: CMD_PHYS_PWM_04). PWM that rides FET pins is counted at the FETs, not here.
 #define ABILITY_DISP     10   // A display (family: CMD_PHYS_DISP_04 / CMD_VIRT_DISP_04 virtual tiles).
@@ -422,7 +461,9 @@
 #define WHAT_ABILITY_COUNT_15PLUS 15   // Count nibble 15 = 15 or more (Gary, Dec 28, 2026; Naming dictionary).
 
 // TOC Network and communications requests
-// Network/communications information
+// Network/communications information. RESERVED/unimplemented except
+// REQUEST_ACK/REPLY_ACKNOWLEDGE: no library handlers for the info/
+// support/turbo requests below; legacy suffixes are not block lengths.
 #define REQUEST_ACK_03              0xF240    // 1 byte length, 2 byte command // destination requested to reply with ACK.
 #define REQUEST_DATA01_0x           0xF241    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
 #define REQUEST_DATA02_0x           0xF242    // 1 byte length, 2 byte command, 1dataCmd, data, 1dataCmd, data, ...
@@ -435,8 +476,8 @@
 #define REQUEST_SUPPORT_THIS_02     0xF24A  // 1 byte length, 2 byte command, 1 databyte containing command that support is being requested for. 
           // For instance...  REQUEST_SUPPORT_THIS_02 o_TRIAC01_02 .....   "does destination support triac output control?"
 #define REQUEST_SUPPORTED_COMMANDS_02 0xF24C  // 1 byte length, 2 byte command //reciever replys with REPLY_SUPPORTED_COMMANDS01_xx...
-#define SWITCH_TO_STANDARD_COMM_02  0xF24E     // 1 byte length, 2 byte command //reciever replys with REPLY_STANDARD_COMM_02
-#define SWITCH_TO_TURBO_COMM_02     0xF24F     // 1 byte length, 2 byte command //reciever replys with REPLY_SWITCH_TO_TURBO_COMM_02
+#define SWITCH_TO_STANDARD_COMM_02  0xF24E     // 1 byte length, 2 byte command //receiver would reply REPLY_STANDARD_COMM_03 (unimplemented)
+#define SWITCH_TO_TURBO_COMM_02     0xF24F     // 1 byte length, 2 byte command //receiver would reply REPLY_SWITCH_TO_TURBO_COMM_03 (unimplemented)
 
 // TOC Replies
 #define REPLY_ACKNOWLEDGE_03        0xF250    // 1 byte length, 2 byte command// Sent in response to REQUEST_ACK.  No data bytes.
@@ -468,7 +509,7 @@
 // Resolve renumbered F266-F269 -> F26A-F26D Dec 26: F267 collided with
 // ACCEPT_FULL_LINK_03 above. Suffix = total block bytes.
 #define GET_LOST_CHILDREN_03 0xF264  // provisional Dec 14, 2026 (Gary): directed query - which child addresses is this unit looking for?
-#define REPLY_LOST_CHILDREN_03 0xF265 // reply: count, then per lost child: address hi,lo + seconds-since-heard hi,lo
+#define REPLY_LOST_CHILDREN_03 0xF265 // variable reply (legacy suffix): count, then per lost child address hi,lo + seconds-since-heard hi,lo; capped at 10 children
 #define GET_CLEAR_CHALLENGE_05 0xF26A // Dec 26, 2026 (Gary): directed to parent, data = lost child address hi,lo. Asks for a one-time nonce to sign a clear of that lost slot.
 #define REPLY_CLEAR_CHALLENGE_0C 0xF26B // reply: child address hi,lo + security epoch hi,lo + nonce32 + status (0 = parent press fresh, sign now; 1 = press needed on parent). Epoch lets a stale requester resync instead of signing blind.
 #define CLEAR_LOST_CHILD_0B 0xF26C // directed to parent: child address hi,lo + epoch hi,lo + proof32 under the network security key over (parent|child, nonce). Parent blanks the slot only if still lost AND its network button was pressed within 30 s (Gary, Dec 26, 2026).
@@ -477,6 +518,11 @@
 // TOC Page F1 security commands
 // *************************************page F1 commands ***************************************
 // Page 1 commands are used entirely for security.
+// HISTORICAL design below (rotating 7-key SECURITY_INFO, breach
+// codes, security controller) is NOT implemented. Current system:
+// founder key + epoch, wrapped SECURITY_KEY_GIVE, signed allow/
+// adoption/abandon/private re-address; only SB_HIJACK/SB_BUMP are
+// sent and only HIJACK is handled. Labelled Dec 31, 2026.
 // All devices must comply with the following security procedures: (These are built into the WHAT.ino file.)
 //		1) if a SecurityInformation command (0xF110) is seen, all devices replace their security key with the new security key.
 //		2) 00 - (hijack) if a message that this device did not send has the same PANID and SourceADDRESS, this device must send a level 1 security breach message.
@@ -513,7 +559,7 @@
 //				** if the current key is the last byte, the new key would be the first byte.
 
 
-#define ROLLING_COUNTER_03 0xF166 // provisional Dec 17, 2026: trailing block [5][F0][66][counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
+#define ROLLING_COUNTER_03 0xF166 // provisional Dec 17, 2026: trailing block [5][F1][66] (5-byte block, legacy _03 suffix)[counter lo][counter hi] appended by originator in WHAT_TransmitPacket when it fits; repeaters preserve it verbatim. Not a command - freshness/dedupe/fraud identity only, no handler.
 #define SECURITY_KEY_GIVE_03 0xF168 // provisional Dec 17, 2026: directed parent->child, epoch + network key wrapped under latchkey + proof. Never clear.
 #define ADOPTION_ANNOUNCE_03 0xF169 // provisional: broadcast old->new, new parent, epoch, security-key proof. Latchkey never in announcement.
 #define ABANDON_ADDRESS_03 0xF16A // provisional: broadcast signed abandon of squatted address, epoch + proof; receivers purge links.
@@ -528,18 +574,18 @@
 #define   SB_BUMP 6   // provisional values Dec 14, 2026 - Gary dictionary call      //(bump)   A parent sees a request to abandon child, but the latchkey value is incorrect.
 #define   SB_LOSTCHILD 7   // provisional values Dec 14, 2026 - Gary dictionary call    //(lostChild)A parent tries to communicate with a child that should be present but does not get a response
 
-#define SECURITY_IN01_03    0xF1E1     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
-#define SECURITY_IN02_03    0xF1E2     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
-#define SECURITY_IN03_03    0xF1E3     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
-#define SECURITY_OUT01_03   0xF1E6     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
-#define SECURITY_OUT02_03   0xF1E7     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
-#define SECURITY_OUT03_03   0xF1E8     // 1 byte length, 1 byte command, 1 byte(8 bits) of data (thus the 03 total bytes)
+#define SECURITY_IN01_03    0xF1E1     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
+#define SECURITY_IN02_03    0xF1E2     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
+#define SECURITY_IN03_03    0xF1E3     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
+#define SECURITY_OUT01_03   0xF1E6     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
+#define SECURITY_OUT02_03   0xF1E7     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
+#define SECURITY_OUT03_03   0xF1E8     // RESERVED future security I/O: 1 length + 2 command + 1 data = 4-byte block (legacy _03 suffix)
 
 
 // ************************************************************************
 // ************************************************************************
 // ************************************************************************
-// Relationship-type constants (WHAT_PERMANENT/WHAT_HOUSE_GUEST/WHAT_ADULT_CHILD/WHAT_LEASE) live in WHAT.h - they are whole-byte wire values in ACCEPT, not commands, and collided with LOCAL_TIME01_05 0x30 / WAKE_TIME_00_05 0x40 here (moved Dec 26, 2026, values unchanged; AdultChild/HouseGuest names Dec 28, 2026).
+// Relationship-type constants (WHAT_PERMANENT/WHAT_HOUSE_GUEST/WHAT_ADULT_CHILD/WHAT_LEASE) live in WHAT.h - they are whole-byte wire values in ACCEPT_PARENT_06, not commands, and collided with LOCAL_TIME01_05 0x30 / WAKE_TIME_00_05 0x40 here (moved Dec 26, 2026, values unchanged; AdultChild/HouseGuest names Dec 28, 2026).
 
 
 #endif
