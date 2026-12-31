@@ -266,7 +266,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123105";   // Dec 31, 2026 (Gary): FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123106";   // Dec 31, 2026 (Gary): text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1008,7 +1008,7 @@ function settingRowHtml(rec, st){
         '<input type="number" size="5" id="settingNum' + st.id + '" min="' + st.min + '" max="' + st.max +
         '" step="' + (st.step || 1) + '" value="' + cur + '">';
     } else {
-      control = '<input type="text" size="22" maxlength="20" id="settingVal' + st.id + '" value="' + esc(cur) + '">';
+      control = '<input type="text" size="22" maxlength="24" id="settingVal' + st.id + '" value="' + esc(cur) + '">';
     }
     var status = st.status === null || st.status === undefined || st.status === 0 ? "" :
       ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
@@ -1055,7 +1055,7 @@ function settingClickHandler(e){
   if (!st || !el) return true;
   if (st.kind === 3){
     var bytes = [id];
-    for (var i = 0; i < el.value.length && i < 20; i++) bytes.push(el.value.charCodeAt(i) & 0x7F);
+    for (var i = 0; i < el.value.length && i < 24; i++) bytes.push(el.value.charCodeAt(i) & 0x7F);
     bytes.push(0);
     sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_TEXT, bytes));
     st.text = el.value;   // optimistic; FB05 reply confirms/corrects
