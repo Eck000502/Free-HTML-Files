@@ -1,4 +1,4 @@
-#define WHAT_RADIO_ESP32C6_VERSION 26121701   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_ESP32C6_VERSION 26123101   // Dec 31, 2026: comment audit only (CSMA backoff wording, no general ACK above seam).
 
 // ***************************
 // TableOfContents:
