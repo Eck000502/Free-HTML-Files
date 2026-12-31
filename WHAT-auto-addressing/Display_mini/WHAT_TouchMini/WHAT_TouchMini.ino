@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123106   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123107   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -287,6 +287,7 @@ void Show_tile(int idx) {
   if (page == 2 && idx == SETTINGS_IDX_BLANK) { value = blankChoiceLabels[blankChoice]; }
   if (page == 2 && idx == SETTINGS_IDX_NETWORK) { bg = netLampColor(); value = netStateWord(); }
   if (page == 2 && idx == SETTINGS_IDX_FOURTH) { value = rotated180 ? "180 deg" : "0 deg"; }
+  gfx->fillRect(x, y, TILE_W, TILE_H, 0x0000);   // corners clear, no screen blank
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -323,17 +324,36 @@ void Show_tile(int idx) {
   gfx->print(value);
 }
 
+// No-blank repaint (Gary, Dec 31, 2026): screens used to
+// fillScreen black then repaint - visible flicker. Tiles and
+// arrows now paint over themselves (black bbox first so rounded
+// corners clear), and only the thin gaps between them are
+// painted black. Nothing blanks the whole screen.
+void paintGaps(void) {
+  gfx->fillRect(0, 0, 320, 2, 0x0000);
+  gfx->fillRect(0, 170, 320, 2, 0x0000);
+  gfx->fillRect(0, 84, 320, 4, 0x0000);
+  gfx->fillRect(0, 0, 2, 172, 0x0000);
+  gfx->fillRect(125, 0, 4, 172, 0x0000);
+  gfx->fillRect(252, 0, 2, 172, 0x0000);
+  gfx->fillRect(318, 0, 2, 172, 0x0000);
+}
+void paintArrows(void) {
+  gfx->fillRect(ARROW_X, 2, 64, TILE_H, 0x0000);
+  gfx->fillRect(ARROW_X, 88, 64, TILE_H, 0x0000);
+  gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
+  gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
+  gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
+  gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
+}
 extern bool alertScreenDrawn;   // defined with Show_alerts below
 void drawScreen() {
   if (anyAlertLatched()) { Show_alerts(); return; }
   if (serviceActive) { Show_service(); return; }
   alertScreenDrawn = false;   // tiles paint over alerts; next alert entry repaints full
-  gfx->fillScreen(0x0000);
+  paintGaps();
   for (int i = 0; i < 4; i++) Show_tile(i);
-  gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
-  gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
-  gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
-  gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
+  paintArrows();
   Serial.printf("page %d (%s)\n", page, pageNames[page]);
 }
 
@@ -720,7 +740,8 @@ static const char *svcNames[4] = {"Make", "Make", "Normal", "Service"};
 static const char *svcSub[4] = {"Preemie", "Replacement", "Operation", "hold 5s = here"};
 void Show_service(void) {
   alertScreenDrawn = false;   // service paints over alerts
-  gfx->fillScreen(0x0000);
+  paintGaps();
+  gfx->fillRect(ARROW_X, 0, 66, 172, 0x0000);   // no arrows on service page
   static const uint16_t flashCols[4] = {0xF800, 0xFFFF, 0x001F, 0x07E0};
   for (int i = 0; i < 4; i++) {
     int x, y; tileGeometry(i, &x, &y);
@@ -731,6 +752,7 @@ void Show_service(void) {
       bg = ((millis() / 150) % 2) ? 0x07E0 : 0x2104;   // fast green blink
     if (svcPhase == 3 && svcAction == i + 1) bg = 0x07E0;
     uint16_t fg = (bg == 0xFFFF) ? 0x0000 : 0xFFFF;
+    gfx->fillRect(x, y, TILE_W, TILE_H, 0x0000);   // corners clear, no screen blank
     gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
     gfx->setTextWrap(false); gfx->setTextColor(fg); gfx->setTextSize(2);
     gfx->setCursor(x + 8, y + 8);  gfx->print(svcNames[i]);
