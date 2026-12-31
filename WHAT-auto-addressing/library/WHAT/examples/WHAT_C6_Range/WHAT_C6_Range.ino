@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26122901   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26123101   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
 // library holds/manages the link table, this app controls its size
@@ -801,9 +801,14 @@ void Loop_SendData(void)
     WHAT_TxAddBroadcastByte(RPLY_PHYS_PWM_04, 1, PWM_OUT_1);
     WHAT_TxAddBroadcastByte(RPLY_PHYS_PWM_04, 2, PWM_OUT_2);
     WHAT_TxAddBroadcastByte(RPLY_PHYS_PWM_04, 3, PWM_OUT_3);
-    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 1, PWM_OUT_1 ? 100 : 0);   // Physical FET actual (8x reply, Dec 28, 2026)
-    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 2, PWM_OUT_2 ? 100 : 0);
-    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 3, PWM_OUT_3 ? 100 : 0);
+    // Physical FET actual (8x reply) carries percent duty, NOT
+    // boolean (Gary, Dec 31, 2026: boolean 100 made tiles believe
+    // actual=100 at 50% duty, so Analog+ reasserted 100 ~7 s later).
+    // Rendered duty: PWM percent in analog mode, steady 0/100 in
+    // digital mode - the same values Loop_PWMOutputs drives.
+    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 1, (analog_control == PWM_OUTPUTS) ? PWM_OUT_1 : (b_o_FET1 ? 100 : 0));
+    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 2, (analog_control == PWM_OUTPUTS) ? PWM_OUT_2 : (b_o_FET2 ? 100 : 0));
+    WHAT_TxAddBroadcastByte(RPLY_PHYS_FET_LOW_04, 3, (analog_control == PWM_OUTPUTS) ? PWM_OUT_3 : (b_o_FET3 ? 100 : 0));
 
     if (_moved)
     { Serial.print(F("Sent PWM: ")); Serial.print(_sent1); Serial.print(F(", ")); Serial.print(_sent2); Serial.print(F(", ")); Serial.println(_sent3); }
