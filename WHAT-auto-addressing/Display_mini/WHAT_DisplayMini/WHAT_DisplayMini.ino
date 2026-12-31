@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123110   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123111   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -205,6 +205,17 @@ void tileGeometry(int idx, int *x, int *y) {
 }
 bool anyAlertLatched(void);   // defined in Alerts
 void Show_alerts(void);
+// Scroll window offset: hold 4 s, scroll 350 ms/char, hold 1 s.
+int tileScrollOffset(int len) {
+  if (len <= 9) return 0;
+  int span = len - 9;
+  unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
+  unsigned long ph = millis() % cycle;
+  if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
+    return 1 + (int)((ph - 4000UL) / 350UL);
+  if (ph >= 4000UL + (unsigned long)span * 350UL) return span;
+  return 0;
+}
 void Show_tile(int idx) {
   if (anyAlertLatched()) return;   // alert screen owns display (Gary, Dec 25)
   int x, y; tileGeometry(idx, &x, &y);
@@ -230,7 +241,10 @@ void Show_tile(int idx) {
   const char *value = t.value;
   if (page == 2 && idx == SETTINGS_IDX_BLANK) { value = blankChoiceLabels[blankChoice]; }
   if (page == 2 && idx == SETTINGS_IDX_NETWORK) { bg = netLampColor(); value = netStateWord(); }
-  gfx->fillRect(x, y, TILE_W, TILE_H, 0x0000);   // corners clear, no screen blank
+  // Corner-only clear (Gary, Dec 31, 2026): whole-tile black
+  // bbox before repaint flickered on scroll ticks.
+  gfx->fillRect(x, y, 8, 8, 0x0000); gfx->fillRect(x + TILE_W - 8, y, 8, 8, 0x0000);
+  gfx->fillRect(x, y + TILE_H - 8, 8, 8, 0x0000); gfx->fillRect(x + TILE_W - 8, y + TILE_H - 8, 8, 8, 0x0000);
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -243,16 +257,7 @@ void Show_tile(int idx) {
   // Dec 23, 2026). Cycle: hold 4 s, scroll 350 ms/char, hold 1 s.
   const char *dispName = (page < TILE_PAGES && t.customName[0]) ? t.customName : t.name;
   int nameLen = (int)strlen(dispName);
-  int offset = 0;
-  if (nameLen > 9) {
-    int span = nameLen - 9;
-    unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
-    unsigned long ph = millis() % cycle;
-    if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
-      offset = 1 + (int)((ph - 4000UL) / 350UL);
-    else if (ph >= 4000UL + (unsigned long)span * 350UL)
-      offset = span;
-  }
+  int offset = tileScrollOffset(nameLen);
   gfx->setCursor(x + 8, y + 8);
   for (int i = 0; i < 9 && dispName[offset + i]; i++) gfx->write((uint8_t)dispName[offset + i]);
   // Line 2: channel (Gary, Dec 23, 2026), or the tile's Line 2
@@ -261,16 +266,8 @@ void Show_tile(int idx) {
   if (dispSub[0]) {
     // Line 2 scrolls like line 1 when longer than 9 (Gary, Dec 31,
     // 2026: 24-char text, glass scrolls for the extras).
-    int subLen = (int)strlen(dispSub), subOffset = 0;
-    if (subLen > 9) {
-      int span = subLen - 9;
-      unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
-      unsigned long ph = millis() % cycle;
-      if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
-        subOffset = 1 + (int)((ph - 4000UL) / 350UL);
-      else if (ph >= 4000UL + (unsigned long)span * 350UL)
-        subOffset = span;
-    }
+    int subLen = (int)strlen(dispSub);
+    int subOffset = tileScrollOffset(subLen);
     gfx->setCursor(x + 8, y + 26);
     for (int i = 0; i < 9 && dispSub[subOffset + i]; i++) gfx->write((uint8_t)dispSub[subOffset + i]);
   }
@@ -1240,7 +1237,15 @@ void loop() {
     if (anyAlertLatched()) Show_alerts();   // alert lines scroll like tile names (Gary, Dec 31, 2026)
     else for (int i = 0; i < 4; i++) {
       Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
-      if (strlen(t.customName[0] ? t.customName : t.name) > 9 || strlen(t.line2Text[0] ? t.line2Text : t.sub) > 9) Show_tile(i);
+      // Repaint only when a scroll window moved (Gary, Dec 31,
+      // 2026): repainting every 350 ms tick, holds included,
+      // flickered the whole tile page.
+      static int _lastOff[4][2] = {{-1,-1},{-1,-1},{-1,-1},{-1,-1}};
+      int o1 = tileScrollOffset((int)strlen(t.customName[0] ? t.customName : t.name));
+      int o2 = tileScrollOffset((int)strlen(t.line2Text[0] ? t.line2Text : t.sub));
+      if (o1 != _lastOff[i][0] || o2 != _lastOff[i][1]) {
+        _lastOff[i][0] = o1; _lastOff[i][1] = o2; Show_tile(i);
+      }
     }
   }
   static unsigned long _bindCheckMs = 0;
