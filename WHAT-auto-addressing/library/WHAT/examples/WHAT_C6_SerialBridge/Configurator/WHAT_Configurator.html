@@ -266,7 +266,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123104";   // Dec 31, 2026 (Gary): comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123105";   // Dec 31, 2026 (Gary): FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -307,8 +307,8 @@ var COMMAND_NAMES = {
   0x0000:"GOODMORNING_02", 0x0001:"GOODNIGHT_02", 0x0002:"I_ARRIVEDHOME_02", 0x0003:"I_LEAVINGHOME_02",
   0x0004:"EVERYONELEAVING_02", 0x0005:"ALL_AWAY_X_HOURS_03", 0x0006:"ALL_AWAY_X_DAYS_03",
   0x0007:"LEAVE_FOR_VACATION_02", 0x0008:"ARRIVE_FROM_VACATION_02",
-  0xFA01:"GET_SETTING_DEFS_04", 0xFA02:"REPLY_SETTING_DEF_03", 0xFA03:"REPLY_SETTING_DEF_TEXT_03", 0xFA04:"REPLY_SETTING_DEFS_END_05",
-  0xFB01:"SET_SETTING_VALUE_06", 0xFB02:"GET_SETTING_VALUE_04", 0xFB03:"REPLY_SETTING_VALUE_07", 0xFB04:"SET_SETTING_TEXT_03", 0xFB05:"REPLY_SETTING_TEXT_03"};
+  0xFA01:"GET_SETTING_DEFS_04", 0xFA02:"REPLY_SETTING_DEF_0E", 0xFA03:"REPLY_SETTING_DEF_TEXT_VAR", 0xFA04:"REPLY_SETTING_DEFS_END_05",
+  0xFB01:"SET_SETTING_VALUE_06", 0xFB02:"GET_SETTING_VALUE_04", 0xFB03:"REPLY_SETTING_VALUE_07", 0xFB04:"SET_SETTING_TEXT_VAR", 0xFB05:"REPLY_SETTING_TEXT_VAR"};
 // The named household commands (Gary's Add Command screen): basic on/offs, no value of their own.
 var NAMED_COMMANDS = [
   { mid: 0x0000, label: "Good Morning" },
