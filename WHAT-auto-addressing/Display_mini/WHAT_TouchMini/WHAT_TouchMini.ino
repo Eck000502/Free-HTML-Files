@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123103   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123104   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -209,6 +209,7 @@ struct Tile {
   uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
   unsigned long actualMs; // when actualValue feedback last arrived (stale-commanded guard, Gary Dec 31, 2026)
   char line2Text[21];     // line-2 defined text setting (Gary, Dec 31, 2026); empty = default ch<channel> / second named word
+  bool sendKnown;         // sendValue is real (pressed, or feedback adopted); false at boot = unknown, stay silent (Gary, Dec 31, 2026)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
@@ -538,7 +539,7 @@ void btn_TilePress(int tileIndex) {
   if (next < 0) next = 0;
   if (next > 100) next = 100;
   t.sendValue = (uint8_t)next;
-  t.pendingValue = t.sendValue; t.pendingActive = true; t.pendingMs = millis();
+  t.pendingValue = t.sendValue; t.pendingActive = true; t.pendingMs = millis(); t.sendKnown = true;
   Serial.printf("tile %d press (%s) -> send %u%%\n", tileIndex, t.name, t.sendValue);
   broadcastVirtualButtons(true);
 }
@@ -850,6 +851,7 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
 // not overwrite commanded; later differing feedback is another
 // control intervening - resync send to actual.
 static void tileSyncFeedback(Tile &tile){
+  tile.sendKnown = true;   // feedback heard: sendValue now tracks a real actual (Gary, Dec 31, 2026)
   if (tile.pendingActive && tile.actualValue == tile.pendingValue) {
     tile.pendingActive = false; tile.sendValue = tile.actualValue;
   } else if (tile.pendingActive && millis() - tile.pendingMs < 1500UL) {
@@ -1128,6 +1130,7 @@ void refreshTileBindings(void)
     if (found && (!tiles[ti].bound || sigChanged)) {
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");   // grey until heard
       tiles[ti].lastHeardMs = 0; tiles[ti].haveActual = false; tiles[ti].namedState = false;
+      tiles[ti].sendKnown = false; tiles[ti].pendingActive = false;   // (re)bound: value unknown until feedback or press
       Serial.printf("tile %d bound <- %04X cmd %02X ch %u (%s)\n", ti, sigSrc, sigCmd, sigChan, wantName);
     }
     if (found && (strcmp(tiles[ti].name, wantName) || strcmp(tiles[ti].sub, wantSub))) {
@@ -1200,10 +1203,20 @@ void broadcastVirtualButtons(bool force) {
   // sends and starts fresh. Press flushes now; refresh drains paced.
   for (int i = 0; i < TILE_PAGES * 4; i++) {
     uint8_t channel = (uint8_t)(i + 1);   // tile virtual channel 1..8
-    WHAT_TxAddBroadcastByte(CMD_VIRT_AI_04, channel, tiles[i].sendValue);
     uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].boundCommand)
                         ? WHAT_CMD_ABILITY(tiles[i].boundCommand)
                         : ABILITY_AI;
+    // Boot/rebind: sendValue starts 0 but that is unknown, not a
+    // command - announcing it drove COM5 to 0% on power cycle
+    // before its reply could be adopted (Gary, Dec 31, 2026).
+    // Silent until a press commands a value or feedback syncs one.
+    // TMPTR/RGB mirrors carry heard data, known once heard.
+    bool mirrorKnown = (ability == ABILITY_TMPTR || ability == ABILITY_RGB)
+                         ? (tiles[i].lastHeardMs != 0) : tiles[i].sendKnown;
+    if (!tiles[i].sendKnown && !mirrorKnown) continue;
+    if (tiles[i].sendKnown)
+      WHAT_TxAddBroadcastByte(CMD_VIRT_AI_04, channel, tiles[i].sendValue);
+    if (!mirrorKnown) continue;
     switch (ability) {
       case ABILITY_TMPTR:
         WHAT_TxAddBroadcastByte(RPLY_VIRT_TMPTR_04, channel,
