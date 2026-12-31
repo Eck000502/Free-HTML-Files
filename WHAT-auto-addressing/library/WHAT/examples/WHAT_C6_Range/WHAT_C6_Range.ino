@@ -1,9 +1,8 @@
-#define WHAT_C6_VERSION 26123101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_VERSION 26123102   // Dec 31, 2026: comment audit only.
 
-// EXPERIMENT (Dec 12, 2026 evening, Gary's approved split): the
-// library holds/manages the link table, this app controls its size
-// (32 entries for now) and owns the meaning through one match
-// callback. Temporary WHAT library - NOT live WHAT.
+// Library holds/manages the link table; this app controls its size
+// (32 entries) and owns the meaning through one match callback.
+// (Dec 12, 2026 split, now the standing design - not temporary.)
 #define APP_LINK_ENTRIES 32
 
 // TOC Identity panel
@@ -27,7 +26,7 @@
 #define WHAT_COUNT_TRIAC   0
 #define WHAT_COUNT_PWM     0
 #define WHAT_COUNT_DISP    0
-#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Bit N = app has a registry routine for named command N; 0 = declare none.
+#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Legacy panel mask, unused here: abilities builder below calls .allNamed(), which is the live declaration.
 
 
 // ***************************
@@ -90,7 +89,7 @@
 //   NOTE: holding BOOT while powering up puts the C6 in download mode
 //   instead of running the sketch - the Nano's hold-at-power preemie
 //   reset gesture does not carry over. Press BOOT only after boot.
-//   (A preemie reset for C6 nodes is an open item, not yet designed.)
+//   (A use serial a abandon ritual after boot, or BOOT as network button after boot; hold-at-power does not carry over.)
 
 #define USED_EEPROM_VALUE 0x80   // Same EEPROM token/layout as the Nano apps - identity storage is the base's, unchanged.
 
@@ -765,8 +764,10 @@ void Loop_SendData(void)
 {
   // Joined-only gate, send-on-change with slow refresh. Inputs AND
   // outputs in a SINGLE transmit (Gary, Dec 22, 2026): three
-  // CMD_PHYS_PWM_04 input blocks + three RPLY_PHYS_PWM_04 output-state
-  // blocks, so indicators can verify the output actually moved.
+  // CMD_PHYS_PWM_04 inputs + three RPLY_PHYS_PWM_04 output-state
+  // blocks + three RPLY_PHYS_FET_LOW_04 percent-duty blocks (9
+  // total; FET reply is percent duty, steady 0/100 digital), so
+  // indicators/tiles verify the output actually moved.
   static unsigned long _transmit_delay = millis();
   static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;
   static uint8_t _st_sentO1 = 0xFF, _st_sentO2 = 0xFF, _st_sentO3 = 0xFF;
