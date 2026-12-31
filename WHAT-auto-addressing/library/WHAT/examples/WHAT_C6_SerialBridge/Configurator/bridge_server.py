@@ -7,10 +7,13 @@ relays between the page and one WHAT bridge unit plugged into this PC.
     bridge unit --(USB serial, TAP/SEND line protocol v1)--> this host
     this host   --(HTTP + Server-Sent Events)--> any browser in the house
 
-The basement-PC-hosts, everything-else-looks model: this program owns
-the COM port; phones, laptops and desktops just open the page. All the
-WHAT smarts (census, decode, link editing) live in the page - this host
-is a pipe, exactly like the unit at the other end of the cable.
+The bridge host owns the COM port, shared page configuration
+(what_config.json), Virtual Output cycles, history replay, and QR
+connect info; browsers provide census, decode, and link editing.
+The USB unit relays network traffic and signs clear-lost requests
+in firmware. Packaged exe bundles WHAT_Configurator.html at build
+time - editing/pulling HTML beside the exe does NOT update the
+served page; rebuild and restart the exe after page changes.
 
 Usage:
     pip install pyserial segno
@@ -18,7 +21,7 @@ Usage:
     python bridge_server.py                 (first serial port found)
     python bridge_server.py --port COM5 --http-port 8420
 
-Dependencies: pyserial for the USB unit and segno for QR codes.
+Dependencies: pyserial for the USB unit; segno optional, QR only.
 Everything else is the standard library.
 """
 
@@ -53,16 +56,17 @@ def resource_path(name):
 
     When this program is frozen into an .exe by PyInstaller, files added
     with --add-data are unpacked to sys._MEIPASS at run time. When it
-    runs as a plain script, they sit next to this file. Everything that
-    needs a bundled file goes through here so the difference lives in
-    exactly one place.
+    runs as a plain script, they sit next to this file. Frozen mode
+    reads ONLY sys._MEIPASS, never an adjacent updated HTML file -
+    a page change requires rebuilding the exe. Shared
+    what_config.json is deliberately outside the bundle.
     """
     if getattr(sys, "frozen", False):
         return Path(sys._MEIPASS) / name
     return Path(__file__).resolve().parent / name
 
 
-BRIDGE_SERVER_VERSION = "26122804"   # YYMMDD##; bump on any change here (matches configurator PAGE_BUILD)
+BRIDGE_SERVER_VERSION = "26123101"   # YYMMDD##; bump on any change here (independent of configurator PAGE_BUILD)
 PAGE_FILE = resource_path("WHAT_Configurator.html")
 # Shared page config (virtual buttons/outputs) lives on the bridge
 # machine, next to the exe/script, so every browser - laptop, phone,
@@ -128,8 +132,9 @@ class Bridge:
         while True:
             if self.ser is None:
                 # No unit right now: powered off, unplugged, or not plugged
-                # in yet. Keep trying quietly and pick it up when it comes
-                # back - no bridge restart needed. (Dec 8, 2026: the old
+                # in yet. Keep retrying the SAME COM port; if the unit
+                # returns on a different COM number, restart with --port.
+                # With no initial port, search for first serial port. (Dec 8, 2026: the old
                 # loop RETURNED on the first read failure, so one unplug
                 # killed the feed for good while /status kept claiming
                 # "connected" forever.)
@@ -224,7 +229,8 @@ class Bridge:
 # channel, flags], REPLY_LINK_ENTRY (F2 63) same layout, GET_LINK
 # query unchanged. The page writes those bytes and the device app
 # gates on them; the bridge relays SEND/TAP bytes opaque (its
-# payload length check already admits the 13-byte SET_LINK block),
+# payload check admits 12-byte SET_LINK block and max-length
+# 26-byte FB04 text-setting blocks; FA/FB opaque to bridge),
 # and its own virtual outputs are broadcast streams, not link
 # endpoints. ESCAPE LAW: a command byte > 0xEF means another
 # command byte follows (two-byte command, e.g. F2 61) - the page
@@ -318,7 +324,8 @@ class VirtualEngine:
             else:
                 while not stop.is_set():
                     self.bridge.send_message("FFFF", _vo_payload(vo))
-                    # auto-step percent like the page did
+                    # auto-step percent: bridge implements wrap/stop only;
+                    # bounce is NOT implemented here (percent clamps in payload)
                     if vo.get("family") in ("pwm","named") and vo.get("autoMode") not in (None,"off"):
                         vo["percent"] = vo.get("percent",0) + vo.get("stepInc",10)
                         if vo["autoMode"]=="wrap": vo["percent"] %= 100
