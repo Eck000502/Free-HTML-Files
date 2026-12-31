@@ -227,7 +227,7 @@
       <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
     </div>
     <div class="card">
-      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it; tile alert + Mode/Step/Name/Value/Unit grouped with each tile)</span></h2>
+      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it; tile alert + Mode/Step/Name/Line 2/Value/Unit grouped with each tile)</span></h2>
       <div id="dvOutputs"></div>
     </div>
     <div class="card" id="dvSettingsCard">
@@ -267,7 +267,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123101";   // Dec 31, 2026 (Gary): tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123102";   // Dec 31, 2026 (Gary): Tile Line 2 text setting grouped with tile (empty = ch<channel> default). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -755,7 +755,7 @@ var HELP_TOPICS = {
     deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Name (text, empty = WHOAMI default), Tile Value format (Auto / Percent / Raw / On-Off / Hidden), and Tile Unit suffix (text appended in Auto/Raw) are defined settings too — name the tile and shape its number here, no reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+    deep: "<p>Tile Name (text, empty = WHOAMI default), Tile Line 2 (text, empty = ch&lt;channel&gt; default under the name), Tile Value format (Auto / Percent / Raw / On-Off / Hidden), and Tile Unit suffix (text appended in Auto/Raw) are defined settings too — name the tile and shape its number here, no reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
   outputs: { title: "Outputs: click one to choose what it listens to",
     quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
     deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
@@ -767,7 +767,7 @@ var HELP_TOPICS = {
     deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, this output's app does not declare that it responds to named commands.</p>" },
   device: { title: "This device",
     quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
-    deep: "<p>Set Tile Mode / Step / Name / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
+    deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
   config: { title: "Settings and Virtual Outputs",
     quick: "Configure Virtual Buttons and Virtual Outputs here. Changes must be ON to edit; Stop always works. Settings and button definitions are bridge-shared, so phone and desktop agree.",
     deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
@@ -952,11 +952,11 @@ function settingValueText(st){
   if (st.kind === 2) return (st.choices[st.value] || ("choice " + st.value));
   return String(st.value);
 }
-// Tile settings are declared as "Tile x.y Mode/Step %/Name/Value/
-// Unit"; group them with that tile's output + alert instead of a
+// Tile settings are declared as "Tile x.y Mode/Step %/Name/Line 2/
+// Value/Unit"; group them with that tile's output + alert instead of a
 // separate Defined Settings place (Gary, Dec 31, 2026).
 function tileSettingTile(st){
-  var m = /^Tile (\d+)\.(\d+) (Mode|Step %|Name|Value|Unit)$/.exec(st.name || "");
+  var m = /^Tile (\d+)\.(\d+) (Mode|Step %|Name|Line 2|Value|Unit)$/.exec(st.name || "");
   if (!m) return -1;
   return (parseInt(m[1], 10) - 1) * 4 + (parseInt(m[2], 10) - 1);
 }
@@ -1122,7 +1122,7 @@ function renderDevice(){
     var tileSettingsHtml = "";
     if (o.kind === "Display"){
       var tIdx = o.epIdx - 1;
-      var order = { "Mode": 0, "Step %": 1, "Name": 2, "Value": 3, "Unit": 4 };
+      var order = { "Mode": 0, "Step %": 1, "Name": 2, "Line 2": 3, "Value": 4, "Unit": 5 };
       tileSettingsHtml = Array.from(rec.settings.values())
         .filter(function(st){ return tileSettingTile(st) === tIdx; })
         .sort(function(a, b){
