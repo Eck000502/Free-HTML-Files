@@ -1,4 +1,4 @@
-#define WHAT_MRF24J_INO_VERSION 26121201   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_MRF24J_INO_VERSION 26123101   // Dec 31, 2026: comment audit only (TOC, chip-select source).
 
 // ***************************
 // TableOfContents:
@@ -10,12 +10,11 @@
 // TOC Set the source Address for this application
 // TOC Get the source Address from this application
 // TOC Set promiscuous mode
-// TOC Get the channel for this application
+// TOC Set the channel for this application
 // TOC Set the PA LNA
 // TOC Recieve MRF24J buffer
 // TOC Raw message buffer
 // TOC Transmit Message from buffer
-// TOC Put new message into buffer
 // TOC read from the buffer
 // TOC write to the MRF24J
 // Function to initialize the MRF24J physical layer.
@@ -52,7 +51,7 @@ void Mrf24j_Write(uint16_t _address, uint8_t _data);
 // TOC Initialize the MRF24J
 void Mrf24j_begin (uint16_t _myPANID, uint16_t _mySourceAddress)
 {
-  pinMode(WHAT_CHIP_SELECT, OUTPUT);  // Chip Select pin is defined in WHAT.h
+  pinMode(WHAT_CHIP_SELECT, OUTPUT);  // Chip Select pin is driver-default / app-defined (see defines below), not in WHAT.h
   //pinMode(_pin_reset, OUTPUT);
   //pinMode(_pin_int, INPUT);
 
@@ -242,7 +241,7 @@ void Mrf24j_set_promiscuous(boolean _enabled)
 }
 // *************************************************************************
 
-// TOC Get the channel for this application
+// TOC Set the channel for this application
 void Mrf24j_set_channel(uint8_t _channel)
 {
   Mrf24j_Write(MRF24J_RFCTRL0, (((_channel - 11) << 4) | 0x03));
