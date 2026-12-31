@@ -81,6 +81,9 @@
   #helpDeep { margin-top:8px; line-height:1.45; }
   #helpDeep ol, #helpDeep ul { margin:6px 0 6px 20px; padding:0; }
   .help-topic { color:#2050a0; font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  /* Tile Mode help sits with the Mode row itself (Gary, Dec 31, 2026):
+     the selected mode's difference, not only in the global HELP card. */
+  .mode-help { font-size:13px; color:#555; line-height:1.4; padding:0 4px 9px 4px; border-bottom:1px solid #e5e5e0; }
 </style>
 </head>
 <body>
@@ -266,7 +269,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123107";   // Dec 31, 2026 (Gary): text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123108";   // Dec 31, 2026 (Gary): tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -779,7 +782,7 @@ var HELP_TOPICS = {
     deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p><b>Modes:</b> Digital toggle flips 0/100%; Analog + adds Step % per press; Analog \u2212 subtracts Step %; Tap + / hold \u2212 adds on a quick tap and subtracts once after a 700 ms hold (touch display). The help line under each Tile Mode row follows the selected mode.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
   outputs: { title: "Outputs: click one to choose what it listens to",
     quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
     deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
@@ -985,6 +988,25 @@ function tileSettingTile(st){
   if (!m) return -1;
   return (parseInt(m[1], 10) - 1) * 4 + (parseInt(m[2], 10) - 1);
 }
+// Per-mode help beside the tile Mode selection (Gary, Dec 31, 2026).
+// Keyed by the declared choice label so a reordered declaration still
+// describes the mode actually selected; index is the fallback.
+var TILE_MODE_HELP = {
+  "Digital toggle": "Digital toggle: each press flips the announced value between 0% and 100%, opposite the actual feedback. Step % is not used.",
+  "Analog +": "Analog +: each press adds this tile's Step % to the actual feedback value, up to 100%. Rapid presses accumulate. Pair with an Analog \u2212 tile, and bind this tile's feedback to the output reply so it steps from truth.",
+  "Analog -": "Analog \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with an Analog + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
+  "Analog \u2212": "Analog \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with an Analog + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
+  "Tap + / hold -": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value.",
+  "Tap + / hold \u2212": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value."
+};
+function tileModeHelpText(label, idx){
+  if (label && TILE_MODE_HELP[label]) return TILE_MODE_HELP[label];
+  var byIndex = ["Digital toggle", "Analog +", "Analog -", "Tap + / hold -"];
+  return TILE_MODE_HELP[byIndex[idx]] || "";
+}
+function isTileModeSetting(st){
+  return st.kind === 2 && /^Tile \d+\.\d+ Mode$/.test(st.name || "");
+}
 function settingRowHtml(rec, st){
     var key = rec.addr + ":" + st.id;
     var dirty = settingDirty[key];
@@ -999,9 +1021,13 @@ function settingRowHtml(rec, st){
         '<option value="0"' + (cur == 0 ? " selected" : "") + '>Off</option>' +
         '<option value="1"' + (cur == 1 ? " selected" : "") + '>On</option></select>';
     } else if (st.kind === 2){
-      control = '<select id="settingVal' + st.id + '">' +
+      var modeHelp = isTileModeSetting(st) ? tileModeHelpText(st.choices[cur], parseInt(cur, 10)) : "";
+      control = '<select id="settingVal' + st.id + '"' +
+        (modeHelp ? ' data-tile-mode="1" title="' + esc(modeHelp) + '"' : "") + '>' +
         st.choices.map(function(c, i){
-          return '<option value="' + i + '"' + (cur == i ? " selected" : "") + ">" + esc(c || ("choice " + i)) + "</option>";
+          var tip = isTileModeSetting(st) ? tileModeHelpText(c, i) : "";
+          return '<option value="' + i + '"' + (cur == i ? " selected" : "") +
+            (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(c || ("choice " + i)) + "</option>";
         }).join("") + "</select>";
     } else if (st.kind === 1){
       control = '<input type="range" id="settingVal' + st.id + '" min="' + st.min + '" max="' + st.max +
@@ -1013,9 +1039,14 @@ function settingRowHtml(rec, st){
     }
     var status = st.status === null || st.status === undefined || st.status === 0 ? "" :
       ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
-    return '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
+    var row = '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
       ' <span class="hint">#' + st.id + " \u00B7 now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
       control + ' <button class="small" data-setting-set="' + st.id + '">Set</button></span></div>';
+    if (isTileModeSetting(st)){
+      row += '<div class="mode-help" id="modeHelp' + st.id + '">' +
+        esc(tileModeHelpText(st.choices[cur], parseInt(cur, 10))) + "</div>";
+    }
+    return row;
 }
 function renderSettings(rec){
   var host = document.getElementById("dvSettings"); if (!host) return;
@@ -1046,6 +1077,15 @@ function settingInputHandler(e){
   settingDirty[view.addr + ":" + m[1]] = e.target.value;
   var other = document.getElementById((e.target.id.indexOf("Num") >= 0 ? "settingVal" : "settingNum") + m[1]);
   if (other) other.value = e.target.value;
+  // Mode help follows the selection immediately, before Set (Gary,
+  // Dec 31, 2026): tooltip on the select + help line under the row.
+  if (e.target.getAttribute && e.target.getAttribute("data-tile-mode")){
+    var opt = e.target.options[e.target.selectedIndex];
+    var tip = tileModeHelpText(opt ? opt.text : "", parseInt(e.target.value, 10));
+    e.target.title = tip;
+    var helpEl = document.getElementById("modeHelp" + m[1]);
+    if (helpEl) helpEl.textContent = tip;
+  }
 }
 function settingClickHandler(e){
   var b = e.target.closest("button[data-setting-set]");
