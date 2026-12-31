@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26123102   // Dec 31, 2026 (Gary): FA/FB suffixes honest - fixed FA02 _03->_0E (14-byte block), variable text FA03/FB04/FB05 _03->_VAR; wire IDs unchanged. Prior same day: comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26123103   // Dec 31, 2026 (Gary): text replies 24 chars. Prior same day: FA/FB suffixes honest - fixed FA02 _03->_0E (14-byte block), variable text FA03/FB04/FB05 _03->_VAR; wire IDs unchanged. Prior same day: comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -90,13 +90,13 @@
 // Kinds: 0 toggle (0/1; a set coerces any nonzero to 1), 1 step-value
 // (int16 min/max/step; a set snaps to the step grid when step > 1,
 // then clamps to min/max, so a clamped value can land off-grid),
-// 2 choice-list (value = choice index), 3 text. Caps as implemented
-// Dec 31, 2026: text storage/FB04 acceptance is 24 chars, but FA03
-// part 2 and FB05 replies truncate text to 20 chars - declare/set
-// text at 20 chars or fewer until that mismatch is fixed in code.
+// 2 choice-list (value = choice index), 3 text. Caps (Gary, Dec 31,
+// 2026): text storage, FB04 acceptance, and FA03/FB05 replies are
+// all 24 chars - a 24-char reply block is 30 bytes and rides alone
+// without the rolling counter (builder exception in WHAT.cpp).
 // Setting names should be 24 chars or fewer; declare does not check,
-// and the wire carries at most 40 (two 20-char chunks). Choice labels
-// truncate to 20 chars with no continuation; keep choice count well
+// and the wire carries at most 48 (two 24-char chunks). Choice labels
+// truncate to 24 chars with no continuation; keep choice count well
 // under 240 (part byte is 16+i). One text part per packet - a 32-byte
 // payload with the 5-byte rolling counter reserved cannot carry a
 // name plus choices in one block.
@@ -123,11 +123,11 @@
 //       step int16 LE, value int16 LE. By kind: toggle 0/1/1,
 //       choice 0/(count-1)/1, text 0/0/0 with value NA. Header
 //       only; name/choice text follows in FA03 parts, in order:
-//       name part 0, name part 1 only if name > 20 chars, choice
+//       name part 0, name part 1 only if name > 24 chars, choice
 //       parts 16+i, then part 2 current text (text kind only).
-//  FA03 REPLY_SETTING_DEF_TEXT_VAR variable 6-26 byte block,
-//       data: id, part, text (max 20 chars) + 0.
-//       part 0/1 = name chunks 0/1 (20 chars each);
+//  FA03 REPLY_SETTING_DEF_TEXT_VAR variable 6-30 byte block,
+//       data: id, part, text (max 24 chars) + 0.
+//       part 0/1 = name chunks 0/1 (24 chars each);
 //       part 2 = current text value (text kind only, Dec 30, 2026);
 //       part 16+i = choice label i.
 //  FA04 REPLY_SETTING_DEFS_END_05 data: totalCount, nextId
@@ -146,7 +146,7 @@
 //  FB04 SET_SETTING_TEXT_VAR variable directed (5-29 byte block),
 //       data: id, text (accepted to 24 chars) + 0;
 //       answers FB05 immediately. FB05 REPLY_SETTING_TEXT_VAR
-//       variable 6-26 bytes: id, status, text (truncated 20) + 0.
+//       variable 6-30 bytes: id, status, text (max 24) + 0.
 #define GET_SETTING_DEFS_04       0xFA01
 #define REPLY_SETTING_DEF_0E      0xFA02
 #define REPLY_SETTING_DEF_TEXT_VAR 0xFA03
