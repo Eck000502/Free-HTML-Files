@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123107   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123108   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -157,7 +157,7 @@ struct Tile {
   bool sendKnown;         // sendValue is real (pressed, or feedback adopted); false at boot = unknown, stay silent (Gary, Dec 31, 2026)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
-void broadcastVirtualButtons(bool force);   // defined in Virtual button
+void broadcastVirtualButtons(bool force, int pressedTile = -1);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
   {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
@@ -548,7 +548,7 @@ void btn_TilePress(int tileIndex) {
   t.sendValue = (uint8_t)next;
   t.pendingValue = t.sendValue; t.pendingActive = true; t.pendingMs = millis(); t.sendKnown = true;
   Serial.printf("tile %d press (%s) -> send %u%%\n", tileIndex, t.name, t.sendValue);
-  broadcastVirtualButtons(true);
+  broadcastVirtualButtons(true, tileIndex);
 }
 // btn_hitTest: edge primitive for the future touch panel - given a
 // touch point, return the displayed-page slot hit, or -1. Uses
@@ -969,18 +969,26 @@ uint16_t netLampColor(void)
 // cram through the packet builder, splitting packets as needed.
 // On press (force) and 10 s refresh. Declared as AI abilities so
 // the configurator offers them as bindable inputs.
-void broadcastVirtualButtons(bool force) {
+void broadcastVirtualButtons(bool force, int pressedTile) {
   if (mySourceAddress >= 0xFFFF) return;   // not joined: stay silent
   static unsigned long lastSendMs = 0;
   unsigned long now = millis();
   if (!force && now - lastSendMs < 10000UL) return;
   lastSendMs = now;
-  // Every tile in the packet, not just the pressed one: a stranded
-  // commanded value on a sibling tile is the Dec 31 override vector.
+  // Resync every tile first: a stranded commanded value on a sibling
+  // tile is the Dec 31 override vector.
   for (int i = 0; i < TILE_PAGES * 4; i++) tileResyncStale(tiles[i]);
+  // Press packet carries ONLY the pressed tile (Gary, Dec 31, 2026):
+  // a sibling analog tile's sendValue merely tracks feedback, so in
+  // an all-tiles press packet its previous-actual value (90%) rode
+  // after the pressed tile's new value (100%), counted as a changed
+  // vote at the output, and overwrote it - then unchanged rebroadcasts
+  // never restored 100, so Analog+ stopped at 90. The 10 s refresh
+  // still announces every tile, by then all synced to the same actual.
   // Pre-buffer (Gary, Dec 23, 2026): cram every tile in; overflow
   // sends and starts fresh. Press flushes now; refresh drains paced.
   for (int i = 0; i < TILE_PAGES * 4; i++) {
+    if (force && pressedTile >= 0 && i != pressedTile) continue;
     uint8_t channel = (uint8_t)(i + 1);   // tile virtual channel 1..8
     uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].boundCommand)
                         ? WHAT_CMD_ABILITY(tiles[i].boundCommand)
