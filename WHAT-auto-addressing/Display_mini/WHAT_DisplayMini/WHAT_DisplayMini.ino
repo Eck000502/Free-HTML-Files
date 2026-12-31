@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123106   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123107   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -229,6 +229,7 @@ void Show_tile(int idx) {
   const char *value = t.value;
   if (page == 2 && idx == SETTINGS_IDX_BLANK) { value = blankChoiceLabels[blankChoice]; }
   if (page == 2 && idx == SETTINGS_IDX_NETWORK) { bg = netLampColor(); value = netStateWord(); }
+  gfx->fillRect(x, y, TILE_W, TILE_H, 0x0000);   // corners clear, no screen blank
   gfx->fillRoundRect(x, y, TILE_W, TILE_H, 8, bg);
   gfx->setTextWrap(false);
   gfx->setTextColor(fg);
@@ -265,16 +266,35 @@ void Show_tile(int idx) {
   gfx->print(value);
 }
 
-extern bool alertScreenDrawn;   // defined with Show_alerts below
-void drawScreen() {
-  if (anyAlertLatched()) { Show_alerts(); return; }
-  alertScreenDrawn = false;   // tiles paint over alerts; next alert entry repaints full
-  gfx->fillScreen(0x0000);
-  for (int i = 0; i < 4; i++) Show_tile(i);
+// No-blank repaint (Gary, Dec 31, 2026): screens used to
+// fillScreen black then repaint - visible flicker. Tiles and
+// arrows now paint over themselves (black bbox first so rounded
+// corners clear), and only the thin gaps between them are
+// painted black. Nothing blanks the whole screen.
+void paintGaps(void) {
+  gfx->fillRect(0, 0, 320, 2, 0x0000);
+  gfx->fillRect(0, 170, 320, 2, 0x0000);
+  gfx->fillRect(0, 84, 320, 4, 0x0000);
+  gfx->fillRect(0, 0, 2, 172, 0x0000);
+  gfx->fillRect(125, 0, 4, 172, 0x0000);
+  gfx->fillRect(252, 0, 2, 172, 0x0000);
+  gfx->fillRect(318, 0, 2, 172, 0x0000);
+}
+void paintArrows(void) {
+  gfx->fillRect(ARROW_X, 2, 64, TILE_H, 0x0000);
+  gfx->fillRect(ARROW_X, 88, 64, TILE_H, 0x0000);
   gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
   gfx->fillRoundRect(ARROW_X, 88, 64, TILE_H, 8, 0x2945);
   gfx->fillTriangle(ARROW_X + 32, 22, ARROW_X + 14, 58, ARROW_X + 50, 58, 0xFFFF);
   gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
+}
+extern bool alertScreenDrawn;   // defined with Show_alerts below
+void drawScreen() {
+  if (anyAlertLatched()) { Show_alerts(); return; }
+  alertScreenDrawn = false;   // tiles paint over alerts; next alert entry repaints full
+  paintGaps();
+  for (int i = 0; i < 4; i++) Show_tile(i);
+  paintArrows();
   Serial.printf("page %d (%s)\n", page, pageNames[page]);
 }
 
