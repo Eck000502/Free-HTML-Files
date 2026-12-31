@@ -1,6 +1,6 @@
 #ifndef __WHAT_RADIO_h
 #define __WHAT_RADIO_h
-#define WHAT_RADIO_VERSION 26121001   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_RADIO_VERSION 26123101   // Dec 31, 2026: comment audit only.
 
 // ***************************
 // TableOfContents:
@@ -66,7 +66,7 @@ extern WHAT_Radio gblRadio;
 
 // TOC Radio seam prototypes
 // What a radio driver must provide. (Signatures verified against
-// z_WHAT_mrf24J.ino, base 26120807.)
+// the MRF24J driver in src/radio/.)
 void Mrf24j_begin (uint16_t _myPANID, uint16_t _mySourceAddress);
 void Mrf24j_Loop(void);
 bool WHAT_Buffer_RX( WHAT_Packet & _ptr_requested_msg, uint8_t _this_index);
