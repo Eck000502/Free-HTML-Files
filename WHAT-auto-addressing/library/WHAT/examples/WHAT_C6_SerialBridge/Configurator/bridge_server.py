@@ -66,7 +66,7 @@ def resource_path(name):
     return Path(__file__).resolve().parent / name
 
 
-BRIDGE_SERVER_VERSION = "26123101"   # YYMMDD##; bump on any change here (independent of configurator PAGE_BUILD)
+BRIDGE_SERVER_VERSION = "26123102"   # YYMMDD##; bump on any change here (independent of configurator PAGE_BUILD)
 PAGE_FILE = resource_path("WHAT_Configurator.html")
 # Shared page config (virtual buttons/outputs) lives on the bridge
 # machine, next to the exe/script, so every browser - laptop, phone,
@@ -230,7 +230,7 @@ class Bridge:
 # query unchanged. The page writes those bytes and the device app
 # gates on them; the bridge relays SEND/TAP bytes opaque (its
 # payload check admits 12-byte SET_LINK block and max-length
-# 26-byte FB04 text-setting blocks; FA/FB opaque to bridge),
+# 30-byte FB04 text-setting blocks (24-char text); FA/FB opaque),
 # and its own virtual outputs are broadcast streams, not link
 # endpoints. ESCAPE LAW: a command byte > 0xEF means another
 # command byte follows (two-byte command, e.g. F2 61) - the page
@@ -381,8 +381,8 @@ def validate_send(body):
     # Minimum 3: total-length byte + smallest block (len+cmd, e.g.
     # named GOODMORNING_02 = 03 02 00). Length consistency below
     # still rejects garbage. (Gary, Dec 28, 2026.)
-    if not (3 <= len(tokens) <= 28):
-        return None, None, "payload must be 3 to 28 bytes"
+    if not (3 <= len(tokens) <= 32):
+        return None, None, "payload must be 3 to 32 bytes"
     payload = []
     for tok in tokens:
         if not BYTE_RE.match(tok):
