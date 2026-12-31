@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123105   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123106   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -265,8 +265,10 @@ void Show_tile(int idx) {
   gfx->print(value);
 }
 
+extern bool alertScreenDrawn;   // defined with Show_alerts below
 void drawScreen() {
   if (anyAlertLatched()) { Show_alerts(); return; }
+  alertScreenDrawn = false;   // tiles paint over alerts; next alert entry repaints full
   gfx->fillScreen(0x0000);
   for (int i = 0; i < 4; i++) Show_tile(i);
   gfx->fillRoundRect(ARROW_X, 2, 64, TILE_H, 8, 0x2945);
@@ -292,20 +294,40 @@ bool anyAlertActive(void){
   for (int i=0;i<TILE_PAGES*4;i++) if ((tiles[i].hiLatched&&tiles[i].hiActive)||(tiles[i].loLatched&&tiles[i].loActive)) return true;
   return false;
 }
+// Alert repaint cache (Gary, Dec 31, 2026): full fillScreen on
+// every scroll tick flickered. First entry paints the whole red
+// screen once; after that only rows whose visible text or
+// highlight changed are repainted (row background + glyphs), so
+// the screen is never blanked. drawScreen() clears the flag
+// when it paints tiles over the alert screen.
+bool alertScreenDrawn = false;
+char alertRowText[4][14] = {};
+bool alertRowHi[4] = {};
 void Show_alerts(void){
   // Alert text larger + scrolling like tile names (Gary, Dec 31,
   // 2026): size 3 (was 2), 13 chars visible beside the arrows,
   // 4 rows; a longer line holds 4 s, scrolls 350 ms/char, holds
   // 1 s at the end, then returns - same cycle as tile line 1.
   // The Loop name-scroll repaint drives the motion.
-  gfx->fillScreen(0xF800);   // red alert screen (deck)
-  gfx->setTextColor(0xFFFF); gfx->setTextWrap(false);
-  gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
+  gfx->setTextWrap(false);
+  if (!alertScreenDrawn) {
+    gfx->fillScreen(0xF800);   // red alert screen (deck), first entry only
+    gfx->setTextColor(0xFFFF);
+    gfx->setTextSize(3); gfx->setCursor(8,6); gfx->print("ALERT");
+    gfx->fillRoundRect(ARROW_X,2,64,TILE_H,8,0x2945);
+    gfx->fillRoundRect(ARROW_X,88,64,TILE_H,8,0x2945);
+    gfx->fillTriangle(ARROW_X+32,22,ARROW_X+14,58,ARROW_X+50,58,0xFFFF);
+    gfx->fillTriangle(ARROW_X+32,150,ARROW_X+14,114,ARROW_X+50,114,0xFFFF);
+    for (int r=0;r<4;r++){ alertRowText[r][0]='\0'; alertRowHi[r]=false; }
+    alertScreenDrawn = true;
+  }
   int total=0;
   for (int i=0;i<TILE_PAGES*4;i++){ if(tiles[i].hiLatched)total++; if(tiles[i].loLatched)total++; }
   if (alertHighlight >= total) alertHighlight = total ? total-1 : 0;
   if (alertHighlight < alertWindowStart) alertWindowStart = alertHighlight;
   if (alertHighlight > alertWindowStart + 3) alertWindowStart = alertHighlight - 3;
+  char wantText[4][14] = {};
+  bool wantHi[4] = {};
   int row=0, shown=0;
   for (int i=0;i<TILE_PAGES*4 && shown<15;i++){
     for(int dir=0;dir<2 && shown<15;dir++){
@@ -314,10 +336,6 @@ void Show_alerts(void){
       if(!latched) continue;
       if (shown >= alertWindowStart && row < 4) {
         bool active = dir? t.loActive : t.hiActive;
-        int y=42+row*32;
-        if (shown==alertHighlight) gfx->fillRect(2,y-3,246,30,0xFFFF);
-        gfx->setTextColor(shown==alertHighlight?0xF800:0xFFFF);
-        gfx->setTextSize(3); gfx->setCursor(8,y);
         char line[72];
         snprintf(line,sizeof(line),"%s %s %s %s%s",
                  t.customName[0] ? t.customName : t.name,
@@ -333,16 +351,25 @@ void Show_alerts(void){
           else if (ph>=4000UL+(unsigned long)span*350UL)
             offset=span;
         }
-        for (int c=0;c<13 && line[offset+c];c++) gfx->write((uint8_t)line[offset+c]);
+        int c=0;
+        for (;c<13 && line[offset+c];c++) wantText[row][c]=line[offset+c];
+        wantText[row][c]='\0';
+        wantHi[row] = (shown==alertHighlight);
         row++;
       }
       shown++;
     }
   }
-  gfx->fillRoundRect(ARROW_X,2,64,TILE_H,8,0x2945);
-  gfx->fillRoundRect(ARROW_X,88,64,TILE_H,8,0x2945);
-  gfx->fillTriangle(ARROW_X+32,22,ARROW_X+14,58,ARROW_X+50,58,0xFFFF);
-  gfx->fillTriangle(ARROW_X+32,150,ARROW_X+14,114,ARROW_X+50,114,0xFFFF);
+  for (int r=0;r<4;r++){
+    if (strcmp(wantText[r],alertRowText[r])==0 && wantHi[r]==alertRowHi[r]) continue;
+    int y=42+r*32;
+    gfx->fillRect(2,y-3,246,30,wantHi[r]?0xFFFF:0xF800);
+    gfx->setTextColor(wantHi[r]?0xF800:0xFFFF);
+    gfx->setTextSize(3); gfx->setCursor(8,y);
+    gfx->print(wantText[r]);
+    strcpy(alertRowText[r],wantText[r]);
+    alertRowHi[r]=wantHi[r];
+  }
 }
 void alertDismissHighlighted(void){
   int shown=0;
