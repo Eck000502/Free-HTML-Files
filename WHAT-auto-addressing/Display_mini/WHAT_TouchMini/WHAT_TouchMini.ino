@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123102   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123103   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -208,6 +208,7 @@ struct Tile {
   char unitText[9];       // unit suffix defined text setting, appended in Auto/Raw (empty = none)
   uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
   unsigned long actualMs; // when actualValue feedback last arrived (stale-commanded guard, Gary Dec 31, 2026)
+  char line2Text[21];     // line-2 defined text setting (Gary, Dec 31, 2026); empty = default ch<channel> / second named word
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force);   // defined in Virtual button
@@ -309,10 +310,12 @@ void Show_tile(int idx) {
   }
   gfx->setCursor(x + 8, y + 8);
   for (int i = 0; i < 9 && dispName[offset + i]; i++) gfx->write((uint8_t)dispName[offset + i]);
-  // Line 2: channel (Gary, Dec 23, 2026).
-  if (t.sub[0]) {
+  // Line 2: channel (Gary, Dec 23, 2026), or the tile's Line 2
+  // defined text setting when set (Gary, Dec 31, 2026).
+  const char *dispSub = (page < TILE_PAGES && t.line2Text[0]) ? t.line2Text : t.sub;
+  if (dispSub[0]) {
     gfx->setCursor(x + 8, y + 26);
-    for (int i = 0; i < 9 && t.sub[i]; i++) gfx->write((uint8_t)t.sub[i]);
+    for (int i = 0; i < 9 && dispSub[i]; i++) gfx->write((uint8_t)dispSub[i]);
   }
   gfx->setTextSize(strlen(value) > 6 ? 2 : 3);   // long state words fit
   gfx->setCursor(x + 8, y + 48);
@@ -444,6 +447,7 @@ void alertSave(void){
     snprintf(k,sizeof(k),"name%d",i); prefs.putString(k,tiles[i].customName);
     snprintf(k,sizeof(k),"fmt%d",i); prefs.putUChar(k,tiles[i].valueFormat);
     snprintf(k,sizeof(k),"unit%d",i); prefs.putString(k,tiles[i].unitText);
+    snprintf(k,sizeof(k),"line2%d",i); prefs.putString(k,tiles[i].line2Text);
   }
   prefs.end();
 }
@@ -460,6 +464,7 @@ void alertLoad(void){
     snprintf(k,sizeof(k),"fmt%d",i); tiles[i].valueFormat=prefs.getUChar(k,0);
     if(tiles[i].valueFormat>4) tiles[i].valueFormat=0;
     snprintf(k,sizeof(k),"unit%d",i); prefs.getString(k,tiles[i].unitText,sizeof(tiles[i].unitText));
+    snprintf(k,sizeof(k),"line2%d",i); prefs.getString(k,tiles[i].line2Text,sizeof(tiles[i].line2Text));
     if(tiles[i].alertHi>=0||tiles[i].alertLo>=0)
       Serial.printf("alert tile %d hi %d lo %d (stored)\n",i,tiles[i].alertHi,tiles[i].alertLo);
   }
@@ -1291,10 +1296,11 @@ void Loop_VirtualButton(void)
 // mode (choice), id 2+i*2 = Tile step % (step-value 1..100),
 // id 17+i = Tile name (text, empty = WHOAMI/Not Bound default),
 // id 25+i = Tile value format (choice Auto/Percent/Raw/On-Off/
-// Hidden), id 33+i = Tile unit suffix (text). Configurator renders
+// Hidden), id 33+i = Tile unit suffix (text), id 41+i = Tile
+// line 2 text (empty = default ch<channel>). Configurator renders
 // generic controls from these declarations; values persist in
 // what-alerts NVS.
-static char tileSettingNames[TILE_PAGES * 4][5][16];
+static char tileSettingNames[TILE_PAGES * 4][6][16];
 static const char * const tileModeChoices[4] =
   { "Digital toggle", "Analog +", "Analog -", "Tap + / hold -" };
 static const char * const tileValueChoices[5] =
@@ -1317,6 +1323,9 @@ void App_OnSetting(uint8_t id, int16_t value, const char *text) {
     ti = id - 33;
     snprintf(tiles[ti].unitText, sizeof(tiles[ti].unitText), "%s", text ? text : "");
     formatTileValue(ti);
+  } else if (id >= 41 && id < 41 + TILE_PAGES * 4) {
+    ti = id - 41;
+    snprintf(tiles[ti].line2Text, sizeof(tiles[ti].line2Text), "%s", text ? text : "");
   } else return;
   alertSave();
   Serial.printf("tile setting id %u value %d text %s (defined setting)\n",
@@ -1332,11 +1341,13 @@ void declareTileSettings(void) {
     snprintf(tileSettingNames[i][2], 16, "Tile %d.%d Name", i / 4 + 1, i % 4 + 1);
     snprintf(tileSettingNames[i][3], 16, "Tile %d.%d Value", i / 4 + 1, i % 4 + 1);
     snprintf(tileSettingNames[i][4], 16, "Tile %d.%d Unit", i / 4 + 1, i % 4 + 1);
+    snprintf(tileSettingNames[i][5], 16, "Tile %d.%d Line 2", i / 4 + 1, i % 4 + 1);
     sb.choice(1 + i * 2, tileSettingNames[i][0], tileModeChoices, 4, tiles[i].tileMode);
     sb.step(2 + i * 2, tileSettingNames[i][1], 1, 100, 1, tiles[i].stepPercent);
     sb.text(17 + i, tileSettingNames[i][2], tiles[i].customName);
     sb.choice(25 + i, tileSettingNames[i][3], tileValueChoices, 5, tiles[i].valueFormat);
     sb.text(33 + i, tileSettingNames[i][4], tiles[i].unitText);
+    sb.text(41 + i, tileSettingNames[i][5], tiles[i].line2Text);
   }
   sb.apply();
 }
