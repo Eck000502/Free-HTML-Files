@@ -86,8 +86,7 @@
 <body>
 <div class="wrap">
   <h1>WHAT Configurator</h1>
-  <div class="sub">Served by the basement PC bridge host. The unit on the USB cable is a dumb pipe:
-  everything it hears on the WHAT network shows up here, and anything sent from here goes out on the network as-is.</div>
+  <div class="sub">Served by the bridge host, which also stores shared page configuration and runs Virtual Outputs. The USB unit relays WHAT traffic; everything it hears shows up here.</div>
   <div class="card status">
     Unit: <span id="unitStatus" class="bad">checking…</span> &nbsp;•&nbsp;
     Live feed: <span id="feedStatus" class="bad">connecting…</span>
@@ -143,17 +142,17 @@
     <div class="card">
       <h2>Settings</h2>
       <div class="row"><button class="changeEnableBtn change-off" aria-pressed="false">Changes: OFF</button>
-      <span class="hint">Changes start disabled every load. Enable here or on Traffic to configure buttons, rename devices, edit links, clear data, or send raw messages.</span></div>
+      <span class="hint">Changes start disabled every load; a Changes button is on every card. Enable Changes to rename devices, edit links/settings/alerts, clear data, send raw messages, or start/send/step/play a Virtual Output. Button names and Virtual Output parameters can be edited while OFF.</span></div>
       <h2>Virtual Buttons</h2>
-      <div class="hint">Only configured buttons show on Main. Name and configured state are saved in this browser.</div>
+      <div class="hint">Only configured buttons show on Main. Name and configured state are bridge-shared (what_config.json), so phone and desktop agree; this browser also keeps a local copy.</div>
       <div id="virtualButtonSettings"></div>
     </div>
     <div class="card">
       <h2>Virtual Output</h2>
-      <div class="hint" style="margin-bottom:8px">A software information endpoint in this page, broadcasting from the bridge address.
+      <div class="hint" style="margin-bottom:8px">A software information endpoint run by the bridge host, broadcasting from the bridge address.
       Bind a real output to it in Add Link (source: Virtual Output — bridge), then start it and watch the output follow.
       Parents with children repeat it across hops, so it doubles as the range/relay test instrument.
-      Starting, sending, stepping, and playing require Changes ON; Stop always works. Broadcasts stop on page reload.</div>
+      Starting, sending, stepping, and playing require Changes ON; Stop always works. Broadcasts survive page reload; they stop on Stop, Changes OFF, or bridge-host restart.</div>
       <div class="row"><button id="voStopAll" class="remove" style="display:none">Stop all virtual outputs</button>
       <span class="hint bad" id="voAirtime"></span></div>
       <div id="virtualOutputs"></div>
@@ -267,8 +266,8 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123103";   // Dec 31, 2026 (Gary): Set clicked while Changes OFF blinks the Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = ch<channel> default). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
-// ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
+var PAGE_BUILD = "26123104";   // Dec 31, 2026 (Gary): comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+// ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
 // (0 TMPTR,1 AI,2 DI,3 DO,4 LED,5 RGB,6 FET_LOW,7 FET_HI,8 TRIAC,
@@ -362,9 +361,10 @@ function showMsg(text, isErr){
 }
 
 // Change gate (Gary, Dec 11, 2026): no password, but changes default OFF
-// on every page load so an accidental tap cannot rename a device, edit a
-// link table, clear data, or send a raw message. Viewing, census, link
-// reading, log copying, and QR display remain available while OFF.
+// on every page load so an accidental tap cannot rename, edit links/
+// settings/alerts, resolve, clear data, send raw, or start a Virtual
+// Output. Census, Main Virtual Buttons, Stop, alert Dismiss, viewing,
+// link reading, log copying, and QR remain available while OFF.
 var changesEnabled = false;
 function updateChangeGate(){
   document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
@@ -765,38 +765,38 @@ function logLine(text, cls){
 
 // ---- contextual HELP (Gary, Dec 30, 2026) ----------------------------------
 // Quick summary for the active view/selection; deeper explanation expands
-// in place. Topic follows navigation and clicks/focus in data-help sections,
-// so HELP explains what the user is looking at, not a fixed page.
+// in place. Topic follows navigation and clicks/focus on marked
+// headings/cards; individual tile-setting controls do not retarget it.
 var HELP_TOPICS = {
   main: { title: "Devices and listening",
     quick: "WHAT information is broadcast, never addressed to a peer. Every device hears it; only a device whose link table says it cares will act. Configuration fills in those listening tables — it does not wire a sender to a receiver.",
     deep: "<p>Think of each stream as an announcement: <i>“Virtual Analog 1 is now 40%.”</i> The sender does not know or care who acts on it. An output acts only when its own link entry matches that announcement.</p><p>That is why removing a link changes the receiver, not the sender: the tile keeps announcing, the output stops caring.</p>" },
   virtual: { title: "Virtual Buttons",
-    quick: "A Virtual Button is a software tile in this page, broadcasting from the bridge address. Bind a real output to it in Add Link, then press it here or on a phone.",
+    quick: "A Virtual Button controls a bridge-owned Virtual Output broadcasting from the bridge address. Bind a real output to it in Add Link, then press it here or on a phone.",
     deep: "<p>The button announces a value; outputs bound to that Virtual Output stream follow it. Nothing is sent <i>to</i> the output — the output chose to listen.</p>" },
   tile: { title: "A tile is two things: button out, light in",
     quick: "Tile <b>input</b> (your finger) broadcasts the tile's Virtual Analog / virtual command stream. Tile <b>output</b> (the light and number on glass) follows whatever stream the tile is bound to — normally the real output's reply, so the glass shows actual truth.",
     deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Name (text, empty = WHOAMI default), Tile Line 2 (text, empty = ch&lt;channel&gt; default under the name), Tile Value format (Auto / Percent / Raw / On-Off / Hidden), and Tile Unit suffix (text appended in Auto/Raw) are defined settings too — name the tile and shape its number here, no reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks once before displaying, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b> in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
   outputs: { title: "Outputs: click one to choose what it listens to",
     quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
     deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
   addlink: { title: "Add Link: choose an announcement to obey",
     quick: "Expand a device by WHOAMI name, then Follow the stream this output should obey. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> streams are still bindable. Follow Inverted flips the value; REMOVE deletes the entry from this output.",
-    deep: "<p><b>Analog pair recipe:</b></p><ol><li>Set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog − grouped with each tile under Outputs, with their Step % values.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>On each tile, Add Link → Follow the output's <b>reply / Output State</b> stream, so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
+    deep: "<p><b>Analog pair recipe:</b></p><ol><li>With Changes ON, set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog −, grouped with each tile under Outputs; set each Step % and press Set.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>Click each tile row under Outputs, then Add Link → Expand the output device → Follow its reply row (for example FET Low Output 1, Output state badge), so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
   command: { title: "Add Command: named announcements",
     quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this output's link entry. Turn Off is the inverted entry under the label.",
-    deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, this output's app does not declare that it responds to named commands.</p>" },
+    deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, check Changes ON and complete link readback; the app may also not declare named-command support.</p>" },
   device: { title: "This device",
     quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
     deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
   config: { title: "Settings and Virtual Outputs",
-    quick: "Configure Virtual Buttons and Virtual Outputs here. Changes must be ON to edit; Stop always works. Settings and button definitions are bridge-shared, so phone and desktop agree.",
+    quick: "Configure Virtual Buttons and Virtual Output parameters here; edits are bridge-shared. Changes must be ON to start/send/step/play; Stop always works, and a configured Main button can be pressed while Changes is OFF. Settings and button definitions are bridge-shared, so phone and desktop agree.",
     deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
   traffic: { title: "Traffic",
-    quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines are repeats for children, not new commands.",
+    quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines may be relay repeats, periodic refresh, or a running Virtual Output - check source/destination/payload before treating one as a new press.",
     deep: "<p>Use Traffic to witness a binding: press a tile and look for its Virtual Analog block, then the output's reply block changing to match.</p>" }
 };
 var helpTopic = "main";
@@ -929,7 +929,7 @@ document.getElementById("nodeGrid").addEventListener("click", function(e){
     if (view.name !== "device" || view.addr !== _askAddr){ clearInterval(window._lostAskTimer); window._lostAskTimer = null; return; }
     sendMsg(a4(_askAddr), buildPayload(MID.GET_LOST_CHILDREN, []));
   }, 5000);
-  askSettingDefs(view.addr);   // FA/FB: ask definitions before displaying (Gary, Dec 29, 2026)
+  askSettingDefs(view.addr);   // FA/FB: ask on device open, re-ask on silence (Gary, Dec 29, 2026)
   askLinks(view.addr);   // Output rows show their first connection (Gary, Dec 23, 2026)
 });
 
@@ -956,9 +956,10 @@ document.getElementById("alertBanner").addEventListener("click", function(e){
   sendMsg(a4(parseInt(parts[0],10)), [7,6,0xF2,0x74,parseInt(parts[1],10),parseInt(parts[2],10)]);
 });
 
-// FA/FB defined settings (Gary, Dec 29, 2026): ask once before
-// displaying, re-ask every 5 s until the end marker lands (a missed
-// packet must not strand the section at "asking").
+// FA/FB defined settings (Gary, Dec 29, 2026): ask on device open;
+// while incomplete, re-ask only after 5 s of silence so a missed
+// packet cannot strand the section, without restarting a paced
+// reply mid-stream.
 var settingDirty = {};   // "addr:id" -> typed value, repaint must not eat edits
 function askSettingDefs(addr){
   var rec = nodeRec(addr);
@@ -1017,7 +1018,7 @@ function settingRowHtml(rec, st){
 }
 function renderSettings(rec){
   var host = document.getElementById("dvSettings"); if (!host) return;
-  // Re-ask only on silence: 40 tile settings pace out over ~7 s, and
+  // Re-ask only on silence: 48 tile settings pace out over several seconds, and
   // re-asking mid-stream restarts the reply from zero (Dec 30, 2026).
   if (!rec.settingsDone && Date.now() - Math.max(rec.settingsAskedAt, rec.settingsLastAt || 0) > 5000) askSettingDefs(rec.addr);
   // Tile settings render grouped with their tile in Outputs; this
@@ -1556,9 +1557,10 @@ function declaredStreams(rec){
   // output abilities declare their RPLY_PHYS stream (actual state, X-way
   // truth) - not the CMD_PHYS stream that drives them. Channel = index
   // within the family, 1..count. DISP declares no candidate stream
-  // here: what a tile broadcasts as a source (CMD_VIRT_DISP vs a
-  // percent family) is not settled, so the catalog does not invent
-  // one; heard tile streams still appear via the tap.
+  // here. Tile source streams are CMD_VIRT_AI channel tile+1 plus
+  // RPLY_VIRT mirrors; currently they enter Add Link when heard.
+  // Declared AI abilities above produce CMD_PHYS_AI Analog Input
+  // candidates, which are NOT the Virtual Analog binding.
   // '15+' (Gary, Dec 28, 2026): count 15 enumerates channels 1-15
   // here; channels 16-254 bind through the channel entry box in
   // renderOutput, and heard 16+ streams appear as heard rows.
@@ -1573,7 +1575,7 @@ function declaredStreams(rec){
   for (i = 1; i <= abilityCount(rec, 7); i++) add(MID.RPLY_PHYS_FET_HI, i);
   for (i = 1; i <= abilityCount(rec, 8); i++) add(MID.RPLY_PHYS_TRIAC, i);
   for (i = 1; i <= abilityCount(rec, 9); i++) add(MID.RPLY_PHYS_PWM, i);
-  rec.settings.forEach(function(st){   // FB01 value stream per defined setting (channel = id)
+  rec.settings.forEach(function(st){   // FB01 value stream per NUMERIC defined setting (channel = id; text kind 3 excluded)
     if (st.kind !== 3) add(MID.SET_SETTING_VALUE, st.id, "Defined Setting " + st.id + (st.name ? " (" + st.name + ")" : ""));
   });
   return out;
@@ -1941,13 +1943,13 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
 });
 
 // ---- Virtual Output (Gary, Dec 16, 2026) ---------------------------------
-// A software information endpoint in the configurator: broadcasts a
+// Bridge-owned software endpoint: the bridge host broadcasts a
 // chosen stream from the bridge address at a set rate, value set /
-// stepped / sequenced through a state list. Receivers gate on their
-// link tables exactly as for a physical source - bind a real output
-// to it in Add Link (source = bridge, labeled Virtual Output).
-// Doubles as the range/relay test instrument. Broadcasts never
-// persist across page/server restart; settings are fresh each load.
+// stepped / sequenced. Receivers gate on link tables as for a
+// physical source - bind a real output in Add Link (source =
+// bridge, labeled Virtual Output). Range/relay test instrument.
+// Settings persist locally and in bridge-shared config; broadcasts
+// survive page reload, stop on Stop/Changes OFF/bridge restart.
 var VIRTUAL_MAX = 16;   // Gary, Dec 23, 2026: at least 16 buttons
 // Bridge virtual outputs are CMD_VIRT commands (Ax page, Dec 28,
 // 2026; Ax unchanged by the endpoint-command ruling): one command
@@ -2275,7 +2277,8 @@ function virtualBuild(){
 
 // ---- Virtual Buttons on Main (Gary, Dec 17, 2026) ----------------------
 // Configured in Settings; only configured buttons show on Main.
-// Green = active (broadcasting), white = inactive. Press toggles.
+// Green = bridge cycle running, white = inactive. Press toggles a
+// repeating output; a send-once output just sends.
 var virtualButtonCfg = [];
 try { virtualButtonCfg = JSON.parse(localStorage.getItem("whatVirtualButtons") || "[]"); } catch(e){ virtualButtonCfg = []; }
 function vbCfg(i){
@@ -2418,7 +2421,7 @@ document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
     if (changesBlinkTimer) { clearInterval(changesBlinkTimer); changesBlinkTimer = null; }
     changesEnabled = !changesEnabled;
     if (!changesEnabled) virtualStopAll();
-    showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. The page is view-only.");
+    showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. Editing/sending gates are OFF; Virtual Buttons, Census, Stop, and alert Dismiss still work.");
     updateChangeGate();
   });
 });
