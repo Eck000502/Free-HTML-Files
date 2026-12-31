@@ -1,10 +1,10 @@
-#define WHAT_DISPLAYMINI_VERSION 26123108   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123109   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
 // TOC Pin assignments
 // TOC Blank timeout
-// TOC Mock tile pages
+// TOC Tile pages
 // TOC Draw screen
 // TOC Analog tiles
 // TOC Alerts
@@ -55,8 +55,9 @@
 //   Board: "ESP32C6 Dev Module", USB CDC On Boot: Enabled
 //   Serial Monitor: 115200 baud
 //   Library: "GFX Library for Arduino" (Library Manager) + WHAT
-//   library copied to Arduino libraries folder (base 26122201)
+//   library junction to repo library; pull updates it
 //
+// SLICE 1 HISTORICAL SCORE SHEET - superseded, do not score:
 // WHAT TO SCORE (report each):
 //   1. Tiles replace the factory screen; text upright/readable.
 //      Note which way the USB connector points when text is upright.
@@ -72,7 +73,7 @@
 #define WHAT_RADIO_ESP32C6
 #include <WHAT.h>
 #include <WHAT_Command.h>
-#include <Preferences.h>   // alert thresholds persist (Gary, Dec 25, 2026)
+#include <Preferences.h>   // alert thresholds + tile mode/step/name/value/unit/line-2 persist in what-alerts NVS (Gary, Dec 25, 2026)
 
 // Forward declarations (Dec 29, 2026 compile fix): Arduino inserts
 // auto-prototypes after the includes, before struct Tile exists, so
@@ -108,7 +109,7 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
                                       false /*IPS*/, 172, 320,
                                       34, 0, 34, 0);
 
-// TOC Mock tile pages
+// TOC Tile pages
 // Monitor tiles: 2 pages x 4 = 8 tiles, endpoints CMD_VIRT_DISP_04
 // (AA) index 1..8 (Gary endpoint-command ruling Dec 28, 2026).
 // Index 0 = none. The aura is CMD_PHYS_RGB_05 index 1 (75/1).
@@ -143,7 +144,7 @@ struct Tile {
   uint16_t boundCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
   bool namedState;     // named-command state latched: event, no 25 s grey decay (Gary, Dec 28, 2026)
   uint16_t rgbValue;      // last RGB565 heard (RGB-family tiles paint it, broadcast it back)
-  uint8_t tileMode;       // analog tiles (Gary Dec 29, 2026): 0 digital toggle, 1 analog +, 2 analog -, 3 analog tap + / hold -
+  uint8_t tileMode;       // analog tiles (Gary Dec 29, 2026): 0 digital toggle, 1 analog +, 2 analog -, 3 analog + here (tap + / hold - is TouchMini-only)
   uint8_t stepPercent;    // per-tile step, configurator-set, NVS persisted
   uint8_t pendingValue;   // commanded value awaiting feedback (rapid presses accumulate)
   bool pendingActive;
@@ -208,7 +209,7 @@ void Show_tile(int idx) {
   if (anyAlertLatched()) return;   // alert screen owns display (Gary, Dec 25)
   int x, y; tileGeometry(idx, &x, &y);
   Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + idx] : settingsTiles[idx];
-  // Color language (mock): green=on, amber=open/alert-ish,
+  // Color language: green=on, amber=open/alert-ish,
   // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
   uint16_t bg = 0x19A7;                       // default blue
   bool silent = (page < TILE_PAGES) && !t.namedState &&
@@ -270,7 +271,7 @@ void Show_tile(int idx) {
 // fillScreen black then repaint - visible flicker. Tiles and
 // arrows now paint over themselves (black bbox first so rounded
 // corners clear), and only the thin gaps between them are
-// painted black. Nothing blanks the whole screen.
+// painted black. Tile/service redraws paint over themselves, no black fillScreen; alert first entry fills red once, later updates repaint changed rows only.
 void paintGaps(void) {
   gfx->fillRect(0, 0, 320, 2, 0x0000);
   gfx->fillRect(0, 170, 320, 2, 0x0000);
@@ -967,7 +968,8 @@ uint16_t netLampColor(void)
 // to CMD_VIRT_RGB_05 broadcasts RPLY_VIRT_RGB_05; an analog tile's actual
 // state is RPLY_VIRT_AI_04). Unbound tiles mirror as AI. 8 + 8 blocks
 // cram through the packet builder, splitting packets as needed.
-// On press (force) and 10 s refresh. Declared as AI abilities so
+// Press packet carries ONLY the pressed tile; 10 s refresh
+// announces every known tile (all synced by then). Declared as AI abilities so
 // the configurator offers them as bindable inputs.
 void broadcastVirtualButtons(bool force, int pressedTile) {
   if (mySourceAddress >= 0xFFFF) return;   // not joined: stay silent
@@ -985,7 +987,7 @@ void broadcastVirtualButtons(bool force, int pressedTile) {
   // vote at the output, and overwrote it - then unchanged rebroadcasts
   // never restored 100, so Analog+ stopped at 90. The 10 s refresh
   // still announces every tile, by then all synced to the same actual.
-  // Pre-buffer (Gary, Dec 23, 2026): cram every tile in; overflow
+  // Pre-buffer (Gary, Dec 23, 2026): cram selected known tiles; overflow
   // sends and starts fresh. Press flushes now; refresh drains paced.
   for (int i = 0; i < TILE_PAGES * 4; i++) {
     if (force && pressedTile >= 0 && i != pressedTile) continue;
@@ -993,10 +995,11 @@ void broadcastVirtualButtons(bool force, int pressedTile) {
     uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].boundCommand)
                         ? WHAT_CMD_ABILITY(tiles[i].boundCommand)
                         : ABILITY_AI;
-    // Boot/rebind: sendValue starts 0 but that is unknown, not a
-    // command - announcing it drove COM5 to 0% on power cycle
-    // before its reply could be adopted (Gary, Dec 31, 2026).
-    // Silent until a press commands a value or feedback syncs one.
+    // Boot/rebind: sendValue is unknown (0 at boot, retained across
+    // rebind), not a command - announcing 0 drove COM5 to 0% on
+    // power cycle before its reply was adopted (Gary, Dec 31, 2026).
+    // Silent until press or reply/named sync; command-family
+    // feedback alone does not make it known.
     // TMPTR/RGB mirrors carry heard data, known once heard.
     bool mirrorKnown = (ability == ABILITY_TMPTR || ability == ABILITY_RGB)
                          ? (tiles[i].lastHeardMs != 0) : tiles[i].sendKnown;
@@ -1086,8 +1089,8 @@ void Loop_VirtualButton(void)
 
 
 // TOC Defined settings
-// Tile mode/step/name/value-format/unit are FA/FB defined settings
-// (Gary, Dec 29-30, 2026), not library commands: id 1+i*2 = Tile
+// Tile mode/step/name/value-format/unit/line-2 are FA/FB defined
+// settings (Gary, Dec 29-31, 2026), not library commands: id 1+i*2 = Tile
 // mode (choice), id 2+i*2 = Tile step % (step-value 1..100),
 // id 17+i = Tile name (text, empty = WHOAMI/Not Bound default),
 // id 25+i = Tile value format (choice Auto/Percent/Raw/On-Off/
@@ -1125,7 +1128,7 @@ void App_OnSetting(uint8_t id, int16_t value, const char *text) {
   alertSave();
   Serial.printf("tile setting id %u value %d text %s (defined setting)\n",
                 id, value, text ? text : "");
-  if (screenOn) drawScreen();   // name/format/unit reach glass immediately (Gary, Dec 31, 2026)
+  if (screenOn) drawScreen();   // name/line-2/format/unit redraw now (visible unless service page owns glass; alert row updates if alerts latched) (Gary, Dec 31, 2026)
 }
 void declareTileSettings(void) {
   WHAT_SettingsBuilder sb;
@@ -1164,8 +1167,8 @@ void setup() {
   gfx->setRotation(1);        // landscape 320x172
   gfx->invertDisplay(true);
 
-  alertLoad();             // thresholds + tile mode/step survive power cycles
-  declareTileSettings();   // FA/FB defined settings (Gary, Dec 29, 2026)
+  alertLoad();             // thresholds + tile mode/step/name/value/unit/line-2 survive power cycles
+  declareTileSettings();   // FA/FB defined settings (Gary, Dec 29-31, 2026)
   { WHAT_AbilitiesBuilder ab;
     ab.name("WHAT DisplayMini").allNamed().ability(ABILITY_RGB, 1).ability(ABILITY_AI, TILE_PAGES * 4).ability(ABILITY_DISP, TILE_PAGES).apply(); }   // RGB 1 = aura (75/1); AI 8 = tile virtual channels 1..8; DISP = 4-tile pages (tiles AA/1..8)
   WHAT_SetLinkTable(appLinkTable, APP_LINK_ENTRIES);
