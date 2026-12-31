@@ -267,7 +267,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123102";   // Dec 31, 2026 (Gary): Tile Line 2 text setting grouped with tile (empty = ch<channel> default). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123103";   // Dec 31, 2026 (Gary): Set clicked while Changes OFF blinks the Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = ch<channel> default). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it so a stale exe bundle is obvious (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from z_WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -375,8 +375,32 @@ function updateChangeGate(){
   document.querySelectorAll("button[data-change]").forEach(function(b){ b.disabled = !changesEnabled; });
   render();
 }
+var changesBlinkTimer = null;
+function blinkChangesButtons(){
+  // Set clicked while Changes OFF (Gary, Dec 31, 2026): blink every
+  // Changes button several times so the eye lands on the gate, then
+  // return to the OFF state and colors. Text stays "Changes: OFF"
+  // throughout and changesEnabled is never touched - nothing is sent.
+  if (changesBlinkTimer) clearInterval(changesBlinkTimer);
+  var ticks = 0;
+  changesBlinkTimer = setInterval(function(){
+    ticks++;
+    var on = (ticks % 2 === 1);
+    document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
+      btn.className = "changeEnableBtn " + (on ? "change-on" : "change-off");
+      btn.textContent = "Changes: OFF";
+      btn.setAttribute("aria-pressed", "false");
+    });
+    if (ticks >= 6) {   // three full blinks, ending OFF
+      clearInterval(changesBlinkTimer);
+      changesBlinkTimer = null;
+      updateChangeGate();   // restore exact OFF state/colors
+    }
+  }, 220);
+}
 function requireChanges(){
   if (changesEnabled) return true;
+  blinkChangesButtons();
   showMsg("Changes are OFF. Tap Changes: OFF on this card to enable.", true);
   return false;
 }
@@ -989,7 +1013,7 @@ function settingRowHtml(rec, st){
       ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
     return '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
       ' <span class="hint">#' + st.id + " \u00B7 now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
-      control + ' <button class="small" data-change="1" data-setting-set="' + st.id + '">Set</button></span></div>';
+      control + ' <button class="small" data-setting-set="' + st.id + '">Set</button></span></div>';
 }
 function renderSettings(rec){
   var host = document.getElementById("dvSettings"); if (!host) return;
@@ -1116,7 +1140,7 @@ function renderDevice(){
       alertRow = '<div class="iorow"><span>Alert ' + esc(o.label) + '</span><span>' +
         'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + loVal + '"> ' +
         'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + hiVal + '"> ' +
-        '<button class="small" data-change="1" data-alert-set="' + tileIdx + '">Set alert</button> ' +
+        '<button class="small" data-alert-set="' + tileIdx + '">Set alert</button> ' +
         '<button class="small secondary" data-change="1" data-alert-remove="' + tileIdx + '">Remove alert</button></span></div>';
     }
     var tileSettingsHtml = "";
@@ -2391,6 +2415,7 @@ document.querySelectorAll(".card, .navrow").forEach(function(card){
 });
 document.querySelectorAll(".changeEnableBtn").forEach(function(btn){
   btn.addEventListener("click", function(){
+    if (changesBlinkTimer) { clearInterval(changesBlinkTimer); changesBlinkTimer = null; }
     changesEnabled = !changesEnabled;
     if (!changesEnabled) virtualStopAll();
     showMsg(changesEnabled ? "Changes enabled. Editing buttons are live." : "Changes disabled. The page is view-only.");
