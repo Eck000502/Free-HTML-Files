@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 26123109   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 26123110   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -206,12 +206,12 @@ struct Tile {
   uint8_t pendingValue;   // commanded value awaiting feedback (rapid presses accumulate)
   bool pendingActive;
   unsigned long pendingMs;
-  char customName[21];    // tile name defined text setting (Gary, Dec 30, 2026); empty = WHOAMI/Not Bound default
+  char customName[25];    // tile name defined text setting, 24 chars + 0 (Gary, Dec 30-31, 2026); empty = WHOAMI/Not Bound default
   uint8_t valueFormat;    // value display defined setting: 0 Auto, 1 Percent, 2 Raw, 3 On/Off, 4 Hidden
   char unitText[9];       // unit suffix defined text setting, appended in Auto/Raw (empty = none)
   uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
   unsigned long actualMs; // when actualValue feedback last arrived (stale-commanded guard, Gary Dec 31, 2026)
-  char line2Text[21];     // line-2 defined text setting (Gary, Dec 31, 2026); empty = default ch<channel> / second named word
+  char line2Text[25];     // line-2 defined text setting, 24 chars + 0 (Gary, Dec 31, 2026); empty = default ch<channel> / second named word
   bool sendKnown;         // sendValue is real (pressed, or feedback adopted); false at boot = unknown, stay silent (Gary, Dec 31, 2026)
 };
 void btn_TilePress(int tileIndex);   // defined in Handle button
@@ -319,8 +319,20 @@ void Show_tile(int idx) {
   // defined text setting when set (Gary, Dec 31, 2026).
   const char *dispSub = (page < TILE_PAGES && t.line2Text[0]) ? t.line2Text : t.sub;
   if (dispSub[0]) {
+    // Line 2 scrolls like line 1 when longer than 9 (Gary, Dec 31,
+    // 2026: 24-char text, glass scrolls for the extras).
+    int subLen = (int)strlen(dispSub), subOffset = 0;
+    if (subLen > 9) {
+      int span = subLen - 9;
+      unsigned long cycle = 5000UL + (unsigned long)span * 350UL;
+      unsigned long ph = millis() % cycle;
+      if (ph >= 4000UL && ph < 4000UL + (unsigned long)span * 350UL)
+        subOffset = 1 + (int)((ph - 4000UL) / 350UL);
+      else if (ph >= 4000UL + (unsigned long)span * 350UL)
+        subOffset = span;
+    }
     gfx->setCursor(x + 8, y + 26);
-    for (int i = 0; i < 9 && dispSub[i]; i++) gfx->write((uint8_t)dispSub[i]);
+    for (int i = 0; i < 9 && dispSub[subOffset + i]; i++) gfx->write((uint8_t)dispSub[subOffset + i]);
   }
   gfx->setTextSize(strlen(value) > 6 ? 2 : 3);   // long state words fit
   gfx->setCursor(x + 8, y + 48);
@@ -1552,7 +1564,7 @@ void loop() {
     if (anyAlertLatched()) Show_alerts();   // alert lines scroll like tile names (Gary, Dec 31, 2026)
     else for (int i = 0; i < 4 && !serviceActive; i++) {
       Tile &t = (page < TILE_PAGES) ? tiles[page * 4 + i] : settingsTiles[i];
-      if (strlen(t.customName[0] ? t.customName : t.name) > 9) Show_tile(i);
+      if (strlen(t.customName[0] ? t.customName : t.name) > 9 || strlen(t.line2Text[0] ? t.line2Text : t.sub) > 9) Show_tile(i);
     }
   }
   static unsigned long _bindCheckMs = 0;
