@@ -266,7 +266,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123106";   // Dec 31, 2026 (Gary): text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123107";   // Dec 31, 2026 (Gary): text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -688,7 +688,7 @@ function handleTap(src, dst, pan, rssi, payload){
       var tst = rec.settings.get(tid) || { id: tid, name: "", choices: [], text: "", status: null };
       if (part === 0) tst.name = txt;
       else if (part === 1) tst.name = (tst.name || "") + txt;
-      else if (part === 2) { tst.text = txt; tst.status = 0; }   // current text value (Dec 30, 2026)
+      else if (part === 2) { tst.text = txt.slice(0, 24); tst.status = 0; }   // actual stored text, max 24 (Gary, Dec 31, 2026)   // current text value (Dec 30, 2026)
       else if (part >= 16) tst.choices[part - 16] = txt;
       rec.settings.set(tid, tst); rec.settingsLastAt = Date.now();
     } else if (mid === MID.REPLY_SETTING_DEFS_END && data.length >= 2){
@@ -706,7 +706,7 @@ function handleTap(src, dst, pan, rssi, payload){
       var xid = data[0], xtxt = "";
       for (var xi = 2; xi < data.length && data[xi] !== 0; xi++) xtxt += String.fromCharCode(data[xi]);
       var xst = rec.settings.get(xid) || { id: xid, name: "", choices: [], text: "", status: null };
-      xst.status = data[1]; xst.text = xtxt; rec.settings.set(xid, xst);
+      xst.status = data[1]; xst.text = xtxt.slice(0, 24);   // actual stored text, max 24 (Gary, Dec 31, 2026) rec.settings.set(xid, xst);
     } else if (mid === 0xF272 && data.length >= 5){
       var aval = data[3] | (data[4] << 8); if (aval > 32767) aval -= 65536;
       rec.alerts[data[0] + ":" + data[1]] = { tile: data[0], dir: data[1], state: data[2], value: aval, at: Date.now() };
@@ -970,7 +970,7 @@ function settingValueText(st){
   // Text settings carry NA in the numeric field by design; the text
   // itself is the value (Tile Name showed "not available", Gary
   // Dec 31, 2026). Check kind before the NA/error sentinels.
-  if (st.kind === 3) return st.text ? "\"" + st.text + "\"" : "(empty)";
+  if (st.kind === 3) return st.text ? "\"" + st.text.slice(0, 24) + "\"" : "(empty)";
   if (st.value === 0x7FFF) return "not available";
   if (st.value === 0x7FFE) return "error";
   if (st.kind === 0) return st.value ? "On" : "Off";
@@ -991,7 +991,8 @@ function settingRowHtml(rec, st){
     // A dirty value only counts if its type fits the kind: a stale
     // choice label must never land in a text input (Dec 31, 2026).
     if (dirty !== undefined && st.kind !== 3 && isNaN(parseInt(dirty, 10))) dirty = undefined;
-    var cur = dirty !== undefined ? dirty : (st.kind === 3 ? (st.text || "") : st.value);
+    var cur = dirty !== undefined ? dirty : (st.kind === 3 ? (st.text || "").slice(0, 24) : st.value);
+    if (st.kind === 3 && typeof cur === "string") cur = cur.slice(0, 24);   // text box shows only actual 24 (Gary, Dec 31, 2026)
     var control = "";
     if (st.kind === 0){
       control = '<select id="settingVal' + st.id + '">' +
@@ -1041,6 +1042,7 @@ function renderSettings(rec){
 function settingInputHandler(e){
   if (view.addr === null) return;
   var m = /^setting(?:Val|Num)(\d+)$/.exec(e.target.id || ""); if (!m) return;
+  if (e.target.type === "text" && e.target.value.length > 24) e.target.value = e.target.value.slice(0, 24);   // truncate input to actual 24 (Gary, Dec 31, 2026)
   settingDirty[view.addr + ":" + m[1]] = e.target.value;
   var other = document.getElementById((e.target.id.indexOf("Num") >= 0 ? "settingVal" : "settingNum") + m[1]);
   if (other) other.value = e.target.value;
@@ -1058,7 +1060,7 @@ function settingClickHandler(e){
     for (var i = 0; i < el.value.length && i < 24; i++) bytes.push(el.value.charCodeAt(i) & 0x7F);
     bytes.push(0);
     sendMsg(a4(view.addr), buildPayload(MID.SET_SETTING_TEXT, bytes));
-    st.text = el.value;   // optimistic; FB05 reply confirms/corrects
+    el.value = el.value.slice(0, 24); st.text = el.value;   // optimistic actual 24; FB05 reply confirms/corrects (Gary, Dec 31, 2026)
   } else {
     var v = parseInt(el.value, 10);
     if (isNaN(v)) return true;
