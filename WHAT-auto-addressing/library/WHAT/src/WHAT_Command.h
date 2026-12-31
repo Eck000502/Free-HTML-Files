@@ -1,6 +1,6 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26123101   // Dec 31, 2026 (Gary): comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 26123102   // Dec 31, 2026 (Gary): FA/FB suffixes honest - fixed FA02 _03->_0E (14-byte block), variable text FA03/FB04/FB05 _03->_VAR; wire IDs unchanged. Prior same day: comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
 // NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
@@ -17,13 +17,12 @@
 //   commands: [length][command][data...] counted whole (length byte
 //   and command byte(s) included), in hex. A 2-byte command counts
 //   both bytes. Example: CMD_PHYS_RGB_05 is the 5-byte block
-//   [05][75][channel][colorLo][colorHi]. HONEST EXCEPTION (Dec 31,
-//   2026 audit): many older F-page identifiers carry a legacy suffix
-//   that is NOT the block length (e.g. REPLY_SETTING_DEF_03 is a
-//   fixed 14-byte block; variable text blocks keep _03), and a few
-//   decimal-looking suffixes predate the hex law. The wire layout in
-//   each section comment is authoritative; renaming those identifiers
-//   is a separate code change, not done in a comment pass.
+//   [05][75][channel][colorLo][colorHi]. Variable-length blocks
+//   carry _VAR instead of a length (FA03/FB04/FB05 text, Dec 31,
+//   2026). HONEST EXCEPTION: some older F-page identifiers still
+//   carry a legacy suffix that is NOT the block length, and a few
+//   decimal-looking suffixes predate the hex law; the wire layout
+//   in each section comment is authoritative for those.
 //   Channel byte (ability families): 1-254; 0 and 255 reserved/none.
 // ABILITIES COUNT '15+' (Gary, Dec 28, 2026): each ability count is
 //   ONE nibble in the abilities word. 0-14 is the exact count; 15
@@ -109,8 +108,8 @@
 // 1 not available (defined, not currently emitted - a text setting
 // read by FB02 returns value NA with status ok), 2 error/rejected,
 // 3 unknown setting id.
-// Wire (block = [len][FA/FB][nn][data...]; legacy _03 suffixes on
-// FA02/FA03/FB04/FB05 are NOT block lengths - see each line):
+// Wire (block = [len][FA/FB][nn][data...]; fixed-length suffix =
+// total block bytes in hex, _VAR = variable-length text block):
 //  FA01 GET_SETTING_DEFS_04 directed (4-byte block), data: startId
 //       (0 = all, 1-254 = that one, 0xFF = count/end only). Ask on
 //       device-page open; configurator re-asks after 5 s of silence
@@ -119,15 +118,15 @@
 //       Definition replies: first block immediate, later blocks
 //       paced 40 ms apart. FA02/03/04/FB03/FB05 have no library
 //       receive handler; they are for configurator/app (tap) use.
-//  FA02 REPLY_SETTING_DEF_03 FIXED 14-byte block (legacy suffix),
+//  FA02 REPLY_SETTING_DEF_0E fixed 14-byte block (_0E = 14),
 //       data: id, kind, choiceCount, min int16 LE, max int16 LE,
 //       step int16 LE, value int16 LE. By kind: toggle 0/1/1,
 //       choice 0/(count-1)/1, text 0/0/0 with value NA. Header
 //       only; name/choice text follows in FA03 parts, in order:
 //       name part 0, name part 1 only if name > 20 chars, choice
 //       parts 16+i, then part 2 current text (text kind only).
-//  FA03 REPLY_SETTING_DEF_TEXT_03 variable 6-26 byte block (legacy
-//       suffix), data: id, part, text (max 20 chars) + 0.
+//  FA03 REPLY_SETTING_DEF_TEXT_VAR variable 6-26 byte block,
+//       data: id, part, text (max 20 chars) + 0.
 //       part 0/1 = name chunks 0/1 (20 chars each);
 //       part 2 = current text value (text kind only, Dec 30, 2026);
 //       part 16+i = choice label i.
@@ -144,19 +143,19 @@
 //  FB02 GET_SETTING_VALUE_04 directed, data: id (0xFF = all).
 //       Replies are immediate; id 0xFF sends one FB03 per setting,
 //       unpaced. FB03 REPLY_SETTING_VALUE_07: id, value LE, status.
-//  FB04 SET_SETTING_TEXT_03 variable directed (5-29 byte block,
-//       legacy suffix), data: id, text (accepted to 24 chars) + 0;
-//       answers FB05 immediately. FB05 REPLY_SETTING_TEXT_03
+//  FB04 SET_SETTING_TEXT_VAR variable directed (5-29 byte block),
+//       data: id, text (accepted to 24 chars) + 0;
+//       answers FB05 immediately. FB05 REPLY_SETTING_TEXT_VAR
 //       variable 6-26 bytes: id, status, text (truncated 20) + 0.
 #define GET_SETTING_DEFS_04       0xFA01
-#define REPLY_SETTING_DEF_03      0xFA02
-#define REPLY_SETTING_DEF_TEXT_03 0xFA03
+#define REPLY_SETTING_DEF_0E      0xFA02
+#define REPLY_SETTING_DEF_TEXT_VAR 0xFA03
 #define REPLY_SETTING_DEFS_END_05 0xFA04
 #define SET_SETTING_VALUE_06      0xFB01
 #define GET_SETTING_VALUE_04      0xFB02
 #define REPLY_SETTING_VALUE_07    0xFB03
-#define SET_SETTING_TEXT_03       0xFB04
-#define REPLY_SETTING_TEXT_03     0xFB05
+#define SET_SETTING_TEXT_VAR       0xFB04
+#define REPLY_SETTING_TEXT_VAR     0xFB05
 #define WHAT_SETTING_KIND_TOGGLE 0
 #define WHAT_SETTING_KIND_STEP   1
 #define WHAT_SETTING_KIND_CHOICE 2
