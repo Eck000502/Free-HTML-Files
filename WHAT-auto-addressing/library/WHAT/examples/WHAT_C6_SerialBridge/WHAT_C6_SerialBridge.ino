@@ -1,8 +1,7 @@
-#define WHAT_C6_BRIDGE_VERSION 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint, validator refuses all.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
 
-// EXPERIMENT (Dec 12, 2026 evening, Gary's direction): the PC serial
-// bridge, ported from the Nano WHAT_SerialBridge (now archived) to
-// the ESP32-C6 forward platform. This is a PORT, not a rewrite: the
+// PC serial bridge, ported Dec 12, 2026 from the Nano
+// WHAT_SerialBridge (now archived) to ESP32-C6. A PORT, not a rewrite: the
 // serial line protocol the PC side speaks is unchanged, so
 // bridge_server.py and the configurator page need no changes at
 // all - only the unit on the end of the USB cable changed. What
@@ -64,17 +63,17 @@ bool gblVirtualButtonDown = false;   // Temporary virtual button state (see Virt
 //      the PAN policy lives here, in the app (see the tap drain).
 //   3. It transmits raw WHAT messages the PC hands it on SEND lines.
 // Everything else - census, rename, link editing, decoding replies
-// in human terms - lives on the PC side (the PC folder kept forward
-// at rebuild/WHAT_SerialBridge/PC: bridge_server.py hosts the
-// configurator page). A bridge unit carries no features at all.
+// in human terms - lives on the PC side (the Configurator folder beside this sketch: bridge_server.py hosts
+// the configurator page, owns shared config + Virtual Outputs).
 //
 // A BRIDGE IS A WINDOW, NEVER A MASTER (Gary, Dec 9 + Dec 12,
 // 2026): window mode is handed to the library in setup(), so this
 // node never founds a network and its own button never broadcasts
 // a net allow or arms a replacement offer. It joins an existing
 // network when a real member's button allows it, like any preemie.
-// There is deliberately NO network button in this app: the BOOT
-// button only prints a status line (below). FullLink is not
+// There is deliberately NO physical network button: BOOT only
+// prints status. Terminal abandon feeds the mailbox virtually
+// and cannot found/allow in window mode. FullLink is not
 // included - a window is not a pairing partner; page link editing
 // is library link-table machinery and is unaffected.
 //
