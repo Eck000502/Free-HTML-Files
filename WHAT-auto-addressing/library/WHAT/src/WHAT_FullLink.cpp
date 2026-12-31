@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26122801   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_FULLLINK_INO_VERSION 26123101   // Dec 31, 2026: comment audit only.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -64,6 +64,7 @@ void WHAT_HardwareCheck(void);
 // ***************************
 // TableOfContents:
 // TOC Global Variables
+// TOC Evaluate WHAT LINK state
 // TOC Begin
 // TOC Loop
 // TOC Individual Recieve messages
@@ -229,7 +230,7 @@ void Rx_REMOVE_FULL_LINK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 void WHAT_LinkCheck(void)
 {
 
-  //TOC Evaluate WHAT LINK state
+// TOC Evaluate WHAT LINK state
   switch (gblFullLink.state)
   {
     /**********************************************************************************/
