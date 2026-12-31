@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26122801   // Experiment copy: header renamed for distinct library identity; ritual unchanged.
+#define WHAT_FULLLINK_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior: experiment copy, header renamed for distinct library identity; ritual unchanged.
 
 // ***************************
 // TableOfContents:
@@ -14,7 +14,7 @@
 // ***************************
 
 /*
-#include "z_WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
+#include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
   // If this device will allow "full links... "
 #ifdef __WHAT_FULLLINK_h
   WHAT_LINK_begin();  // Setup the specific IO in this file.
@@ -27,7 +27,7 @@
   #define WHAT_CHIP_SELECT 7   // Hardware chip select pin
    WHAT_Packet WHAT_Tx_Packet;  // Make a temporary transmit packet
  Define these in the main program:
-#include "z_WHAT.h"  // Wireless zigbee communications.
+#include "WHAT.h"  // Wireless zigbee communications.
 
 */
 
@@ -35,7 +35,7 @@
 SPLIT (Nov 30, 2026, Gary's design): this file is now ONLY the pairing
 ritual. The per-output LINK TABLE itself - the entries, the EEPROM block,
 the dispatch, and the over-the-air SET/GET/REPLY that configure a table -
-moved into the base (z_WHAT.h / z_WHAT.ino), where every WHAT device has
+moved into the base (WHAT.h / z_WHAT.ino), where every WHAT device has
 them by default. Gary's reasoning: the cheapest mesh-chain node (a
 garage-door class unit: one button, one relay) has no I/O to run a
 pairing dance, but a capable device (a Teensy app, a computer) must
@@ -75,7 +75,7 @@ through the table itself.
 #define WHAT_LINK_APP_SENDS_VALUES
 
 #define _WHAT_NEW_LINK_HELD_TIME_DELAY  5000  // Time the network button must be held while in NetAlive before initiating a link
-#define _WHAT_NEW_Link_TIME_DELAY 60000 // Only stay in new child mode for 30 seconds if not accepted earlier.
+#define _WHAT_NEW_Link_TIME_DELAY 60000 // Only stay in new child mode for 60 seconds if not accepted earlier.
 #define WHAT_LINK_RESULT_MS 5000 // Result-color hold (Gary, Dec 10, 2026): green for a join, red for a removal/reject - 5 seconds, not the shared 60 s join wait.
 #define _WHAT_LINK_INPUT_UPDATE_RATE 50   // minimum milliseconds between message
 
@@ -93,7 +93,7 @@ enum WHAT_LINK_State{
 
 // Group: WHAT_FullLink (instance gblFullLink) - the pairing ritual's own
 // state (SPLIT, Nov 30, 2026: the entry table and its working state are
-// gblLink, in z_WHAT.h; only the ritual's state lives here now).
+// gblLink, in WHAT.h; only the ritual's state lives here now).
 struct WHAT_FullLink
 {
   WHAT_LINK_State state = WHAT_NO_LINK;
@@ -106,12 +106,12 @@ extern WHAT_FullLink gblFullLink;   // (Library conversion, Dec 9, 2026: declare
 // ***************************
 // TOC Global Variables
 // (The pairing ritual keeps no other globals: the table is gblLink and
-// the IO values are gblLinkIO, both in z_WHAT.h since the split.)
+// the IO values are gblLinkIO, both in WHAT.h since the split.)
 
 // TOC Link receive flags
 // Group: WHAT_FullLinkRxFlags (instance gblFullLinkRxFlags) - the pairing
 // ritual's "a message arrived" flags. (The table's flags are
-// gblLinkRxFlags, in z_WHAT.h.)
+// gblLinkRxFlags, in WHAT.h.)
 // Member names are the command names from z_WHAT_Command.h, same rule as gblRxFlags.
 struct WHAT_FullLinkRxFlags
 {
