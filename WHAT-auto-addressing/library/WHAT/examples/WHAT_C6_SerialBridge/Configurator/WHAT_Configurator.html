@@ -21,7 +21,7 @@
   #qrPanel { margin-top: 12px; text-align: center; }
   #qrPanel img { width: min(320px, 85vw); height: auto; background: #fff; padding: 10px; border: 1px solid #ddd; border-radius: 8px; }
   #connectUrl { font-family: Consolas, "Courier New", monospace; font-size: 15px; margin-top: 8px; word-break: break-all; }
-  input, select { font-size: 15px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  input, select { font-size: 15px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; box-sizing: border-box; max-width: 100%; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .row label { font-size: 14px; color: #444; }
   .mono { font-family: Consolas, "Courier New", monospace; }
@@ -84,6 +84,18 @@
   /* Tile Mode help sits with the Mode row itself (Gary, Dec 31, 2026):
      the selected mode's difference, not only in the global HELP card. */
   .mode-help { font-size:13px; color:#555; line-height:1.4; padding:0 4px 9px 4px; border-bottom:1px solid #e5e5e0; }
+  /* Defined-setting rows fit phone width (Gary, Dec 31, 2026): the label
+     keeps a sane minimum instead of collapsing word-per-line, and the
+     control side shrinks/wraps so text boxes and Set stay on screen.
+     Cosmetic only. */
+  .setrow { gap: 10px; flex-wrap: wrap; }
+  .setrow .setlabel { flex: 1 1 170px; min-width: 140px; overflow-wrap: anywhere; }
+  .setrow .setctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: 0 1 430px; min-width: 0; }
+  .setrow .setctl input[type="text"] { flex: 1 1 120px; min-width: 0; max-width: 300px; }
+  .setrow .setctl input[type="range"] { flex: 1 1 80px; min-width: 0; max-width: 240px; }
+  .setrow .setctl input[type="number"] { flex: 0 1 72px; width: 72px; min-width: 0; }
+  .setrow .setctl select { flex: 0 1 auto; min-width: 0; }
+  .setrow .setctl button { flex: none; }
 </style>
 </head>
 <body>
@@ -269,7 +281,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123108";   // Dec 31, 2026 (Gary): tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123109";   // Dec 31, 2026 (Gary): cosmetic phone-width fix - defined-setting rows (Mode/Step/Name/Line 2/Value/Unit, alert row) shrink/wrap, label keeps minimum width, Set stays visible; no behavior change. Prior same day: tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -1039,8 +1051,8 @@ function settingRowHtml(rec, st){
     }
     var status = st.status === null || st.status === undefined || st.status === 0 ? "" :
       ' <span class="hint">' + (st.status === 1 ? "not available" : st.status === 3 ? "unknown setting" : "rejected") + "</span>";
-    var row = '<div class="iorow"><span>' + esc(st.name || ("Setting " + st.id)) +
-      ' <span class="hint">#' + st.id + " \u00B7 now " + esc(settingValueText(st)) + "</span>" + status + "</span><span>" +
+    var row = '<div class="iorow setrow"><span class="setlabel">' + esc(st.name || ("Setting " + st.id)) +
+      ' <span class="hint">#' + st.id + " \u00B7 now " + esc(settingValueText(st)) + "</span>" + status + '</span><span class="setctl">' +
       control + ' <button class="small" data-setting-set="' + st.id + '">Set</button></span></div>';
     if (isTileModeSetting(st)){
       row += '<div class="mode-help" id="modeHelp' + st.id + '">' +
@@ -1180,7 +1192,7 @@ function renderDevice(){
       var dirty = alertDirty[view.addr + ":" + tileIdx];
       var loVal = dirty && dirty.lo !== undefined ? dirty.lo : (cfg.lo === undefined ? "" : cfg.lo);
       var hiVal = dirty && dirty.hi !== undefined ? dirty.hi : (cfg.hi === undefined ? "" : cfg.hi);
-      alertRow = '<div class="iorow"><span>Alert ' + esc(o.label) + '</span><span>' +
+      alertRow = '<div class="iorow setrow"><span class="setlabel">Alert ' + esc(o.label) + '</span><span class="setctl">' +
         'Lo <input type="number" size="4" id="alertLo' + tileIdx + '" value="' + loVal + '"> ' +
         'Hi <input type="number" size="4" id="alertHi' + tileIdx + '" value="' + hiVal + '"> ' +
         '<button class="small" data-alert-set="' + tileIdx + '">Set alert</button> ' +
