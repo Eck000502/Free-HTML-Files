@@ -281,7 +281,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123109";   // Dec 31, 2026 (Gary): cosmetic phone-width fix - defined-setting rows (Mode/Step/Name/Line 2/Value/Unit, alert row) shrink/wrap, label keeps minimum width, Set stays visible; no behavior change. Prior same day: tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step analog tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "26123110";   // Dec 31, 2026: virtual percent controls renamed Analog -> PWM in labels/help (physical Analog Input volts unchanged; wire commands unchanged). Prior same day: cosmetic phone-width fix - defined-setting rows (Mode/Step/Name/Line 2/Value/Unit, alert row) shrink/wrap, label keeps minimum width, Set stays visible; no behavior change. Prior same day: tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step PWM tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -589,7 +589,7 @@ function streamLabel(command, channel){
   var base;
   switch (ability){
     case 0: base = "Temperature"; break;
-    case 1: base = virtual ? "Virtual Analog" : "Analog Input"; break;
+    case 1: base = virtual ? "Virtual PWM" : "Analog Input"; break;
     case 2: base = "Digital Input"; break;
     case 3: base = "Digital Output"; break;
     case 4: base = "Light"; break;
@@ -785,34 +785,34 @@ function logLine(text, cls){
 var HELP_TOPICS = {
   main: { title: "Devices and listening",
     quick: "WHAT information is broadcast, never addressed to a peer. Every device hears it; only a device whose link table says it cares will act. Configuration fills in those listening tables — it does not wire a sender to a receiver.",
-    deep: "<p>Think of each stream as an announcement: <i>“Virtual Analog 1 is now 40%.”</i> The sender does not know or care who acts on it. An output acts only when its own link entry matches that announcement.</p><p>That is why removing a link changes the receiver, not the sender: the tile keeps announcing, the output stops caring.</p>" },
+    deep: "<p>Think of each stream as an announcement: <i>“Virtual PWM 1 is now 40%.”</i> The sender does not know or care who acts on it. An output acts only when its own link entry matches that announcement.</p><p>That is why removing a link changes the receiver, not the sender: the tile keeps announcing, the output stops caring.</p>" },
   virtual: { title: "Virtual Buttons",
     quick: "A Virtual Button controls a bridge-owned Virtual Output broadcasting from the bridge address. Bind a real output to it in Add Link, then press it here or on a phone.",
     deep: "<p>The button announces a value; outputs bound to that Virtual Output stream follow it. Nothing is sent <i>to</i> the output — the output chose to listen.</p>" },
   tile: { title: "A tile is two things: button out, light in",
-    quick: "Tile <b>input</b> (your finger) broadcasts the tile's Virtual Analog / virtual command stream. Tile <b>output</b> (the light and number on glass) follows whatever stream the tile is bound to — normally the real output's reply, so the glass shows actual truth.",
-    deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual Analog</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and an Analog + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and an Analog − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
+    quick: "Tile <b>input</b> (your finger) broadcasts the tile's Virtual PWM / virtual command stream. Tile <b>output</b> (the light and number on glass) follows whatever stream the tile is bound to — normally the real output's reply, so the glass shows actual truth.",
+    deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual PWM</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and a PWM + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and a PWM − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p><b>Modes:</b> Digital toggle flips 0/100%; Analog + adds Step % per press; Analog \u2212 subtracts Step %; Tap + / hold \u2212 adds on a quick tap and subtracts once after a 700 ms hold (touch display). The help line under each Tile Mode row follows the selected mode.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
+    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p><b>Modes:</b> Digital toggle flips 0/100%; PWM + adds Step % per press; PWM \u2212 subtracts Step %; Tap + / hold \u2212 adds on a quick tap and subtracts once after a 700 ms hold (touch display). The help line under each Tile Mode row follows the selected mode.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
   outputs: { title: "Outputs: click one to choose what it listens to",
     quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
-    deep: "<p>For an analog tile pair, bind the output to <b>each</b> tile's Virtual Analog stream (Tile 1.1 = Virtual Analog 1, Tile 1.3 = Virtual Analog 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
+    deep: "<p>For a PWM tile pair, bind the output to <b>each</b> tile's Virtual PWM stream (Tile 1.1 = Virtual PWM 1, Tile 1.3 = Virtual PWM 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
   addlink: { title: "Add Link: choose an announcement to obey",
     quick: "Expand a device by WHOAMI name, then Follow the stream this output should obey. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> streams are still bindable. Follow Inverted flips the value; REMOVE deletes the entry from this output.",
-    deep: "<p><b>Analog pair recipe:</b></p><ol><li>With Changes ON, set Tile 1.1 Mode = Analog + and Tile 1.3 Mode = Analog −, grouped with each tile under Outputs; set each Step % and press Set.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual Analog 1</b> and <b>Virtual Analog 3</b> (one entry per stepping tile).</li><li>Click each tile row under Outputs, then Add Link → Expand the output device → Follow its reply row (for example FET Low Output 1, Output state badge), so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
+    deep: "<p><b>PWM pair recipe:</b></p><ol><li>With Changes ON, set Tile 1.1 Mode = PWM + and Tile 1.3 Mode = PWM −, grouped with each tile under Outputs; set each Step % and press Set.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual PWM 1</b> and <b>Virtual PWM 3</b> (one entry per stepping tile).</li><li>Click each tile row under Outputs, then Add Link → Expand the output device → Follow its reply row (for example FET Low Output 1, Output state badge), so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
   command: { title: "Add Command: named announcements",
     quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this output's link entry. Turn Off is the inverted entry under the label.",
     deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, check Changes ON and complete link readback; the app may also not declare named-command support.</p>" },
   device: { title: "This device",
     quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
-    deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual Analog stream to complete the loop.</p>" },
+    deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual PWM stream to complete the loop.</p>" },
   config: { title: "Settings and Virtual Outputs",
     quick: "Configure Virtual Buttons and Virtual Output parameters here; edits are bridge-shared. Changes must be ON to start/send/step/play; Stop always works, and a configured Main button can be pressed while Changes is OFF. Settings and button definitions are bridge-shared, so phone and desktop agree.",
     deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
   traffic: { title: "Traffic",
     quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines may be relay repeats, periodic refresh, or a running Virtual Output - check source/destination/payload before treating one as a new press.",
-    deep: "<p>Use Traffic to witness a binding: press a tile and look for its Virtual Analog block, then the output's reply block changing to match.</p>" }
+    deep: "<p>Use Traffic to witness a binding: press a tile and look for its Virtual PWM block, then the output's reply block changing to match.</p>" }
 };
 var helpTopic = "main";
 function renderHelp(){
@@ -989,7 +989,7 @@ function settingValueText(st){
   if (st.value === 0x7FFF) return "not available";
   if (st.value === 0x7FFE) return "error";
   if (st.kind === 0) return st.value ? "On" : "Off";
-  if (st.kind === 2) return (st.choices[st.value] || ("choice " + st.value));
+  if (st.kind === 2) return displayChoiceLabel(st, st.choices[st.value] || ("choice " + st.value));
   return String(st.value);
 }
 // Tile settings are declared as "Tile x.y Mode/Step %/Name/Line 2/
@@ -1005,9 +1005,9 @@ function tileSettingTile(st){
 // describes the mode actually selected; index is the fallback.
 var TILE_MODE_HELP = {
   "Digital toggle": "Digital toggle: each press flips the announced value between 0% and 100%, opposite the actual feedback. Step % is not used.",
-  "Analog +": "Analog +: each press adds this tile's Step % to the actual feedback value, up to 100%. Rapid presses accumulate. Pair with an Analog \u2212 tile, and bind this tile's feedback to the output reply so it steps from truth.",
-  "Analog -": "Analog \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with an Analog + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
-  "Analog \u2212": "Analog \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with an Analog + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
+  "Analog +": "PWM +: each press adds this tile's Step % to the actual feedback value, up to 100%. Rapid presses accumulate. Pair with a PWM \u2212 tile, and bind this tile's feedback to the output reply so it steps from truth.",
+  "Analog -": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
+  "Analog \u2212": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
   "Tap + / hold -": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value.",
   "Tap + / hold \u2212": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value."
 };
@@ -1018,6 +1018,14 @@ function tileModeHelpText(label, idx){
 }
 function isTileModeSetting(st){
   return st.kind === 2 && /^Tile \d+\.\d+ Mode$/.test(st.name || "");
+}
+// Percent tile modes are PWM controls, not steady-voltage analog
+// (Dec 31, 2026). The device still declares "Analog + / -" choice
+// labels; the configurator displays them as PWM. Physical Analog
+// Input (float volts) keeps its name. Wire values unchanged.
+function displayChoiceLabel(st, c){
+  if (isTileModeSetting(st) && typeof c === "string") return c.replace(/^Analog/, "PWM");
+  return c;
 }
 function settingRowHtml(rec, st){
     var key = rec.addr + ":" + st.id;
@@ -1039,7 +1047,7 @@ function settingRowHtml(rec, st){
         st.choices.map(function(c, i){
           var tip = isTileModeSetting(st) ? tileModeHelpText(c, i) : "";
           return '<option value="' + i + '"' + (cur == i ? " selected" : "") +
-            (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(c || ("choice " + i)) + "</option>";
+            (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(displayChoiceLabel(st, c || ("choice " + i))) + "</option>";
         }).join("") + "</select>";
     } else if (st.kind === 1){
       control = '<input type="range" id="settingVal' + st.id + '" min="' + st.min + '" max="' + st.max +
@@ -1614,7 +1622,7 @@ function declaredStreams(rec){
   // here. Tile source streams are CMD_VIRT_AI channel tile+1 plus
   // RPLY_VIRT mirrors; currently they enter Add Link when heard.
   // Declared AI abilities above produce CMD_PHYS_AI Analog Input
-  // candidates, which are NOT the Virtual Analog binding.
+  // candidates, which are NOT the Virtual PWM binding.
   // '15+' (Gary, Dec 28, 2026): count 15 enumerates channels 1-15
   // here; channels 16-254 bind through the channel entry box in
   // renderOutput, and heard 16+ streams appear as heard rows.
