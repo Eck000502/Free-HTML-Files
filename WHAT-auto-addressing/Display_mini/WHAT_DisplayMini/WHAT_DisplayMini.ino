@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYMINI_VERSION 26123101   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYMINI_VERSION 26123102   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -1020,7 +1020,7 @@ void App_OnSetting(uint8_t id, int16_t value, const char *text) {
   alertSave();
   Serial.printf("tile setting id %u value %d text %s (defined setting)\n",
                 id, value, text ? text : "");
-  if (screenOn && page == ti / 4) Show_tile(ti % 4);
+  if (screenOn) drawScreen();   // name/format/unit reach glass immediately (Gary, Dec 31, 2026)
 }
 void declareTileSettings(void) {
   WHAT_SettingsBuilder sb;
