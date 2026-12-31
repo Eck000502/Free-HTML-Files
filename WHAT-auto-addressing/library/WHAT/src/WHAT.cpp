@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123102   // Dec 31, 2026 (Gary): FA/FB identifier renames only (FA02 _0E, text _VAR), wire unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123103   // Dec 31, 2026 (Gary): text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -869,9 +869,9 @@ static struct {
 } _settingReply = { false, 0xFFFF, 0, 0, 0, 0, 0 };
 static void _SettingSendTextPart(uint16_t _to, uint8_t _id, uint8_t _part, const char *_text, uint8_t _offset)
 {
-  uint8_t _data[23]; _data[0] = _id; _data[1] = _part;
+  uint8_t _data[27]; _data[0] = _id; _data[1] = _part;
   uint8_t _n = 0;
-  if (_text) while ((_n < 20) && _text[_offset + _n]) { _data[2 + _n] = (uint8_t)_text[_offset + _n]; _n++; }
+  if (_text) while ((_n < 24) && _text[_offset + _n]) { _data[2 + _n] = (uint8_t)_text[_offset + _n]; _n++; }
   _data[2 + _n] = 0;
   WHAT_TxAddDirected(_to, REPLY_SETTING_DEF_TEXT_VAR, _data, (uint8_t)(3 + _n));
   WHAT_TxFlush();
@@ -901,8 +901,8 @@ static void WHAT_SettingReplyCheck(void)
     if (_settingReply.phase == 2)
     {
       _settingReply.phase = 3; _settingReply.choice = 0;
-      if (_s.name && (strlen(_s.name) > 20))
-        { _SettingSendTextPart(_settingReply.to, _s.id, 1, _s.name, 20); return; }
+      if (_s.name && (strlen(_s.name) > 24))
+        { _SettingSendTextPart(_settingReply.to, _s.id, 1, _s.name, 24); return; }
       continue;
     }
     if (_settingReply.phase == 3)
@@ -1007,10 +1007,10 @@ static void Rx_SET_SETTING_TEXT_VAR(WHAT_Packet _pkt, uint8_t _index)
     _s->text[_n] = 0;
     if (_settingRoutine) _settingRoutine(_id, WHAT_SETTING_VALUE_NA, _s->text);
   }
-  uint8_t _data[23]; _data[0] = _id; _data[1] = _status;
+  uint8_t _data[27]; _data[0] = _id; _data[1] = _status;
   uint8_t _n = 0;
   if (_s && (_s->kind == WHAT_SETTING_KIND_TEXT))
-    while ((_n < 20) && _s->text[_n]) { _data[2 + _n] = (uint8_t)_s->text[_n]; _n++; }
+    while ((_n < 24) && _s->text[_n]) { _data[2 + _n] = (uint8_t)_s->text[_n]; _n++; }
   _data[2 + _n] = 0;
   WHAT_TxAddDirected(_pkt.sourceaddress, REPLY_SETTING_TEXT_VAR, _data, (uint8_t)(3 + _n));
   WHAT_TxFlush();
@@ -2881,8 +2881,13 @@ bool WHAT_TxAddBlock(WHAT_Packet &_pkt, uint16_t _mid, const uint8_t *_data, uin
   uint8_t _midBytes = (_mid > 0xEF) ? 2 : 1;
   uint8_t _blockLen = 1 + _midBytes + _dataLen;
   uint8_t _used = _pkt.payload[0];
-  // Reserve the rolling-counter block so freshness always rides.
-  if (_used < 1 || (uint16_t)_used + _blockLen + WHAT_COUNTER_BLOCK_BYTES > NUM_PAYLOAD_BYTES)
+  // Reserve the rolling-counter block so freshness rides - except
+  // a single block that fills the packet alone (24-char text reply
+  // block is 30 bytes; 1 + 30 + 5 counter > 32): it goes out
+  // counterless rather than truncated/refused (Gary, Dec 31, 2026).
+  // WHAT_CounterStamp already skips packets with no room.
+  if (_used < 1 || ((uint16_t)_used + _blockLen + WHAT_COUNTER_BLOCK_BYTES > NUM_PAYLOAD_BYTES &&
+                    !((_used == 1) && ((uint16_t)_used + _blockLen <= NUM_PAYLOAD_BYTES))))
     return false;
   uint8_t _i = _used;
   _pkt.payload[_i++] = _blockLen;
