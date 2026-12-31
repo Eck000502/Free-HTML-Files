@@ -45,6 +45,30 @@ generations of a paired change, is a stop-and-fix before scoring anything else.
 - Rows marked **(known-open)** describe behavior that is unbuilt or unruled.
   They are recorded for information and are **not** Fail criteria. Do not
   "fix" them during the run.
+
+### Known-open items — explicit list (record only, never Fail)
+- AdultChild / HouseGuest behavior: placeholder defines only; join still hardcodes PERMANENT. RV bridge come/go, latchkey-on-return, traveler rebroadcast by leaves unresolved.
+- Bridge leaf-join failure: parked unresolved. Bridge must never found or button-allow; if it will not join as leaf, log parked item, do not chase.
+- Paired tiles share one virtual channel: proposal only, not built. Current recipe binds each stepping tile stream.
+- Destination-specific PWM% command: floated, not adopted; conflicts broadcast philosophy.
+- Keep-address signed release and orphan-reparenting origination: unbuilt; subtree not migrated on re-address.
+- Ability count 15+ on real device: no bench device declares it yet.
+- Named-command expiry: none by design for now; latch until opposite.
+- Ratio / precision percent for analog: discussed, not built. Physical AI is float volts; percent is convenience.
+- True steady-voltage analog **output**: no AO ability/output in current apps (see terminology below).
+- Amber indication on configurator, COM9-style mostly-green linger, yellow lamp looking green: filed warts; log if seen.
+- Dec 27 join anomaly: data point, not explained; capture offers/adoption if recurs.
+
+### Terminology — analog is not PWM (Gary, Dec 31)
+- **Analog** means a steady voltage, nominally 0–5 V or 0–supply. Physical AI broadcasts float volts. Test analog by monitoring a steady voltage / device-created analog value in volts; do not call a duty cycle analog voltage.
+- **PWM** means a switched waveform whose duty percent is the value. Tile Analog +/− modes and Virtual Analog percent are percent commands; when bound to FET/PWM they render PWM duty at the pin. Section 8 is therefore PWM testing.
+- **Software implication:** no software change is needed to test existing PWM duty or monitor existing AI volts. A true steady 0–5 V analog output would need new hardware (DAC or filtered PWM + buffer) and software: a new AO ability/command family or an app-declared defined-setting/output, rendering, reply/output-state, configurator candidate labeling, and tile percent-to-volts mapping. Do not score absence of AO as a failure in this regime.
+
+### Bench hardware limits and execution order
+- Gary does not have enough hardware to create actual signal inputs for every DI/AI/TMPTR channel. Do not require injected inputs. Monitor device-created outputs, broadcasts, replies, glass, scope/LED, and configurator readback. Floating/unconnected inputs are observations, not passes.
+- **Start every unit from preemie.** No section assumes a pre-existing network.
+- Execution order: §1 setup/preemie → §2A configurator verification → §3 join (bridge preemie first) → §4 abandon/replace → §5 link table → §7 Touch tiles + §11 display → §8 PWM via virtual controls → §9 naming → §10 alerts → §6 Range IO → §12–§19. Section numbers/row IDs stay stable for defect references; order above governs.
+
 - Destructive rows (abandon, replace, clear-lost, factory rename erase) say so.
   Do them in regime order; later sections assume the network §3–§4 leave behind.
 - Keep the TAP / serial log for the whole run. Several rows are scored from
@@ -80,6 +104,25 @@ generations of a paired change, is a stop-and-fix before scoring anything else.
 | ☐P ☐F | 1.9 | Open each device view once | Abilities match the app: Range = TMPTR 1, AI 3, DI 3, DO 3, LED, RGB 1, FET_LOW 3, FET_HI 0, TRIAC 0, PWM 0, DISP 0 (or recorded actuals); Touch = DISP tiles; Bridge = window, no bindable outputs, Add Command grey |
 | ☐P ☐F | 1.10 | Check Changes gate on fresh page load | Changes starts **OFF** on every load; a Changes button is present on every card |
 | ☐P ☐F | 1.11 | Confirm test instruments ready: scope or LED+resistor on a FET output, second browser/phone for Configurator, stopwatch | FET duty can be witnessed independently of glass/configurator claims |
+| ☐P ☐F | 1.12 | Make **every** unit preemie before powering the regime (Touch, each Range, Bridge); record preemie lamp/serial for each | No unit is a member, founder, replacement-ready, or carrying a usable old address/link expectation; WHOAMI may survive, network state does not |
+| ☐P ☐F | 1.13 | Power **Bridge preemie first, alone**, before any founder/member; press BOOT/status; wait several minutes | Bridge does **not** found a network, does not become founder, does not button-allow, and does not claim address 0000 as founder; it searches/waits as a window/leaf. Any founding is a Fail |
+| ☐P ☐F | 1.14 | With Bridge still preemie, power one Range preemie and allow founding per §3; then join Bridge as leaf | Range founds; Bridge joins only as leaf/window after member allow; configurator census then works. If Bridge leaf-join fails, log known-open parked item and continue only if configurator path can be established without masking the failure |
+
+
+## 2A. Configurator verification — very early, before tile/PWM scoring
+
+*Do this as soon as Bridge is a leaf and census works, before §7/§8. The
+configurator is the test instrument for virtual controls; prove the instrument
+first.*
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | 2A.1 | Verify exe/footer PAGE_BUILD, bridge port, census, device views, Changes starts OFF | Footer is the build under test; every member truthful; Bridge has no bindable outputs |
+| ☐P ☐F | 2A.2 | Changes OFF: click a Set/link edit | Changes buttons blink, stay OFF, nothing sent (§14.9) |
+| ☐P ☐F | 2A.3 | Changes ON: open Touch + Range views; read link tables and defined settings | Readback count-verified; grouped tile Mode/Step/Name/Line 2/Value/Unit; per-mode help follows selection |
+| ☐P ☐F | 2A.4 | Create one Virtual Button and one Virtual Output (PWM percent), bind Range FET, press/start/stop from configurator | Scope/LED duty and FET reply follow virtual control; Stop works with Changes OFF; phone/desktop agree |
+| ☐P ☐F | 2A.5 | HELP on Main, tile Mode, Defined Settings, Add Link, Virtual Outputs | Help matches observed behavior, especially analog-vs-PWM terminology and pair recipe |
+| ☐P ☐F | 2A.6 | Reload page; restart exe/host if safe | Virtual definitions/settings persist; running broadcast behavior matches §14.6/14.7; Changes returns OFF |
 
 ## 2. Baseline traffic sanity
 
@@ -143,24 +186,7 @@ working network before §5.*
 | ☐P ☐F | 5.11 | Any-Source binding where offered | Tile/output follows the stream from any source and names itself "Any Source" on glass |
 | ☐P ☐F | 5.12 | Same output, multiple abilities (organic clause) | An output may declare/respond under multiple abilities; configurator does not guardrail implausible-but-legal misconfigurations — fan-out mistakes are self-evident, not blocked |
 
-## 6. Range IO — inputs, FET/PWM, RGB, replies
-
-| P/F | ID | Step | Expected |
-|---|---|---|---|
-| ☐P ☐F | 6.1 | Exercise DI 1–3 (button/jumper) with a bound output watching | DI broadcasts carry correct channel/value; bound output follows; release is seen as clearly as press |
-| ☐P ☐F | 6.2 | Drive DO 1–3 from a bound stream | DO pins follow; DO reply/output-state broadcast reports actual state for X-way truth |
-| ☐P ☐F | 6.3 | Sweep AI 1–3 input voltage | AI broadcasts float volts; percent byte is the convenience ratio; tile bound to physical AI shows volts (e.g. `2.50V`), and physical-AI replies (centivolts) never sync a tile's send value as percent |
-| ☐P ☐F | 6.4 | TMPTR: warm/cool the sensor (or substitute) | Temperature broadcasts in °F; tile shows e.g. `72F`; alert thresholds compare in the same units |
-| ☐P ☐F | 6.5 | FET_LOW 1–3 at 0 / 25 / 50 / 95 / 100% via bound stream; scope or LED witness | Duty matches commanded percent at the pin (LEDC 400 Hz); 95% is 95%, not "on" |
-| ☐P ☐F | 6.6 | **FET reply truth:** read FET reply/output-state at 50% and 95% in Traffic and on a bound tile | Reply carries the percent duty (50, 95) — **never booleanized to 100 for any nonzero** (§18.2) |
-| ☐P ☐F | 6.7 | RGB 1: bind to a virtual RGB stream, send colors | Onboard WS2812 paints the commanded color; RGB linking is explicit (endpoint 75/1), not peer-derived; color change ~500 ms in ranging use |
-| ☐P ☐F | 6.8 | Range out-of-box behavior: two Range units, FullLink pairing press ritual | Link/unlink/relink works; FET 1–3 follow peer PWM 1–3 and RGB 1 follows peer virtual RGB 1 per the pairing entries; simulated outputs step with nothing attached; unit stays "Ranging" |
-| ☐P ☐F | 6.9 | Unpair (FullLink unlink) | Pairing entries removed; outputs stop following the peer; manual configurator links on the same outputs are untouched |
-| ☐P ☐F | 6.10 | Boot state of outputs: power-cycle a Range with FET at 60% | Outputs come up safe/off at boot and then adopt truth from bound streams/replies; no spurious 0% or 100% command is *sent by* the rebooting unit to others (§18.3 is the Touch side of this) |
-| ☐P ☐F | 6.11 | Directed PWM (legacy handler) if exercised via raw send | Directed CMD_PHYS_PWM applies to the addressed channel only; broadcast information paths remain receiver-gated — directed config is the separate class |
-| ☐P ☐F | 6.12 | Ability dictionary order in census/identity | Counts read in dictionary order TMPTR…DISP; append-only — no renumbering surprises between builds |
-
-## 7. Touch tiles — modes and glass behavior
+## 7. Touch tiles and display — modes, glass, blank, rotate, service, boot (tested before Range IO)
 
 *Canonical rig for §7–§10: Tile 1.1 and Tile 1.3 bound as an analog pair to
 Range FET 1 (§8 recipe), at least one digital tile, one tile bound to TMPTR or
@@ -181,9 +207,23 @@ AI, one unbound tile.*
 | ☐P ☐F | 7.11 | Rebind a tile to a different stream in configurator | Glass reflects the new binding within ~1 s, no reboot; value shows `--`/grey until heard; retained send value stays off the wire until sync (§18.3) |
 | ☐P ☐F | 7.12 | Remove a tile's binding | Tile returns to grey Not Bound live; its old stream no longer moves it |
 
-## 8. Analog pair — the canonical recipe and its traps
+### 11. Blank, rotate, service page, boot page — part of display testing
 
-**Recipe (score the setup itself first):** Changes ON → Tile 1.1 Mode =
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | 11.1 | Cycle Blank Timeout: 30 s, 1, 3, 5, 10 min, Never | Each choice takes effect; default is 3 min; choice persists across power cycle |
+| ☐P ☐F | 11.2 | Let screen blank; touch once; touch again | Wake-touch is ignored (does not press the tile under the finger); the next touch works |
+| ☐P ☐F | 11.3 | Rotate Display toggle | Glass rotates 180°; touch coordinates follow the rotation (presses land on the tile shown); rotation persists across power cycle |
+| ☐P ☐F | 11.4 | Boot page, healthy member | Powers to Page 1 |
+| ☐P ☐F | 11.5 | Boot page while preemie / replacement / Amber / Silver | Powers to Setup page in each of those states |
+| ☐P ☐F | 11.6 | Hold Network tile 5 s anytime | Service page opens, outside rotation: Make Preemie / Make Replacement / Normal Operation, no Full Link; press/hold lamp sequence flashing red/white/blue/green, release to fast green blink, second touch executes; untouched page times out harmlessly |
+| ☐P ☐F | 11.7 | Service page: choose Normal Operation | Returns to normal pages; no network state changed |
+| ☐P ☐F | 11.8 | Reset long-hold (network button) | Second window starts on release after the hold, never before the first ends; stuck button flashes indefinitely rather than executing. (Long-hold scoring was owed — this row is that scoring; log exact timings) |
+| ☐P ☐F | 11.9 | Genuine Touch vs DisplayMini glass check | Touch build on JD9853/AXS5106L glass paints and touches; DisplayMini build on ST7789 non-touch paints; flash size was not used to identify touch vs non-touch |
+
+## 8. PWM pair — virtual controls first, tile stepping second
+
+**Primary PWM test source is configurator Virtual Controls (§2A), not tile presses.** First drive FET/PWM duty 0/25/50/90/95/100 from a Virtual Output/Button, verify scope duty + FET reply percent + tile feedback, then score tile stepping as the second source. **Tile pair recipe (score setup itself):** Changes ON → Tile 1.1 Mode =
 Analog +, Tile 1.3 Mode = Analog −, each Step % set and **Set** pressed →
 on the Range output, Add Link → Expand Touch → Follow **Virtual Analog 1**
 *and* **Virtual Analog 3** (one entry per stepping tile) → click each tile
@@ -239,19 +279,22 @@ never send; it binds fine and never moves).
 | ☐P ☐F | 10.7 | Configurator alert view during active / dismissed / clear states | Red when active, pale red dismissed-but-active/clear; thresholds read back as set; alert levels are bridge-shared (visible on phone, not browser-local) |
 | ☐P ☐F | 10.8 | Power-cycle Touch with thresholds set | Thresholds persist in NVS; alerting resumes without re-entry |
 
-## 11. Blank, rotate, service page, boot page
+## 6. Range IO — monitor device outputs; no injected signal inputs required (tested after Touch/PWM)
 
 | P/F | ID | Step | Expected |
 |---|---|---|---|
-| ☐P ☐F | 11.1 | Cycle Blank Timeout: 30 s, 1, 3, 5, 10 min, Never | Each choice takes effect; default is 3 min; choice persists across power cycle |
-| ☐P ☐F | 11.2 | Let screen blank; touch once; touch again | Wake-touch is ignored (does not press the tile under the finger); the next touch works |
-| ☐P ☐F | 11.3 | Rotate Display toggle | Glass rotates 180°; touch coordinates follow the rotation (presses land on the tile shown); rotation persists across power cycle |
-| ☐P ☐F | 11.4 | Boot page, healthy member | Powers to Page 1 |
-| ☐P ☐F | 11.5 | Boot page while preemie / replacement / Amber / Silver | Powers to Setup page in each of those states |
-| ☐P ☐F | 11.6 | Hold Network tile 5 s anytime | Service page opens, outside rotation: Make Preemie / Make Replacement / Normal Operation, no Full Link; press/hold lamp sequence flashing red/white/blue/green, release to fast green blink, second touch executes; untouched page times out harmlessly |
-| ☐P ☐F | 11.7 | Service page: choose Normal Operation | Returns to normal pages; no network state changed |
-| ☐P ☐F | 11.8 | Reset long-hold (network button) | Second window starts on release after the hold, never before the first ends; stuck button flashes indefinitely rather than executing. (Long-hold scoring was owed — this row is that scoring; log exact timings) |
-| ☐P ☐F | 11.9 | Genuine Touch vs DisplayMini glass check | Touch build on JD9853/AXS5106L glass paints and touches; DisplayMini build on ST7789 non-touch paints; flash size was not used to identify touch vs non-touch |
+| ☐P ☐F | 6.1 | Monitor DI 1–3 broadcasts/output state as device-created values; only exercise a channel if a safe existing contact is already available — no injected-input rig required | DI broadcasts carry correct channel/value; bound output follows; release is seen as clearly as press |
+| ☐P ☐F | 6.2 | Drive DO 1–3 from a bound stream | DO pins follow; DO reply/output-state broadcast reports actual state for X-way truth |
+| ☐P ☐F | 6.3 | Monitor AI 1–3 steady-voltage broadcasts in float volts; if a channel is unconnected/floating record observation only. A steady known voltage, if already available from supply/reference, may be monitored — PWM duty must not be substituted and called analog | AI broadcasts float volts; percent byte is the convenience ratio; tile bound to physical AI shows volts (e.g. `2.50V`), and physical-AI replies (centivolts) never sync a tile's send value as percent |
+| ☐P ☐F | 6.4 | Monitor TMPTR device-created temperature broadcast; warm/cool only if already practical | Temperature broadcasts in °F; tile shows e.g. `72F`; alert thresholds compare in the same units |
+| ☐P ☐F | 6.5 | FET_LOW 1–3 at 0 / 25 / 50 / 95 / 100% via bound stream; scope or LED witness | Duty matches commanded percent at the pin (LEDC 400 Hz); 95% is 95%, not "on" |
+| ☐P ☐F | 6.6 | **FET reply truth:** read FET reply/output-state at 50% and 95% in Traffic and on a bound tile | Reply carries the percent duty (50, 95) — **never booleanized to 100 for any nonzero** (§18.2) |
+| ☐P ☐F | 6.7 | RGB 1: bind to a virtual RGB stream, send colors | Onboard WS2812 paints the commanded color; RGB linking is explicit (endpoint 75/1), not peer-derived; color change ~500 ms in ranging use |
+| ☐P ☐F | 6.8 | Range out-of-box behavior: two Range units, FullLink pairing press ritual | Link/unlink/relink works; FET 1–3 follow peer PWM 1–3 and RGB 1 follows peer virtual RGB 1 per the pairing entries; simulated outputs step with nothing attached; unit stays "Ranging" |
+| ☐P ☐F | 6.9 | Unpair (FullLink unlink) | Pairing entries removed; outputs stop following the peer; manual configurator links on the same outputs are untouched |
+| ☐P ☐F | 6.10 | Boot state of outputs: power-cycle a Range with FET at 60% | Outputs come up safe/off at boot and then adopt truth from bound streams/replies; no spurious 0% or 100% command is *sent by* the rebooting unit to others (§18.3 is the Touch side of this) |
+| ☐P ☐F | 6.11 | Directed PWM (legacy handler) if exercised via raw send | Directed CMD_PHYS_PWM applies to the addressed channel only; broadcast information paths remain receiver-gated — directed config is the separate class |
+| ☐P ☐F | 6.12 | Ability dictionary order in census/identity | Counts read in dictionary order TMPTR…DISP; append-only — no renumbering surprises between builds |
 
 ## 12. FA/FB defined settings
 
@@ -391,12 +434,11 @@ again.*
 | 3 Join | | | |
 | 4 Abandon/replace/clear-lost | | | |
 | 5 Link table | | | |
+| 7 Touch tiles/display (incl. 11) | | | |
+| 8 PWM pair/virtual controls | | | |
 | 6 Range IO | | | |
-| 7 Touch tiles | | | |
-| 8 Analog pair | | | |
 | 9 Naming/Line 2/Value/Unit | | | |
 | 10 Alerts | | | |
-| 11 Blank/rotate/service | | | |
 | 12 FA/FB defined settings | | | |
 | 13 Named commands | | | |
 | 14 Bridge/virtual/configurator/HELP | | | |
