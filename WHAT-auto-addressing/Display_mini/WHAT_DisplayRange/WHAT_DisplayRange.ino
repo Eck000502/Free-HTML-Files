@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -37,8 +37,7 @@
 // COM9 is a child of founder COM5 (0000). The display joins as a
 // child of COM9 (power everything else off, boot display as
 // preemie, press COM9's network button to accept it). Display
-// RGB 1 is bound once in the configurator to COM5's Color Light
-// 1 - COM5's Range app beacons that color every 500 ms whether
+// RGB 1 is bound once in the configurator to COM5's RGB / Virtual RGB stream - COM5's Range app beacons that color every 500 ms whether
 // anyone listens or not, so no configurator or virtual button
 // is needed while walking. Clean rig: COM5 + COM9 + display
 // only (bridge may stay as a leaf; leaves repeat nothing). Any
@@ -72,8 +71,12 @@
 // allow / link ritual hold). No stat reset - power cycle is
 // reset enough, and resetting mid-walk would erase the evidence.
 // Serial a=abandon x=replace-ready n=network press h=help, same
-// as DisplayMini. Never blanks: a range tester that goes dark
-// is useless. Touch boards are a different panel/pins - this
+// as DisplayMini. Backlight never blanks (full redraw still black-fills, unlike
+// Dec 31 Touch/Display no-blank repaint): a range tester that
+// goes dark is useless. No tile Name/Line2/Value/Unit defined
+// settings or analog-tile behavior here - AA/1..4 are monitors.
+// Monitor formatting is limited: PWM/TRIAC/AI as %, TMPTR degF,
+// everything else ON/OFF (FET/LED percent duty not shown as %). Touch boards are a different panel/pins - this
 // app targets the NON-touch board; arrows are drawn now so the
 // page frame is touch-ready when that panel gets its own build.
 //
