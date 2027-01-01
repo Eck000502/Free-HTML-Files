@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 26123105   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after 26123106): member engagement bound to a stale temp (bridge power-cycled/abandoned, fresh temp) now rebinds after 3 persistent same-temp searches in WHAT_NEW_CHILD_REQ and re-alerts, instead of waiting out 60 s engagement + 30 s cooldown with the alert gate ignoring the stale alert; bridge window never re-rolls temp in founding tiebreak. Prior same day: every preemie keeps tempID across search cycles until join/found/abandon/power loss, alert for a different temp does not quiet a preemie, mismatched search does not refresh member engagement. Prior same day: comment audit only - registry/children/counter F166, defined-settings builder caveats, relationship placeholders, TOC. Prior Dec 30, 2026 (Gary): tile name/value-format/unit defined settings - WHAT_MAX_SETTINGS 32->48. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 (app builder, FA definition replies paced, FB set/get/reply, FB01 broadcast value stream bindable via link entry, NA/error sentinels). Prior Dec 28, 2026 (Gary): 15+ abilities count validation; reset-ritual 10 s re-press window starts on release, not hold start (Gary, Dec 28, 2026). Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; every preemie keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F166 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026); relationship categories - WHAT_ADULT_CHILD replaces WHAT_PART_TIME, WHAT_HOUSE_GUEST placeholder replaces WHAT_TEMPORARY, whole-byte values comment fix, defines/comments only, no behavior change (Gary, Dec 28, 2026).
+#define WHAT_SOFTWARE_VERSION 27010101   // Jan 1, 2027 (Gary): device traits unify bridge/traveler - WHAT_TRAIT_NEVER_PARENT / WHAT_TRAIT_NEVER_ALLOW (bridge window = both, WHAT_SetBridgeWindowMode kept as compat wrapper; AdultChild = never-parent); every parent/allow state entry gated incl. replacement press-to-engage; leaves retransmit BROADCAST verbatim (dedupe ring + address-mixed delay; join search/offer/birth exclusions and directed subtree gate unchanged); abandon hold-release-press sequencer moved into the library (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck, gblVirtualButtonDown library-owned). Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after 26123106): member engagement bound to a stale temp (bridge power-cycled/abandoned, fresh temp) now rebinds after 3 persistent same-temp searches in WHAT_NEW_CHILD_REQ and re-alerts, instead of waiting out 60 s engagement + 30 s cooldown with the alert gate ignoring the stale alert; bridge window never re-rolls temp in founding tiebreak. Prior same day: every preemie keeps tempID across search cycles until join/found/abandon/power loss, alert for a different temp does not quiet a preemie, mismatched search does not refresh member engagement. Prior same day: comment audit only - registry/children/counter F166, defined-settings builder caveats, relationship placeholders, TOC. Prior Dec 30, 2026 (Gary): tile name/value-format/unit defined settings - WHAT_MAX_SETTINGS 32->48. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 (app builder, FA definition replies paced, FB set/get/reply, FB01 broadcast value stream bindable via link entry, NA/error sentinels). Prior Dec 28, 2026 (Gary): 15+ abilities count validation; reset-ritual 10 s re-press window starts on release, not hold start (Gary, Dec 28, 2026). Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; every preemie keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F166 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026); relationship categories - WHAT_ADULT_CHILD replaces WHAT_PART_TIME, WHAT_HOUSE_GUEST placeholder replaces WHAT_TEMPORARY, whole-byte values comment fix, defines/comments only, no behavior change (Gary, Dec 28, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -22,8 +22,9 @@
 // TOC Message type
 // TOC App message registry
 // TOC Monitor tap
-// TOC Bridge window mode
+// TOC Device traits (never parent / never allow)
 // TOC Preemie reset request
+// TOC Abandon gesture helper
 // TOC Link configuration
 // TOC Link table
 // TOC Link match callback
@@ -418,7 +419,9 @@ extern WHAT_Mailbox gblMailbox;   // (Library conversion, Dec 9, 2026: declared 
 //  **********************   Network Button and lights   **********************  //
 // Relationship types of children (given to parent in ACCEPT_PARENT_06):
 // Relationship byte is stored by the parent, never validated or
-// acted on today; only WHAT_PERMANENT is ever sent by join.
+// acted on today; only WHAT_PERMANENT is ever sent by join (the
+// Jan 1, 2027 never-parent trait is local behavior, not yet declared
+// on the wire).
 // these values are WHOLE-BYTE categories - compare the whole byte, do
 // not split it into nibbles. (An earlier comment claimed upper nibble =
 // relationship, lower nibble = confirm/deny; that was wrong -
@@ -430,7 +433,7 @@ extern WHAT_Mailbox gblMailbox;   // (Library conversion, Dec 9, 2026: declared 
 // unchanged (WHAT_PERMANENT 0x41 is what has always ridden the wire).
 #define WHAT_PERMANENT 0x41  // The intent is for this device to be a permanent member of this network.
 #define WHAT_HOUSE_GUEST 0x20  // PLACEHOLDER ONLY (Gary, Dec 28, 2026) - not implemented, no device may declare it yet. Takes the retired WHAT_TEMPORARY seat. Vision: a car device with driveway-gate / garage-door buttons that comes and goes, may be gone for days and always return, may leave and return past a leaf that must pass its messages on, and sleeps in the driveway checking in occasionally. The semantics (sleep/check-in, passing messages past a leaf) are not designed yet - another device type may be needed for that.
-#define WHAT_ADULT_CHILD 0x30  // Category defined Dec 28, 2026 (Gary), replacing the retired WHAT_PART_TIME seat; behavior NOT yet implemented - join still hardcodes WHAT_PERMANENT. Semantics when built: gets an address, can never be a parent, comes and goes without announcing, absence is excused by the parent (no Amber), latchkey is verified on return, and the security key is updated (if changed) whenever the unit re-joins the network.
+#define WHAT_ADULT_CHILD 0x30  // Category defined Dec 28, 2026 (Gary), replacing the retired WHAT_PART_TIME seat. Jan 1, 2027: the never-parent half is implemented as a device trait (WHAT_TRAITS_ADULT_CHILD below - never founds, never offers, never arms replacement; its button may still allow, since allowing only wakes other members to offer). Still NOT built: join sends WHAT_PERMANENT, absence is not yet excused by the parent (Amber still fires), latchkey-on-return and security-key update on re-join are unbuilt. Full semantics when built: gets an address, can never be a parent, comes and goes without announcing, absence excused (no Amber), latchkey verified on return, security key updated if changed on re-join.
 #define WHAT_LEASE     0x40  // PLACEHOLDER ONLY - not implemented or used anywhere; vision: device comes/goes and must renew a lease periodically.
 // Queue depths (Dec 12, 2026 readback-under-traffic catch): depth 3 was
 // Nano RAM thrift. Both rings overwrite silently when full and RX_WHAT
@@ -470,7 +473,7 @@ struct WHAT_Joining
   uint8_t mismatchCount = 0;        // Consecutive searches heard carrying mismatchTempID (search cadence ~2 s, so 3 = ~4 s of persistence).
   uint32_t mismatchAt = 0;          // millis() the current mismatch candidate was first heard; a candidate older than WHAT_ATTEMPT_FRESH_MS restarts the count.
   uint16_t cooldownTempID = 0xFFFF; // KEYED COOLDOWN (Dec 31, 2026, Gary bench: offer ignored temp D45D != mine 034B, bridge searching 44 s on PAN 125A while members 0000/0001 never alerted it): temp ID of the attempt whose failure armed the cooldown. Two preemies searched at once; members bound D45D, its offer/engagement ended, and the UNKEYED 30 s cooldown then ignored the bridge (034B) searches too. Temp IDs are kept across search cycles since Dec 31, so the Nov 27 reason for unkeyed (temp re-rolled every cycle, key never matched) no longer holds: cooldown now rests only the failed attempt, a different temp engages at once.
-  uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). Deliberately UNKEYED: v1 keyed the window to the attempt's temp ID, but a preemie then drew a fresh temp ID on every return to searching, so the key could never match the next cycle - the bench (Nov 27, 2026) showed instant re-engagement. (Temp is kept across cycles since Dec 31, 2026; cooldown stays unkeyed by the Nov 27 ruling.)
+  uint32_t joinCooldownUntil = 0;        // JOIN COOLDOWN (Nov 27, 2026, Gary): millis() deadline of the post-attempt quiet window, 0 = none. Armed when a join engagement ends with no join; while it runs, WHAT_NET_ALIVE ignores preemie searches so the lamps rest between failed attempts; a heard allow clears it at once (a local press does not: the gate is only sampled when a search arrives, so the v2 press clause could never fire - removed the same day, Gary's call). KEYED since Dec 31, 2026 (see cooldownTempID above): only the failed attempt's temp ID rests; a different temp engages at once. (Nov 27, 2026 it was deliberately unkeyed because a preemie then drew a fresh temp ID on every return to searching, so a key could never match the next cycle; temp IDs are kept across cycles since Dec 31, 2026, so the keyed form is correct now.)
   uint32_t confirmNonce = 0;      // STEP 1 (Nov 24, 2026): preemie-side only - the nonce sent in ACCEPT_PARENT_06, against which the parent's NETWORK_JOIN_COMPLETE_03 proof is checked.
   uint16_t claimCandidate = 0xFFFF; // PROPOSED (Nov 25, 2026 as trunkCandidate): member-side - the address being claim-checked / offered in this join attempt (0xFFFF = none). (Nov 30, 2026: renamed when the guard extended the check from trunk candidates to every offered address.)
   uint16_t ackSourceAddress = 0xFFFF; // PROPOSED (Nov 25, 2026): source address of the most recent REPLY_ACKNOWLEDGE_03. (Founding ignores it; the claim check matches it against claimCandidate.)
@@ -795,14 +798,35 @@ extern WHAT_TapFrame gblTapRing[WHAT_TAP_RING_DEPTH];
 extern uint8_t gblTapWrite;   // LIBRARY-owned: the slot the hook fills next.
 extern uint8_t gblTapRead;    // APP-owned: the slot the app drains next. Waiting frames while gblTapRead != gblTapWrite.
 void WHAT_SetTapEnabled(bool _enabled);   // Call in setup(), before WHAT_begin().
-// TOC Bridge window mode
-// BRIDGE WINDOW MODE (Gary, Dec 9 + Dec 12, 2026): a bridge is a
-// window on the network, never a master. With window mode on, this
-// node never founds a network (a preemie bridge keeps searching and
-// joins an existing network when a member allows it) and its own
-// network button never broadcasts a net allow or arms a replacement
-// offer. Offering a child address after ANOTHER member's allow is
-// ordinary member behavior and stays. Default OFF.
+// TOC Device traits (never parent / never allow)
+// DEVICE TRAITS (Gary, Jan 1, 2027): one trait word replaces the
+// scattered bridge-window gates, so the bridge and the traveler
+// (AdultChild/HouseGuest) share one mechanism instead of two
+// near-copies. Two independent bits:
+//   NEVER_PARENT - never founds, never offers a child address
+//     (ordinary or replacement, after its own press or another
+//     member's allow), never takes part in the founding tiebreak.
+//     A traveler: it gets an address and is nobody's parent.
+//   NEVER_ALLOW - its button never broadcasts a net allow, it
+//     never NetAlerts/engages on a search, and it never declares
+//     replacement intent. Allowing is consent, and this device
+//     gives none.
+// A bridge window is BOTH bits (Gary, Dec 9 + Dec 12 + Dec 31,
+// 2026: window, never master, never replacement, never founder).
+// An AdultChild is NEVER_PARENT only: its press may still allow,
+// because an allow only wakes OTHER members to offer - the
+// traveler itself never offers. Default: no traits (ordinary
+// member). Call in setup(), before WHAT_begin().
+#define WHAT_TRAIT_NEVER_PARENT 0x01
+#define WHAT_TRAIT_NEVER_ALLOW  0x02
+#define WHAT_TRAITS_BRIDGE_WINDOW (WHAT_TRAIT_NEVER_PARENT | WHAT_TRAIT_NEVER_ALLOW)
+#define WHAT_TRAITS_ADULT_CHILD   (WHAT_TRAIT_NEVER_PARENT)
+void WHAT_SetDeviceTraits(uint8_t _traits);
+uint8_t WHAT_DeviceTraits(void);
+bool WHAT_NeverParent(void);
+bool WHAT_NeverAllow(void);
+// Compatibility wrapper (pre-Jan 1, 2027 API): true sets both
+// bridge-window bits, false clears both. Prefer WHAT_SetDeviceTraits.
 void WHAT_SetBridgeWindowMode(bool _enabled);   // Call in setup(), before WHAT_begin().
 // TOC Preemie reset request
 // Ask the library to enter the preemie-reset (abandon) ritual from
@@ -815,6 +839,21 @@ void WHAT_SetBridgeWindowMode(bool _enabled);   // Call in setup(), before WHAT_
 // and link entries, and whoami survives - exactly the physical
 // gesture's path, no shortcut around it.
 bool WHAT_RequestPreemieReset(void);
+// TOC Abandon gesture helper
+// ABANDON GESTURE (Gary, Jan 1, 2027): the hold-release-press
+// auto-gesture every app used to copy (800 ms hold, 800 ms
+// release, 800 ms press, release) now lives in the library, once.
+// WHAT_StartAbandonGesture holds the virtual button BEFORE arming
+// the reset ritual (the ritual samples the button first), then
+// WHAT_AbandonGestureCheck - called every app loop pass, before
+// the app ORs gblVirtualButtonDown into gblMailbox.networkButton -
+// plays the rest. Returns false (button released) when already a
+// preemie or a gesture is already playing. gblVirtualButtonDown
+// is library-owned; apps read/OR it and may still drive it for a
+// plain network press, but must not define it.
+extern bool gblVirtualButtonDown;
+bool WHAT_StartAbandonGesture(void);
+void WHAT_AbandonGestureCheck(void);
 
 // 888888888888888888 Prototypes 88888888888888888888888888
 // Public:
