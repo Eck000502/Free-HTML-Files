@@ -165,13 +165,24 @@ replace-ready (preemie only), `h` = help. Guided/configurator replace and
 signed clear-lost-slot are scored later in §5A, after the configurator is
 proven.*
 
+***Replace orchestration — bench finding Dec 31, 2026:** depowering the child,
+waiting for founder Amber, then repowering that same child does **not** set up
+a replace test. The repowered unit is still a member: it says "I'm Back!" and
+rejoins (founder back to NetAlive) faster than `x` can be pressed, so it can
+never be armed as a replacement that way — that sequence is not conductable
+as a replace test and must not be scored as one. A proper replace needs
+either (a) a **third unit** as the replacement while the lost child stays
+depowered, or (b) the two-unit path in 3.5: **abandon first** (`a`, confirm
+founder Amber), then arm the abandoned preemie with `x`. The unit must be
+powered to receive `x`, and it must be a preemie when it does.*
+
 | P/F | ID | Step | Expected |
 |---|---|---|---|
 | ☐P ☐F | 3.1 | Both members healthy → send serial `a` to the child | Abandon ritual plays (hold-release-press in serial); child leaves, returns to slow-blue preemie searching, never green; links on it return to non-configured |
 | ☐P ☐F | 3.2 | Watch the founder after 3.1 | Founder shows **Amber** for the lost child after the 25 s timeout; Amber is the parent's truth, not a configurator invention |
 | ☐P ☐F | 3.3 | Rejoin the abandoned child: press founder BOOT to allow | Child rejoins (§2.3 lamps); Amber clears; census-equivalent serial state is clean; old links do not silently resurrect |
 | ☐P ☐F | 3.4 | Send serial `x` to a unit that is still a member | Refused with clear serial message (replace-ready is preemie-only; abandon first); membership unchanged |
-| ☐P ☐F | 3.5 | Replace: abandon the child (`a`), confirm Amber on founder, then send serial `x` to the abandoned unit | Unit becomes replace-ready: steady white, flagged replacement offers only; it does not join as an ordinary preemie and does not steal an unrelated slot |
+| ☐P ☐F | 3.5 | Replace (two-unit path): abandon the child first (`a`), confirm Amber on founder, then — unit still powered, now preemie — send serial `x` to the abandoned unit. Do **not** substitute depower/repower of a member: it rejoins before `x` can arm it (see orchestration note above); with a third unit available, that unit may instead be armed while the lost child stays depowered | Unit becomes replace-ready: steady white, flagged replacement offers only; it does not join as an ordinary preemie and does not steal an unrelated slot |
 | ☐P ☐F | 3.6 | Arm/allow replacement from the founder (BOOT press per ritual); watch both lamps + serial | Replacement completes into the lost slot; Amber clears; both units healthy green; replacement carries the slot's place without manual re-addressing |
 | ☐P ☐F | 3.7 | Replace-ready discipline: with no lost slot, put a preemie in replace-ready (`x`) near the healthy pair | Members refuse it until a replacement is armed; it collects only flagged offers; ordinary preemie behavior does not bypass the flag. Restore it to ordinary preemie/member before §4 |
 | ☐P ☐F | 3.8 | Abandon the founder itself (`a` on founder) with child still member; observe; then restore a healthy two-unit network | Child shows Silver/parent-lost truthfully; abandoned founder is slow-blue preemie; restoration path (rejoin/re-found per serial evidence) is logged exactly as seen — this row scores truthful indication, not a preferred mechanism |
