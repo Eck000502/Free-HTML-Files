@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26123103   // Dec 31, 2026: x=replace-ready REMOVED (Gary ruling: bridge is a window, never a replacement); a+Enter=abandon, h+Enter=help only. Prior 26123102 x added then removed same day. Prior 26123101 comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 27010101   // Jan 1, 2027 (Gary): bridge window declared as device traits (WHAT_TRAITS_BRIDGE_WINDOW = never-parent + never-allow); abandon sequencer is the library helper. Prior 26123103 Dec 31, 2026: x=replace-ready REMOVED (Gary ruling: bridge is a window, never a replacement); a+Enter=abandon, h+Enter=help only. Prior 26123102 x added then removed same day. Prior 26123101 comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // PC serial bridge, ported Dec 12, 2026 from the Nano
 // WHAT_SerialBridge (now archived) to ESP32-C6. A PORT, not a rewrite: the
@@ -39,7 +39,7 @@
 // TOC Identity panel
 // TOC Abilities builder
 // TOC App link meaning
-bool gblVirtualButtonDown = false;   // Temporary virtual button state (see Virtual button section).
+// gblVirtualButtonDown is library-owned (Jan 1, 2027); see Virtual button section.
 
 // TOC Pin assignments
 // TOC Setup
@@ -67,13 +67,15 @@ bool gblVirtualButtonDown = false;   // Temporary virtual button state (see Virt
 // the configurator page, owns shared config + Virtual Outputs).
 //
 // A BRIDGE IS A WINDOW, NEVER A MASTER (Gary, Dec 9 + Dec 12,
-// 2026): window mode is handed to the library in setup(), so this
-// node never founds a network and its own button never broadcasts
-// a net allow or arms a replacement offer. It joins an existing
+// 2026; traits Jan 1, 2027): WHAT_TRAITS_BRIDGE_WINDOW
+// (never-parent + never-allow) is handed to the library in
+// setup(), so this node never founds a network, never offers a
+// child address, and its own button never broadcasts a net allow
+// or arms a replacement offer. It joins an existing
 // network when a real member's button allows it, like any preemie.
 // There is deliberately NO physical network button: BOOT only
 // prints status. Terminal abandon feeds the mailbox virtually
-// and cannot found/allow in window mode. FullLink is not
+// and cannot found/offer/allow under the bridge traits. FullLink is not
 // included - a window is not a pairing partner; page link editing
 // is library link-table machinery and is unaffected.
 //
@@ -180,7 +182,7 @@ void Setup_LinkTable(void)
 // TOC Pin assignments
 // ESP32-C6 Super Mini: network light is the onboard WS2812
 // (GPIO8); BOOT button is GPIO9, active LOW. No other wiring.
-#define b_BUTTON_PIN 9    // BOOT button - status print only, NOT a network button (window mode).
+#define b_BUTTON_PIN 9    // BOOT button - status print only, NOT a network button (bridge traits).
 #define RGB_LED_PIN 8     // Onboard WS2812 RGB LED - the network light.
 #define LAMP_LEVEL 96     // WS2812 brightness 0-255, same as the C6 Range app.
 #define WHITE_RED_PERCENT 12   // White balance (Ben's calibration): red scaled so white reads white.
@@ -199,7 +201,7 @@ void setup() {
   Setup_Abilities();              // Identity panel, runtime handover.
   Setup_LinkTable();              // Table storage + callbacks, before WHAT_begin().
   WHAT_SetTapEnabled(true);       // Monitor tap on: copy every received frame to the ring.
-  WHAT_SetBridgeWindowMode(true); // Window, never master: never found, never local allow.
+  WHAT_SetDeviceTraits(WHAT_TRAITS_BRIDGE_WINDOW); // Window, never master: never-parent + never-allow (never found, never offer, never local allow, never replacement).
   WHAT_begin();
   Serial.println(F("WHAT_Began"));
   Serial.println(F("WHAT C6 Serial Bridge - TAP out, SEND in (serial protocol v1)"));
@@ -212,7 +214,7 @@ void setup() {
 // *********************************************************************
 // TOC Loop
 void loop() {
-  Loop_VirtualButton();   // TEMPORARY abandon auto-gesture sequencer (keys ride Bridge_RunLine).
+  Loop_VirtualButton();   // Library abandon gesture check (keys ride Bridge_RunLine).
   Loop_Network_Light();   // Render the mailbox network light on the WS2812.
   Loop_StatusButton();    // BOOT press prints one status line; never a network action.
   Loop_WHAT();            // Library: poll radio, classify, MAC/beacon/data/directed.
@@ -227,7 +229,7 @@ void Loop_Network_Light(void)
   static uint8_t _st_lastNetworkStateBrightness = 255;
   // The mailbox button is fed ONLY by the temporary virtual
   // button (abandon ritual); there is no physical network button.
-  // Window mode in the library is the second lock on the same
+  // The never-parent/never-allow traits are the second lock on the same
   // door: even a virtual press can never found or net-allow.
   gblMailbox.networkButton = gblVirtualButtonDown;
   if ((_st_lastNetworkStateColor != gblMailbox.networkStateColor) || (_st_lastNetworkStateBrightness != gblMailbox.networkStateBrightness))
@@ -490,24 +492,14 @@ void App_TapPrint(void)
 // abandon, never admit, and never replace-ready (Gary, Dec 31,
 // 2026: no x key on the bridge). Remove this section (and its loop call,
 // mailbox feed, and Bridge_RunLine key check) with real hardware.
-static uint8_t _st_abandonStep = 0;
-static unsigned long _st_abandonAt = 0;
 void VirtualButton_Key(char _c)
 {
   if (_c == 'a' || _c == 'A')
   {
-    gblVirtualButtonDown = true;   // Held BEFORE arming: the ritual samples the button first.
-    if (WHAT_RequestPreemieReset())
-    {
-      _st_abandonStep = 1;
-      _st_abandonAt = millis() + 800;
+    if (WHAT_StartAbandonGesture())
       Serial.println(F("Abandon: hold-release-press playing - watch for preemie restored"));
-    }
     else
-    {
-      gblVirtualButtonDown = false;
       Serial.println(F("Abandon: already a preemie, nothing to abandon"));
-    }
   }
   else
   {
@@ -516,14 +508,5 @@ void VirtualButton_Key(char _c)
 }
 void Loop_VirtualButton(void)
 {
-  // Abandon auto-gesture sequencer: hold 800 ms, release 800 ms,
-  // press 800 ms, release - the physical ritual, played by timer.
-  if (_st_abandonStep != 0 && millis() >= _st_abandonAt)
-  {
-    _st_abandonStep++;
-    _st_abandonAt = millis() + 800;
-    if (_st_abandonStep == 2) gblVirtualButtonDown = false;
-    else if (_st_abandonStep == 3) gblVirtualButtonDown = true;
-    else { gblVirtualButtonDown = false; _st_abandonStep = 0; }
-  }
+  WHAT_AbandonGestureCheck();   // Library abandon sequencer (Jan 1, 2027).
 }
