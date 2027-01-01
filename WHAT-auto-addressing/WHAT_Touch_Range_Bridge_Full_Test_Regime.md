@@ -14,8 +14,8 @@ with the known regression traps scored explicitly.
 | DisplayMini app (if used) | 26123111 | Serial boot line |
 | Range app (`WHAT_C6_Range`) | 26123102 | Serial boot / census identity |
 | Bridge app (`WHAT_C6_SerialBridge`) | 26123103 | Serial boot line |
-| Library `WHAT.h` (`WHAT_SOFTWARE_VERSION`) | 26123101 | Boot banner / census — **this is the base truth, not the app stamp** |
-| Library `WHAT.cpp` (`WHAT_NETWORK_VERSION`) | 26123105 | Source / identity readback |
+| Library `WHAT.h` (`WHAT_SOFTWARE_VERSION`) | 26123103 | Boot banner / census — **this is the base truth, not the app stamp** |
+| Library `WHAT.cpp` (`WHAT_NETWORK_VERSION`) | 26123107 | Source / identity readback |
 | `WHAT_Command.h` | 26123103 | Source |
 | `WHAT_FullLink.h` | 26123101 | Source |
 | Configurator page (`PAGE_BUILD`) | 26123110 | Page footer — **footer, not the repo file** |
@@ -198,6 +198,7 @@ powered to receive `x`, and it must be a preemie when it does.*
 | ☐P ☐F | 4.4 | Depower Bridge; exercise the two Range units (press, traffic) | Network is autonomous without the window; nothing about Range behavior depended on the Bridge |
 | ☐P ☐F | 4.5 | Repower Bridge | Rejoins as leaf/window; no founding, no allow from the Bridge, no disruption to the Range pair |
 | ☐P ☐F | 4.6 | Bridge terminal keys (server not holding port): `h`+Enter, then `x`+Enter, then `a`+Enter | Help lists `a+Enter=abandon h+Enter=help (no replace: bridge is a window)`; `x` does nothing (no replace-ready on the bridge — Dec 31, 2026 ruling); `a`+Enter abandons to preemie, whoami survives |
+| ☐P ☐F | 4.7 | Bridge rejoin after abandon/power-cycle while members stay powered and NetAlert on the bridge previous temp: power bridge preemie, do not press yet, watch ~10 s | Members print `attempt rebind: stale temp ... -> live temp ...` after ~3 bridge searches (~4-6 s), re-alert the live temp, bridge goes NetSeen (blue/green) without waiting 60 s engagement + 30 s cooldown; then founder BOOT press joins bridge. Bridge temp does not re-roll in the founding tiebreak (window never founds) |
 
 ## 5. Configurator verification — virtual controls command the first two units
 
