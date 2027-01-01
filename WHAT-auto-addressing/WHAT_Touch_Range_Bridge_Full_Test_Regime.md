@@ -15,7 +15,7 @@ with the known regression traps scored explicitly.
 | Range app (`WHAT_C6_Range`) | 26123102 | Serial boot / census identity |
 | Bridge app (`WHAT_C6_SerialBridge`) | 26123101 | Serial boot line |
 | Library `WHAT.h` (`WHAT_SOFTWARE_VERSION`) | 26123101 | Boot banner / census — **this is the base truth, not the app stamp** |
-| Library `WHAT.cpp` (`WHAT_NETWORK_VERSION`) | 26123103 | Source / identity readback |
+| Library `WHAT.cpp` (`WHAT_NETWORK_VERSION`) | 26123105 | Source / identity readback |
 | `WHAT_Command.h` | 26123103 | Source |
 | `WHAT_FullLink.h` | 26123101 | Source |
 | Configurator page (`PAGE_BUILD`) | 26123110 | Page footer — **footer, not the repo file** |
@@ -487,6 +487,88 @@ again.*
 | ☐P ☐F | 19.4 | Close configurator, kill bridge host mid-soak | WHAT network continues autonomously (§14.14); nothing on glass or outputs changes because the window closed |
 | ☐P ☐F | 19.5 | Phone + desktop configurator simultaneously | Shared state agrees (virtual buttons, alert levels); Changes gate is per-page-load as documented; no split-brain button colors |
 
+
+## 19A. Edge cases — verify the edges, confirm the base
+
+*Desk pass Dec 31, 2026. These rows sit at boundaries the happy path never
+touches: exact timeouts, 0/100 clamps, duplicate presses, power cut
+mid-ritual, and the founder/bridge/preemie corners. Score with a stopwatch
+and both serial logs; "about right" is not a pass at an edge. Restore
+both-members-healthy (or the section's stated rig) between rows.*
+
+### Founder, preemie, and bridge corners
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.1 | **Bridge preemie alone:** every other unit off; power Bridge preemie alone 3 min; press its BOOT/status | Bridge never founds, never fast-blue-forms, never green, never button-allows; Searching/status only. A bridge alone founding is a Fail, not a convenience |
+| ☐P ☐F | E.2 | Bridge preemie + one Range preemie, no member yet; press Bridge first, then Range | Bridge press allows nothing; network forms only by Range founding/member press (§2); Bridge then joins as leaf only |
+| ☐P ☐F | E.3 | **Founder abandon with child member, then child press** (extends 3.8): abandon founder (`a`), wait past 25 s, press BOOT on the orphaned child | Child Silver truthful; child press does not silently crown it founder or invent a PAN; whatever restoration path occurs is logged exactly (known-open: orphan-reparenting origination unbuilt — record, do not Fail the unbuilt path, Fail only untruthful indication) |
+| ☐P ☐F | E.4 | Founder abandon, then repower/rejoin the same founder unit as preemie beside its old child | No duplicate-address eviction of the legitimate child; PAN/address outcome logged; links either work or are truthfully non-configured, never half-alive |
+| ☐P ☐F | E.5 | Two preemies powered at the exact same moment (same switch strip), repeat 3× | Exactly one founder each time; loser stays slow-blue preemie then NetSeen; never two PANs, never both green, never neither forming past the forming window |
+| ☐P ☐F | E.6 | Third preemie introduced while founder+child healthy; press child (non-founder member) to allow | Any member press allows (founder press is not the only allow); third unit joins under a sane parent/address; existing pair undisturbed |
+| ☐P ☐F | E.7 | Preemie searching while allow window expires unused, then founder press again | First window expires cleanly (cooldown, §2.6); second press re-offers; preemie joins on the second window with no stale-offer confusion |
+
+### Depower orders and power during ritual
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.8 | Depower founder first, child 10 s later; repower child first, founder 60 s later | Child Silver then dark; on repower child never founds rival PAN while founder absent; heals same addresses when founder returns |
+| ☐P ☐F | E.9 | Depower child first, founder 10 s later; repower founder first, child 60 s later | Founder Amber after 25 s, then alone-healthy; child rejoins its place on return, Amber clears, no new address |
+| ☐P ☐F | E.10 | **Power cut mid-join:** founder press, cut preemie power during fast-blue joining; restore | No half-member ghost: founder Amber/lost or clean absence; restored unit either completes join or returns preemie searching truthfully; retry join succeeds |
+| ☐P ☐F | E.11 | **Power cut mid-abandon:** send `a`, cut power during hold-release-press ritual; restore | Unit comes back either member or preemie, indication truthful either way, links match the state claimed; no unit green-but-unreachable |
+| ☐P ☐F | E.12 | **Power cut mid-replace:** replacement white/searching, cut replacement power; restore; repeat cutting founder power instead | Lost slot not consumed by a dead replacement; Amber persists truthfully; retry completes into the slot; founder cut does not arm a second replacement |
+| ☐P ☐F | E.13 | **Power cut mid-clear-lost:** signed clear started, cut parent power before press / after press (two runs) | Without completed press+signature the slot does not clear; with both, clear is atomic — slot blank or intact, never half-cleared with Amber lying |
+| ☐P ☐F | E.14 | Brown-out flicker ×3 (off <1 s) on founder, then on child | No address churn, no duplicate-return eviction of self, no link loss; lamps recover healthy; every missed packet logged (§0) |
+| ☐P ☐F | E.15 | Power-cycle Touch mid-alert (alert latched, screen held) | Thresholds persist; alert state after reboot is truthful (re-latches if still beyond threshold or shows clear); no stuck red screen with no alert behind it |
+
+### Press timing and duplicate presses
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.16 | Duplicate founder press: BOOT twice within 1 s during allow window, preemie searching | One join, one address; second press does not double-allow a second phantom or restart the ritual into corruption |
+| ☐P ☐F | E.17 | Duplicate tile press: double-tap digital tile as fast as glass allows | Two toggles = back to start state, or second tap cleanly ignored with glass truthful — never a stuck intermediate; reply restores truth |
+| ☐P ☐F | E.18 | BOOT held down continuously 30 s on a member (stuck button) | No repeated allow spam, no abandon/replace execution from a stuck button; long-hold second window starts only on release (§11.8); release returns healthy |
+| ☐P ☐F | E.19 | Press at window edges: founder press, wait 55 s, preemie powered — joins; repeat waiting 65 s | Inside 60 s allow window joins; outside does not join until a fresh press. Log both timings; boundary behavior is the score |
+| ☐P ☐F | E.20 | Simultaneous BOOT presses on founder and preemie | Join completes once, clean address/PAN logs; preemie press neither blocks nor double-counts (cf. 2.3A: preemie press alone does nothing) |
+| ☐P ☐F | E.21 | Tile press exactly as screen blanks; tile press during alert latch | Blank-wake touch ignored (§11.2) even at the boundary; alert-screen touch dismisses/highlights, does not press the tile beneath |
+
+### Exact timeouts, stale, and grey
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.22 | Lost timeout exact: depower child, stopwatch from last heartbeat in log to Amber | Amber at 25 s lost timeout (10 s heartbeat): not at first missed heartbeat, not past ~35 s; record actual seconds |
+| ☐P ☐F | E.23 | Silver timeout exact: depower founder, stopwatch to child Silver | Same 25 s discipline; Silver outranks Amber if child also lost; record actual |
+| ☐P ☐F | E.24 | Grey timeout exact: silence a tile's source, stopwatch last heard → grey | Grey + last value at 25 s, not before; press still sends while grey; named tiles latch instead (§13.4) |
+| ☐P ☐F | E.25 | Freshness edge: source rebroadcasts unchanged value every 10 s for 2 min | Tile never greys (unchanged matches refresh freshness) and output never re-votes; unchanged rebroadcast has no vote but does refresh |
+| ☐P ☐F | E.26 | Stale feedback edge: step PWM +, immediately change FET from Virtual Output before reply settles | Tile adopts actual reply, next step bases on actual; commanded never fights actual past one refresh (§8.11 at the boundary) |
+| ☐P ☐F | E.27 | Dedupe edge: same broadcast repeated inside 2 s vs after 2 s (TAP witness) | Inside 2 s: not re-repeated. After: treated as new only if counter/value says so; no storm either way (§16.2) |
+| ☐P ☐F | E.28 | Blank timeout edge: set 30 s, stopwatch last touch → blank; alert fires at 29 s | Blanks at the set time; alert at the boundary wins and holds screen; NetAlive at the boundary does not wake |
+
+### Boundary values 0 / 100 and numeric edges
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.29 | PWM + at 100% (Step 10), PWM − at 0% | Clamps at 100 / 0; no wrap to opposite end, no 110/−10 on glass, reply, or scope |
+| ☐P ☐F | E.30 | Step overshoot both ends: 95% + Step 10; 5% − Step 10 | Lands exactly 100; lands exactly 0 |
+| ☐P ☐F | E.31 | Step % boundaries: set Step 1, step; set Step 100, step from 0 and from 50 | Step 1 moves 1%; Step 100 goes 0→100 and 50→100 (clamp); Step 0 / 101 refused or clamped truthfully in configurator and device |
+| ☐P ☐F | E.32 | Virtual Output values 0 and 100 held 60 s each; then 101 / −1 attempted if enterable | 0 = fully off, 100 = fully on, replies exact; out-of-range unenterable or clamped, never wraps duty |
+| ☐P ☐F | E.33 | Alert thresholds at boundaries: Hi = 100, value 100; Lo = 0, value 0; Hi = Lo | Boundary crossing behavior logged exactly (alert at equal, or only beyond — whichever build does, consistently); Hi=Lo does not chatter or latch both ways forever |
+| ☐P ☐F | E.34 | Channel boundaries: bind channel 1, channel 254 where enterable; attempt 0 and 255 | 1 and 254 accepted/read back; 0/255 rejected or unenterable (§5B.7 at the exact edge) |
+| ☐P ☐F | E.35 | Text boundaries: Name/Line 2/Unit/WHOAMI at 23, 24, 25 chars; empty string Set | 23/24 whole; 25 capped with message; empty restores default; configurator box shows exactly what landed (§18.6) |
+| ☐P ☐F | E.36 | Link table full: fill all 32 entries, attempt 33rd | 33rd refused cleanly and logged; existing 32 read back intact; removing one frees exactly one slot |
+| ☐P ☐F | E.37 | Defined settings count edge: open Touch view, count declared settings | Exactly 48 declared (ids 1–48), FA04 end marker total matches; no 49th phantom, no missing Line 2 block |
+| ☐P ☐F | E.38 | Named latch edge: Good Morning, silence 10 min, then Goodnight | Holds full 10 min (no expiry); opposite command releases; tile never greys (§13.4 long form) |
+
+### Lost slot edges
+
+| P/F | ID | Step | Expected |
+|---|---|---|---|
+| ☐P ☐F | E.39 | Lost slot + ordinary preemie (not replace-ready) joins during Amber | Ordinary join does not steal the lost slot's place/links unless that is the documented lowest-slot behavior — log address taken exactly; Amber state afterward truthful |
+| ☐P ☐F | E.40 | Lost slot + replace-ready unit, but no arming press, wait 2 min | Replacement collects flagged offers only, does not complete unarmed; Amber persists; arming press then completes (§3.5/3.6) |
+| ☐P ☐F | E.41 | Two lost slots, one replacement, then a second replacement | First/lowest slot filled first (§5A.4); second replacement fills remaining slot; no slot double-filled |
+| ☐P ☐F | E.42 | Clear-lost press timing: parent press at ~29 s vs ~31 s after challenge | Inside 30 s completes; outside does not (§5A.5/5A.6 at the boundary); log both timings |
+| ☐P ☐F | E.43 | Lost unit returns on its own while replacement is armed/searching | No duplicate-address chaos: one unit holds the slot, the other is truthfully preemie/adopted/evicted per Adoption; census clean at end, chain logged |
+
 ## 20. Sign-off, defects, created questions
 
 **Section tally:**
@@ -513,6 +595,7 @@ again.*
 | 17 Security/adoption | | | |
 | 18 Regression traps | | | |
 | 19 Soak/negative | | | |
+| 19A Edge cases (E.1–E.43) | | | |
 
 **Defect log** (one line each: ID, unit/build/address/link map, chain actually
 seen, log excerpt reference):
