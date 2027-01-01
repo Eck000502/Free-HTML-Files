@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123104   // Dec 31, 2026 (Gary): preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123105   // Dec 31, 2026 (Gary): founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4680,9 +4680,6 @@ void WHAT_StateCheck(void)
         {
           //Use the current PANID and leave PREEMIE mode.
           //Serial.print(gblScratch.timer1); Serial.print(" <- Timer     millis-> "); Serial.println(millis());
-          #ifdef CHILD_MONITOR
-          WHAT_MonHex(F("network created PAN "), gblNetwork.panID);
-          #endif
           //WHAT_Default_EEPROM_Values();
           mySourceAddress = 0;  // When forming a new network, start with the address 0x0000
           gblNetwork.parentAddress = 0;  // This is the only device that is its own parent.
@@ -4693,6 +4690,9 @@ void WHAT_StateCheck(void)
 
           //Serial.print("Pre-Store PANID:0x"); Serial.println(gblNetwork.panID);
           WHAT_StoreEEPROM();
+          // Gary Dec 31, 2026: founding identity always on serial (was
+          // CHILD_MONITOR-gated) - PANID/address/parent are the test record.
+          WHAT_MonHexC(F("network created PAN "), gblNetwork.panID); WHAT_MonHexC(F(" me "), mySourceAddress); WHAT_MonHex(F(" parent "), gblNetwork.parentAddress);
           #ifdef CHILD_MONITOR
           Serial.println(F("EEPROM stored"));
           #endif
@@ -4974,9 +4974,9 @@ void WHAT_StateCheck(void)
             gblJoining.replaceOfferReceived = false; // PROPOSED (Nov 25, 2026): likewise, the taken-offer marker has done its work.
             // PROPOSED trial (Nov 25, 2026): Gary asked for the assigned address
             // to be printed once the assignment is complete (here, post-commit).
-            #ifdef CHILD_MONITOR
+            // Gary Dec 31, 2026: join identity always on serial (was
+            // CHILD_MONITOR-gated) - assigned/parent/PAN are the test record.
             WHAT_MonHexC(F("assigned "), mySourceAddress); WHAT_MonHexC(F(" parent "), gblNetwork.parentAddress); WHAT_MonHex(F(" PAN "), gblNetwork.panID);
-            #endif
           // gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
           _Control_Net_Light(/*LightColor1*/ WHAT_LIGHT_GREEN,/*Light Color 1 time*/ 50,/*LightColor2 */ WHAT_LIGHT_GREEN,/*Light Color 2 time*/ 50 );
           gblMailbox.networkState = WHAT_NEW_CHILD_CONFIRMED;  //blip of red indication network was not joined.
