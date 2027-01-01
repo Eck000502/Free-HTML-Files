@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123109   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 27010101   // Jan 1, 2027 (Gary): device traits (never-parent/never-allow) replace scattered _bridgeWindowMode gates, replacement press-to-engage gated, leaves retransmit broadcast (dedupe + address-mixed 0-16 ms delay; search/offer/birth exclusions, directed subtree gate unchanged), library abandon gesture helper. Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -39,8 +39,9 @@
 // TOC FA/FB defined settings
 // TOC App message registry
 // TOC Monitor tap
-// TOC Bridge window mode
+// TOC Device traits (never parent / never allow)
 // TOC Preemie reset request
+// TOC Abandon gesture helper
 // TOC SETUP
 // TOC  Register WHAT messages for reception
 // TOC LOOP
@@ -64,7 +65,7 @@
 // TOC Attempt binding (member side)
 // TOC Proof duplicate suppression
 // TOC Recieve raw MRF24J messages
-// TOC Retransmit (repeat only if children)
+// TOC Retransmit (broadcast repeats from leaves too)
 // TOC Rolling counter (16-bit freshness)
 // TOC Security key and Adoption Announcement
 // TOC Signed clear of a lost child slot
@@ -331,14 +332,34 @@ static void WHAT_TapDump(void)
   gblTapWrite++;
   if (gblTapWrite >= WHAT_TAP_RING_DEPTH) gblTapWrite = 0;
 }
-// TOC Bridge window mode
-// Window gate (see WHAT.h): never found, never local
-// allow. Checked at the founding tiebreak and at the member
-// button-allow / replacement-arming sites in WHAT_StateCheck.
-static bool _bridgeWindowMode = false;
+// TOC Device traits (never parent / never allow)
+// Trait gate (see WHAT.h): NEVER_PARENT blocks founding, offering
+// (ordinary and replacement) and the founding tiebreak;
+// NEVER_ALLOW blocks search engagement/NetAlert, button allow and
+// replacement intent. Every state entry that can make this device
+// a parent or an allower checks the trait here - there is no
+// second copy of the rule to drift.
+static uint8_t _deviceTraits = 0;
+void WHAT_SetDeviceTraits(uint8_t _traits)
+{
+  _deviceTraits = _traits;
+}
+uint8_t WHAT_DeviceTraits(void)
+{
+  return _deviceTraits;
+}
+bool WHAT_NeverParent(void)
+{
+  return (_deviceTraits & WHAT_TRAIT_NEVER_PARENT) != 0;
+}
+bool WHAT_NeverAllow(void)
+{
+  return (_deviceTraits & WHAT_TRAIT_NEVER_ALLOW) != 0;
+}
 void WHAT_SetBridgeWindowMode(bool _enabled)
 {
-  _bridgeWindowMode = _enabled;
+  if (_enabled) _deviceTraits |= WHAT_TRAITS_BRIDGE_WINDOW;
+  else _deviceTraits &= (uint8_t)~WHAT_TRAITS_BRIDGE_WINDOW;
 }
 // TOC Preemie reset request
 // Door into the existing reset ritual for apps without a
@@ -351,6 +372,38 @@ bool WHAT_RequestPreemieReset(void)
   if (mySourceAddress == 0xFFFF) return false;   // Already a preemie.
   gblMailbox.networkState = CHECK_PREEMIE_RESET;
   return true;
+}
+// TOC Abandon gesture helper
+// One sequencer for every app (see WHAT.h): hold 800 ms, release
+// 800 ms, press 800 ms, release - the physical ritual, played by
+// timer into gblVirtualButtonDown. The button is held BEFORE
+// arming: the reset ritual samples the button first.
+bool gblVirtualButtonDown = false;
+static uint8_t _st_AbandonGestureStep = 0;   // 0 idle; 1 holding; 2 released; 3 re-pressed.
+static unsigned long _st_AbandonGestureAt = 0;
+bool WHAT_StartAbandonGesture(void)
+{
+  if (_st_AbandonGestureStep != 0) return false;   // Already playing.
+  gblVirtualButtonDown = true;   // Held BEFORE arming.
+  if (!WHAT_RequestPreemieReset())
+  {
+    gblVirtualButtonDown = false;
+    return false;   // Already a preemie, nothing to abandon.
+  }
+  _st_AbandonGestureStep = 1;
+  _st_AbandonGestureAt = millis() + 800;
+  return true;
+}
+void WHAT_AbandonGestureCheck(void)
+{
+  if ((_st_AbandonGestureStep != 0) && (millis() >= _st_AbandonGestureAt))
+  {
+    _st_AbandonGestureStep++;
+    _st_AbandonGestureAt = millis() + 800;
+    if (_st_AbandonGestureStep == 2) gblVirtualButtonDown = false;       // Release.
+    else if (_st_AbandonGestureStep == 3) gblVirtualButtonDown = true;   // Press again.
+    else { gblVirtualButtonDown = false; _st_AbandonGestureStep = 0; }   // Done.
+  }
 }
 // TOC Message type
 WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
@@ -1434,7 +1487,10 @@ bool WHAT_RequestReplaceReady(void)
   // cannot run (ESP32-C6: BOOT at power is download mode). Only a
   // preemie may declare it; a member must abandon first. The search
   // then carries replaceIntent and only flagged replacement offers
-  // are collected, exactly as the physical gesture.
+  // are collected, exactly as the physical gesture. A never-allow
+  // device (bridge window) never declares replacement intent
+  // (Gary, Dec 31, 2026: bridge is never a replacement).
+  if (WHAT_NeverAllow()) return false;
   if (mySourceAddress < 0xFFFF) return false;
   gblJoining.replaceIntent = true;
   return true;
@@ -1877,17 +1933,26 @@ void RX_WHAT (void)
 }// End Function
 
 
-// TOC Retransmit (repeat only if children)
-// RETRANSMIT (Gary, Dec 16, 2026): the chain bench showed a leaf
-// parent could join a far preemie directly, but nothing crossed a
-// hop - founder allow, link confirmation, census ask/reply and data
-// all died at the first unit out of direct range. The only relay in
-// the library was the birth announcement. Gary's rule (Dec 15, 2026,
-// kept): repeat ONLY if this device currently has children - a leaf
-// repeats nothing. The child check is LIVE (scan the child records
-// every packet): gblNetwork.hasChildren is set once at startup and
-// goes stale the moment a child joins or leaves, so it gates nothing
-// here (it is refreshed below only so it stops lying to readers).
+// TOC Retransmit (broadcast repeats from leaves too)
+// RETRANSMIT (Gary, Dec 16, 2026; leaves admitted Jan 1, 2027):
+// the chain bench showed a leaf parent could join a far preemie
+// directly, but nothing crossed a hop - founder allow, link
+// confirmation, census ask/reply and data all died at the first
+// unit out of direct range. The only relay in the library was the
+// birth announcement. Gary's Dec 15, 2026 rule was repeat ONLY if
+// this device currently has children - a leaf repeated nothing.
+// Jan 1, 2027 he widened it: a leaf retransmits BROADCAST too, so
+// information crosses a leaf the way it crosses a parent (the
+// HouseGuest returning past a leaf is the motivating case). The
+// avalanche controls are unchanged and now carry the whole load:
+// the 2 s hash dedupe ring below (a copy heard back is never
+// repeated again inside the window) and the address-mixed repeat
+// delay, so the many leaves hearing one frame do not re-air it in
+// the same instant. DIRECTED traffic keeps the old rule exactly:
+// subtree-gated, which a leaf (no children, empty subtree) never
+// passes. The child scan below is LIVE (gblNetwork.hasChildren is
+// set once at startup and goes stale; it is refreshed only so it
+// stops lying to readers).
 //
 // What repeats: one verbatim re-air of the heard packet, original
 // source, destination, PAN and payload preserved - information stays
@@ -1914,17 +1979,19 @@ void RX_WHAT (void)
 // parent, so lineage-gated broadcasts from it - census asks, and
 // the configurator's Virtual Output - never crossed the hop, even
 // after the founder repeated them, because a repeat preserves the
-// original source): a BROADCAST repeats if this device has
-// children (live check above) and the dedupe ring has not seen it
-// inside the window - no ancestor/subtree source gate. Information
-// is broadcast; a parent is a range extender for the whole
-// network's information, not just its lineage, and the receiver
-// still gates on its own link table. A DIRECTED packet keeps the
-// stricter rule: it repeats only if its destination is inside my
-// subtree (down) or its source is (up), so private config/proof
-// traffic does not flood sideways into branches that cannot use
-// it. Never if addressed to me, never my own traffic, never as a
-// preemie, never off-PAN.
+// original source; leaves admitted Jan 1, 2027): a BROADCAST
+// repeats from any member, leaf or parent, if the dedupe ring has
+// not seen it inside the window - no ancestor/subtree source gate,
+// no children gate. Information is broadcast; every member is a
+// range extender for the whole network's information, not just
+// its lineage, and the receiver still gates on its own link
+// table. A DIRECTED packet keeps the stricter rule unchanged: it
+// repeats only if its destination is inside my subtree (down) or
+// its source is (up), so private config/proof traffic does not
+// flood sideways into branches that cannot use it - and a leaf's
+// subtree is empty, so a leaf repeats no directed traffic. Never
+// if addressed to me, never my own traffic, never as a preemie,
+// never off-PAN.
 //
 // Loop control: a hash ring (source+destination+PAN+payload) of
 // packets this device has repeated inside WHAT_REPEAT_DEDUPE_MS.
@@ -1941,11 +2008,16 @@ static uint32_t _st_RepeatHash[WHAT_REPEAT_RING];
 static uint32_t _st_RepeatAt[WHAT_REPEAT_RING];
 static uint8_t _st_RepeatIndex = 0;
 // TOC Repeat delay (CSMA)
-// REPEAT DELAY (Gary, Dec 17, 2026): every parent hearing the same
-// broadcast used to re-air in the same instant - a deterministic
-// collision point at ~5% airtime. Repeats now wait 0-8 ms derived
-// from repeater address + packet hash, so parents hearing one frame
-// separate. Information stays broadcast; only timing changes.
+// REPEAT DELAY (Gary, Dec 17, 2026; re-mixed Jan 1, 2027): every
+// member hearing the same broadcast used to re-air in the same
+// instant - a deterministic collision point at ~5% airtime.
+// Repeats wait 0-16 ms from WHAT_Mix32(packet hash, repeater
+// address): the hash is identical for everyone hearing one frame,
+// so the ADDRESS must carry the separation, mixed - the old
+// (hash + address*3) % 9 collapsed to three slots (0/3/6 ms) for
+// every repeater, which leaf retransmit would have made a
+// three-way pile-up. Information stays broadcast; only timing
+// changes.
 #define WHAT_REPEAT_DELAY_SLOTS 8
 static WHAT_Packet _st_RepeatQueue[WHAT_REPEAT_DELAY_SLOTS];
 static uint32_t _st_RepeatDue[WHAT_REPEAT_DELAY_SLOTS];
@@ -2002,12 +2074,14 @@ void WHAT_RepeatCheck(void)
   if (_pkt.destination == mySourceAddress) return;    // Addressed to me: handled, not forwarded.
   uint8_t _fc = _pkt.frame_control & 0x07;
   if ((_fc != MASK_FC_DATA) && (_fc != MASK_FC_MAC_CMD)) return;
-  // Live child check (Gary's rule): no children, no repeat.
+  // Live child scan: refreshes hasChildren so it stops lying to
+  // readers. It no longer gates broadcast repeats (leaves repeat
+  // broadcast since Jan 1, 2027); directed repeats stay gated by
+  // the subtree check below, which a leaf never passes.
   bool _hasChildren = false;
   for (uint8_t _i = 1; _i < ChildMaxIndex; _i++)
     if (gblNetwork.children[_i].ChildAddress != 0xFFFF) _hasChildren = true;
-  gblNetwork.hasChildren = _hasChildren;  // Keep the flag honest; the scan above is the gate.
-  if (!_hasChildren) return;
+  gblNetwork.hasChildren = _hasChildren;
   // First MID decides the class; the packet repeats whole or not at all.
   uint8_t _len = _pkt.payload[0];
   if ((_len < 2) || (_len > NUM_PAYLOAD_BYTES)) return;
@@ -2018,8 +2092,8 @@ void WHAT_RepeatCheck(void)
     _mid = (_mid << 8) | _pkt.payload[3];
     if ((_mid == REQUEST_JOIN_NETWORK_03) || (_mid == NETWORK_JOIN_COMPLETE_03) || (_mid == PROPOSE_CHILD_NUMBER_05)) return;  // Offers never repeat (Gary Dec 8 hard rule): a preemie must hear its parent directly.
   }
-  // Direction gate: broadcast = children + dedupe only (above and
-  // below); directed = subtree-gated, unchanged.
+  // Direction gate: broadcast = dedupe only (leaf or parent);
+  // directed = subtree-gated, unchanged.
   bool _repeat;
   if (_pkt.destination == GLOBAL_DESTINATION)
     _repeat = true;
@@ -2035,7 +2109,7 @@ void WHAT_RepeatCheck(void)
   _st_RepeatHash[_st_RepeatIndex] = _h;
   _st_RepeatAt[_st_RepeatIndex] = _now;
   _st_RepeatIndex = (_st_RepeatIndex + 1) % WHAT_REPEAT_RING;
-  uint8_t _delayMs = (uint8_t)(((_h >> 8) + ((uint32_t)mySourceAddress * 3UL)) % 9UL);  // 0-8 ms, address+hash (Dec 17, 2026).
+  uint8_t _delayMs = (uint8_t)((WHAT_Mix32(_h, mySourceAddress, 0x52455054UL) >> 8) % 17UL);  // 0-16 ms, address mixed into packet hash (Jan 1, 2027).
   for (uint8_t _i = 0; _i < WHAT_REPEAT_DELAY_SLOTS; _i++)
     if (!_st_RepeatQueued[_i])
     { _st_RepeatQueue[_i] = _pkt; _st_RepeatDue[_i] = _now + _delayMs; _st_RepeatQueued[_i] = true; return; }
@@ -4270,7 +4344,7 @@ void WHAT_StateCheck(void)
   #define _RQST_ACK_DELAY 5000  // wait 5 second after requesting an ACK before using the PANID
 
   #define _WHAT_NEW_CHILD_TIME_DELAY 60000 // Only stay in new child mode for 30 seconds if not accepted earlier.
-  #define WHAT_JOIN_COOLDOWN_MS 30000 // JOIN COOLDOWN (Nov 27, 2026, Gary): after a join engagement ends with no join, a member ignores preemie searches for this long (~15 searches at the ~2 s cadence; unkeyed - a preemie's temp ID rotates every search cycle) so the lamps rest between failed attempts. A heard allow (a press on another member) clears it instantly; a local press does not - it cannot be sampled at the gate, and that clause was removed the same day (Gary's call).
+  #define WHAT_JOIN_COOLDOWN_MS 30000 // JOIN COOLDOWN (Nov 27, 2026, Gary): after a join engagement ends with no join, a member ignores preemie searches for this long (~15 searches at the ~2 s cadence; keyed to the failed attempt's temp ID since Dec 31, 2026 - a different temp engages at once) so the lamps rest between failed attempts. A heard allow (a press on another member) clears it instantly; a local press does not - it cannot be sampled at the gate, and that clause was removed the same day (Gary's call).
 
   bool default_case = true;    // Each routine will mark this as false so if NONE are executed, default will be true.
   static uint8_t _st_AbandonTries = 0;  // PROPOSED (Nov 25, 2026): how many times the leaver has sent its ABANDON_CHILD_05 in the reset ritual's confirmation wait.
@@ -4381,8 +4455,10 @@ void WHAT_StateCheck(void)
         gblMailbox.networkState = WHAT_PRE_PREEMIE_NETWORK_SEARCH;
       }
       else if (gblScratch.timer1 <= millis())
-      { // Button held for at least the minimum hold time - replacement intent declared.
-        gblJoining.replaceIntent = true;
+      { // Button held for at least the minimum hold time - replacement
+        // intent declared, unless never-allow (bridge window is never
+        // a replacement, Gary Dec 31, 2026): then an ordinary search.
+        if (!WHAT_NeverAllow()) gblJoining.replaceIntent = true;
         #ifdef CHILD_MONITOR
           Serial.println(F("button held - replace intent"));
         #endif
@@ -4662,21 +4738,21 @@ void WHAT_StateCheck(void)
               // first random value) re-roll and sit the round out; the next exchange compares
               // fresh values, with the random pools by then stirred apart by radio noise.
               bool _ThisDeviceFounds = true;
-              if (_bridgeWindowMode)
+              if (WHAT_NeverParent())
               {
-                _ThisDeviceFounds = false;  // Bridge window mode: never found - keep searching, join an existing network when allowed.
+                _ThisDeviceFounds = false;  // Never-parent trait (bridge window, AdultChild): never found - keep searching, join an existing network when allowed.
                 #ifdef CHILD_MONITOR
-                  Serial.println(F("window mode - not founding"));
+                  Serial.println(F("never-parent - not founding"));
                 #endif
               }
-              // BRIDGE LEAF GATE (Dec 31, 2026, COM7 never NetSeen): the
+              // NEVER-PARENT LEAF GATE (Dec 31, 2026, COM7 never NetSeen): the
               // founding tiebreak below is for a preemie that may found.
-              // A bridge window never founds, so it must never re-roll
+              // A never-parent never founds, so it must never re-roll
               // its temp ID on an equal heard temp (its own search heard
               // back, or a coincidental match) - re-rolling stranded the
               // members bound to its previous temp, their alert echoed
               // the stale temp, and the alert gate ignored it.
-              if (!_bridgeWindowMode && (gblJoining.heardTempID == gblJoining.tempID))
+              if (!WHAT_NeverParent() && (gblJoining.heardTempID == gblJoining.tempID))
               {
                 gblJoining.tempID = (uint16_t)WHAT_Random32();  // Re-roll my temp ID.
                 _ThisDeviceFounds = false;
@@ -4684,7 +4760,7 @@ void WHAT_StateCheck(void)
                   Serial.println(F("temp ID match - re-rolled"));
                 #endif
               }
-              else if (!_bridgeWindowMode && (gblJoining.heardTempID < gblJoining.tempID))
+              else if (!WHAT_NeverParent() && (gblJoining.heardTempID < gblJoining.tempID))
               {
                 _ThisDeviceFounds = false;  // The other preemie holds the lower temp ID - it founds.
                 #ifdef CHILD_MONITOR
@@ -5161,12 +5237,13 @@ void WHAT_StateCheck(void)
                 // v2 carried a press clause that could not fire, removed
                 // the same day at Gary's word (the window is only 30 s,
                 // and the press's real job is the allow inside an
-                // engagement). The window is NOT keyed to the preemie's
-                // temp ID either: a preemie draws a fresh temp ID on every
-                // return to searching, so a keyed cooldown can never match
-                // the next cycle (v1 was keyed; the Nov 27, 2026 bench
-                // showed instant re-engagement). Any preemie searching
-                // during the window waits it out.
+                // engagement). The window IS keyed to the failed
+                // attempt's temp ID (Dec 31, 2026): temp IDs are kept
+                // across search cycles now, so the key matches the
+                // resting attempt and only it - a different preemie
+                // searching during the window engages at once. (Nov
+                // 27, 2026 it was unkeyed, because temp IDs then
+                // re-rolled every cycle and a key could never match.)
                 // REPLACEMENT BYPASSES COOLDOWN (Gary, Dec 10, 2026): a
                 // replacement preemie asking for THIS parent's lost child
                 // is not lamp noise to rest from - the pairing lamp is
@@ -5179,9 +5256,11 @@ void WHAT_StateCheck(void)
                 // REPLACEMENT INDICATION (Gary, Dec 14, 2026): once a
                 // replacement is seen, NetAlert stops - members without
                 // the lost slot do not engage at all (replacement is
-                // private to the slot-owning parent), and a bridge
-                // window never NetAlerts for any preemie.
-                if (_bridgeWindowMode
+                // private to the slot-owning parent), and a never-allow
+                // device (bridge window) never NetAlerts for any
+                // preemie. A never-parent traveler MAY engage/alert:
+                // alerting wakes other members, it does not parent.
+                if (WHAT_NeverAllow()
                     || (gblJoining.heardReplaceIntent && !gblMailbox.childLost)
                     || ((gblJoining.joinCooldownUntil > millis()) && (gblJoining.heardTempID == gblJoining.cooldownTempID) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
                     && !(gblMailbox.childLost && gblJoining.heardReplaceIntent)))
@@ -5218,11 +5297,13 @@ void WHAT_StateCheck(void)
             // COM9's 0021 instead of founder 0002. A heard allow now
             // engages NET_ALIVE directly into the offer state; the
             // allow flag stays set so WHAT_NEW_CHILD_REQ acts on it
-            // this same pass. Bridge window never engages; replacement
-            // stays private to the slot owner (heardReplaceIntent
-            // blocks); cooldown yields to a human press elsewhere,
-            // exactly as the search gate already ruled.
-            if (gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 && !_bridgeWindowMode
+            // this same pass. A never-parent never allow-engages
+            // (engaging here means offering a child address - bridge
+            // window and AdultChild alike); replacement stays
+            // private to the slot owner (heardReplaceIntent blocks);
+            // cooldown yields to a human press elsewhere, exactly as
+            // the search gate already ruled.
+            if (gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 && !WHAT_NeverParent()
                 && !gblJoining.heardReplaceIntent)
             {
                 gblJoining.joinCooldownUntil = 0;
@@ -5251,7 +5332,8 @@ void WHAT_StateCheck(void)
               static uint32_t _pressPrintAt = 0;
               bool _pressHigh = (gblMailbox.networkButton == HIGH);
               if (_pressHigh && !_pressWasHigh
-                  && !(gblMailbox.childLost && gblJoining.heardReplaceIntent)
+                  && !(gblMailbox.childLost && gblJoining.heardReplaceIntent
+                       && !WHAT_NeverParent() && !WHAT_NeverAllow())
                   && ((uint32_t)(millis() - _pressPrintAt) >= 5000))
               {
                 _pressPrintAt = millis();
@@ -5265,7 +5347,12 @@ void WHAT_StateCheck(void)
               }
               _pressWasHigh = _pressHigh;
             }
-            if ((gblMailbox.networkButton == HIGH) && gblMailbox.childLost && gblJoining.heardReplaceIntent)
+            // Trait gate (Jan 1, 2027 - this entry was ungated): a
+            // never-parent has no lost slot to give away and a
+            // never-allow device gives no consent, so neither
+            // press-engages a replacement. (Bridge window is both.)
+            if ((gblMailbox.networkButton == HIGH) && gblMailbox.childLost && gblJoining.heardReplaceIntent
+                && !WHAT_NeverParent() && !WHAT_NeverAllow())
             {
                 gblJoining.joinCooldownUntil = 0;
                 gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
@@ -5394,13 +5481,13 @@ void WHAT_StateCheck(void)
         bool _attemptFresh = (gblJoining.heardTempIDAt != 0);
         static bool _stalePressPrinted = false;
         if (gblMailbox.networkButton == LOW) _stalePressPrinted = false;
-        if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && !_attemptFresh && !_stalePressPrinted)
+        if ((gblMailbox.networkButton == HIGH) && !WHAT_NeverAllow() && !_attemptFresh && !_stalePressPrinted)
         {
           _stalePressPrinted = true;
           Serial.print(F("press ignored: no attempt binding, heard temp "));
           Serial.println(gblJoining.heardTempID, HEX);
         }
-         if ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh) // Button is active high. Window mode: a bridge never button-allows.
+         if ((gblMailbox.networkButton == HIGH) && !WHAT_NeverAllow() && _attemptFresh) // Button is active high. Never-allow trait: this device never button-allows (a never-parent traveler may: its allow wakes other members to offer).
          {
              WHAT_Packet _WHAT_Tx_Packet;    // Create a temporary transmit packet.
             _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -5435,7 +5522,7 @@ void WHAT_StateCheck(void)
          // from another member can never give away my lost slot), and the
          // button press above has already broadcast the allow the preemie
          // needs in order to accept at all.
-         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh && (WHAT_IndicatedLostChild() != 0xFF))
+         if (gblJoining.heardReplaceIntent && (gblMailbox.networkButton == HIGH) && !WHAT_NeverParent() && !WHAT_NeverAllow() && _attemptFresh && (WHAT_IndicatedLostChild() != 0xFF))
          {
              gblJoining.replaceOffer = true;
              gblJoining.replaceSlot = WHAT_IndicatedLostChild();
@@ -5444,9 +5531,13 @@ void WHAT_StateCheck(void)
              #endif
              gblMailbox.networkState = WHAT_PRE_NEW_CHILD_OFFER; //
          }
-         else if ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !_bridgeWindowMode && _attemptFresh))
+         else if (!WHAT_NeverParent() && ((gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04) |  ((gblMailbox.networkButton == HIGH) && !WHAT_NeverAllow() && _attemptFresh)))
          {
-           // if THIS device or another device allowed a child to join, change to that state.
+           // If THIS device or another device allowed a child to join,
+           // change to that state - unless never-parent: offering a
+           // child address after another member's allow is parenting,
+           // and a never-parent (bridge, AdultChild) never offers.
+           // It stays engaged (alerting) until the window expires.
            gblJoining.replaceOffer = false;  // PROPOSED (Nov 25, 2026): an ordinary offer attempt - make sure no stale replacement arming survives into it.
            uint8_t _WHAT_Child_Used = isChildAvailable(); // Check and see if a Child location if available. (local since Nov 2026 - was a global)
              if(_WHAT_Child_Used < 0xFF)
@@ -5499,6 +5590,16 @@ void WHAT_StateCheck(void)
       if(gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER )//    case WHAT_PRE_NEW_CHILD_OFFER:
       {
             default_case = false;  // Used to verify that one of the cases executed.
+          // Trait backstop (Jan 1, 2027): however this state was
+          // reached, a never-parent does not offer. Stand down.
+          if (WHAT_NeverParent())
+          {
+            gblJoining.replaceOffer = false;
+            gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false;
+            gblMailbox.networkState = WHAT_PRE_NET_ALIVE;
+          }
+          else
+          {
          // If this device is already a member of the network,
           //and this or some other device has indicated that it sees the new child, offer an address for the new child.
           gblRegistry.message[gblRegistry.reusableSlot].MessageID = ACCEPT_PARENT_06;   // This message comes once the network button is pressed.
@@ -5523,6 +5624,7 @@ void WHAT_StateCheck(void)
           Tx_PROPOSE_CHILD_NUMBER_05();
           // There are seperate state machines for preemies and members, each handle the NETWORK_ALLOW_PREEMIE_04 state, but in different state machines.
           gblMailbox.networkState = WHAT_NEW_CHILD_OFFER; // Wait to see if child accepts offer.
+          } // End never-parent backstop else.
       }//break;
 
  // ************************************************************************ 
@@ -5864,9 +5966,10 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       // The allow echoes the attempt temp ID - bind it here so this
       // member can offer too (lowest wins). Only from NET_ALIVE (a
       // live engagement bound to another attempt is never stolen),
-      // never a bridge window, never over a latched replacement
-      // intent (replacement is private to the slot owner).
-      if ((gblMailbox.networkState == WHAT_NET_ALIVE) && !_bridgeWindowMode
+      // never a never-parent (it will not offer), never over a
+      // latched replacement intent (replacement is private to the
+      // slot owner).
+      if ((gblMailbox.networkState == WHAT_NET_ALIVE) && !WHAT_NeverParent()
           && !gblJoining.heardReplaceIntent)
       {
         gblJoining.heardTempID = _allowTempID;
@@ -6301,6 +6404,9 @@ void WHAT_BirthRelayCheck(void)
 // TOC Individual Transmit messages
 void Tx_PROPOSE_CHILD_NUMBER_05 (void)
 {
+  // Trait backstop (Jan 1, 2027): the one place an offer is built.
+  // A never-parent builds none, whatever state asked.
+  if (WHAT_NeverParent()) return;
   // PROPOSED (Nov 25, 2026): a replacement offer short-circuits all the
   // address math below. The address is not computed - it is the lost child's
   // own address, read back out of the record it will supersede - and it needs
