@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 27010101   // Jan 1, 2027 (Gary): abandon sequencer is the library helper now (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck); gblVirtualButtonDown library-owned. Prior 26123101   // Dec 31, 2026: comment audit only. Prior 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -40,9 +40,10 @@
 // RGB 1 is bound once in the configurator to COM5's RGB / Virtual RGB stream - COM5's Range app beacons that color every 500 ms whether
 // anyone listens or not, so no configurator or virtual button
 // is needed while walking. Clean rig: COM5 + COM9 + display
-// only (bridge may stay as a leaf; leaves repeat nothing). Any
-// other member with live children would repeat too and make
-// third copies, muddying the proof.
+// only. NOTE Jan 1, 2027: leaves retransmit broadcast now, so a
+// bridge leaf left on WOULD repeat too and make third copies,
+// muddying the proof - power it off for this walk test. Any
+// other member would repeat too, children or not.
 // Close in, each COM5 color packet arrives TWICE at the display:
 // direct from COM5 first, then COM9's verbatim repeat (same
 // source 0000, same rolling counter, different RSSI - RSSI is
@@ -624,27 +625,18 @@ void Loop_TapCopyWatch(void)
 
 // TOC Virtual button
 // Serial virtual button, same keys as DisplayMini.
-bool gblVirtualButtonDown = false;
-static uint8_t _abandonStep = 0;
-static unsigned long _abandonAt = 0;
 static unsigned long _pressUntil = 0;
 void Loop_VirtualButton(void)
 {
   unsigned long now = millis();
-  if (_abandonStep != 0 && now >= _abandonAt) {
-    _abandonStep++; _abandonAt = now + 800;
-    if (_abandonStep == 2) gblVirtualButtonDown = false;
-    else if (_abandonStep == 3) gblVirtualButtonDown = true;
-    else { gblVirtualButtonDown = false; _abandonStep = 0; }
-  }
+  WHAT_AbandonGestureCheck();   // Library sequencer (Jan 1, 2027).
   if (_pressUntil && now >= _pressUntil) { gblVirtualButtonDown = false; _pressUntil = 0; }
   while (Serial.available() > 0) {
     char c = (char)Serial.read();
     if (c == 'a' || c == 'A') {
-      gblVirtualButtonDown = true;
-      if (WHAT_RequestPreemieReset()) { _abandonStep = 1; _abandonAt = now + 800;
-        Serial.println(F("Abandon: hold-release-press playing")); }
-      else { gblVirtualButtonDown = false; Serial.println(F("Abandon: already preemie")); }
+      if (WHAT_StartAbandonGesture())
+        Serial.println(F("Abandon: hold-release-press playing"));
+      else Serial.println(F("Abandon: already preemie"));
     } else if (c == 'x' || c == 'X') {
       Serial.println(WHAT_RequestReplaceReady() ? F("Replace-ready") : F("Replace-ready refused"));
     } else if (c == 'n' || c == 'N') {
