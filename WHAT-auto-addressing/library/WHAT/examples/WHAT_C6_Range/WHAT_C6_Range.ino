@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 26123102   // Dec 31, 2026: comment audit only.
+#define WHAT_C6_VERSION 27010101   // Jan 1, 2027 (Gary): abandon sequencer is the library helper now; gblVirtualButtonDown library-owned. Prior 26123102 comment audit only.
 
 // Library holds/manages the link table; this app controls its size
 // (32 entries) and owns the meaning through one match callback.
@@ -546,42 +546,23 @@ void Setup_COMM(void)
 // The virtual state ORs into gblMailbox.networkButton alongside
 // the physical BOOT button. Remove this whole section (and its
 // loop call + mailbox OR) when a real button is wired.
-bool gblVirtualButtonDown = false;
-static uint8_t _st_abandonStep = 0;        // 0 idle; 1 holding; 2 released; 3 re-pressed.
-static unsigned long _st_abandonAt = 0;
+// gblVirtualButtonDown + abandon sequencer: library-owned (Jan 1, 2027).
 void VirtualButton_PrintHelp(void)
 {
   Serial.println(F("Virtual button (temporary): a=abandon x=replace-ready (preemie) h=help"));
 }
 void Loop_VirtualButton(void)
 {
-  // Abandon auto-gesture sequencer: hold 800 ms, release 800 ms,
-  // press 800 ms, release - the physical ritual, played by timer.
-  if (_st_abandonStep != 0 && millis() >= _st_abandonAt)
-  {
-    _st_abandonStep++;
-    _st_abandonAt = millis() + 800;
-    if (_st_abandonStep == 2) gblVirtualButtonDown = false;       // Release.
-    else if (_st_abandonStep == 3) gblVirtualButtonDown = true;   // Press again.
-    else { gblVirtualButtonDown = false; _st_abandonStep = 0; }   // Done.
-  }
+  WHAT_AbandonGestureCheck();   // Library abandon sequencer (Jan 1, 2027).
   while (Serial.available() > 0)
   {
     char _c = (char)Serial.read();
     if (_c == 'a' || _c == 'A')
     {
-      gblVirtualButtonDown = true;   // Held BEFORE arming: the ritual samples the button first.
-      if (WHAT_RequestPreemieReset())
-      {
-        _st_abandonStep = 1;
-        _st_abandonAt = millis() + 800;
+      if (WHAT_StartAbandonGesture())
         Serial.println(F("Abandon: hold-release-press playing - watch for preemie restored"));
-      }
       else
-      {
-        gblVirtualButtonDown = false;
         Serial.println(F("Abandon: already a preemie, nothing to abandon"));
-      }
     }
     else if (_c == 'x' || _c == 'X')
     {
