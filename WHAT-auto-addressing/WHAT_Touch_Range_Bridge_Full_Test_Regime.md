@@ -74,25 +74,39 @@ generations of a paired change, is a stop-and-fix before scoring anything else.
 - Keep the TAP / serial log for the whole run. Several rows are scored from
   traffic, not from glass.
 
-**Run header — fill in before starting:**
+**Run header — part 1, fill in before starting.** Every unit starts as a
+preemie, so **no unit has a network address yet** — do not ask for one here.
+Identify each unit by COM port, WHOAMI, and build stamps only; addresses are
+recorded in part 2 after founding/join, from the census, never from memory.
 
 | Field | Value |
 |---|---|
 | Date / operator | |
-| Units on bench (COM port → role) | |
-| Founder address / PAN | |
-| Touch address | |
-| Range addresses | |
-| Bridge address / port | |
-| Configurator host + footer PAGE_BUILD | |
+| Range #1: COM port / WHOAMI / app+library build | |
+| Range #2: COM port / WHOAMI / app+library build | |
+| Bridge: COM port / WHOAMI / app+library build | |
+| Touch: COM port / WHOAMI / app+library build | |
+| Configurator host + footer PAGE_BUILD (§5, when first opened) | |
 | Log file name | |
+
+**Run header — part 2, fill in after founding/join** (§2.4 for the Range
+pair, §4.3 for the Bridge, §5.3 census to confirm, Touch when it joins
+before §7). Leave blank until the unit is actually a member:
+
+| Field | Value |
+|---|---|
+| Founder (which COM port) / founder address / PAN | |
+| Range #1 address / parent | |
+| Range #2 address / parent | |
+| Bridge address / parent | |
+| Touch address / parent | |
 
 ---
 
 ## Preflight — before testing (not scored)
 
 - Arduino board selection on every unit: ESP32C6 Dev Module, **USB CDC Enabled**. Do not switch board selection to make a build fit.
-- Flash from the pulled repo; compile baseline first, then the new build. Record app/library stamps from boot banners in the run header. Library base stamp comes from banner/census, not the app stamp.
+- Flash from the pulled repo; compile baseline first, then the new build. Record each unit's COM port, WHOAMI, and app/library stamps from its boot banner in run header part 1. Library base stamp comes from banner/census, not the app stamp. Addresses do not exist yet — every unit is a preemie; they go in run header part 2 after founding/join (§2.4, §4.3, §5.3).
 - Instruments: serial terminal/log capture for each COM port, stopwatch, scope or LED+resistor for FET duty. Second browser/phone is for §5 onward.
 - Make **every** unit preemie before §1 (Range ×2, Bridge, Touch). WHOAMI may survive; network state, address, and link expectations do not. Power nothing except as each section directs.
 
@@ -120,7 +134,7 @@ configurator. The two Range units are the whole network for §2–§3.*
 | ☐P ☐F | 2.1 | Power the second Range preemie beside the first; watch both lamps and both serial logs | One unit flashes **fast blue** (forming network); the other continues **slow blue** (preemie). **Note which COM port the fast-blue/founder-forming unit is** in the run header |
 | ☐P ☐F | 2.2 | Wait without pressing anything; watch the transition | After a moment the founder shows **blue/green (NetAlert)** and the preemie shows **blue/green (NetSeen)**; serial on each side agrees with its lamp |
 | ☐P ☐F | 2.3 | Press the network button (BOOT) on the founder/member to allow the join | Member press initiates offers; preemie joins; joined indication on both sides (green solid ~5 s), then healthy green member pattern on both; neither unit is preemie any longer |
-| ☐P ☐F | 2.4 | Read both serial logs end to end for the join | Founder address is the lowest/first address; second unit takes the next sane address; offer/allow/adoption chain is coherent; no unexplained missed single packet (§0) |
+| ☐P ☐F | 2.4 | Read both serial logs end to end for the join; record founder COM port, both addresses, parents, and PAN in run header part 2 | Founder address is the lowest/first address; second unit takes the next sane address; offer/allow/adoption chain is coherent; no unexplained missed single packet (§0). This is the first point in the run where any address exists to record |
 | ☐P ☐F | 2.5 | Idle both units 2 min | Heartbeats/periodic traffic on cadence (~10 s) in serial/TAP if captured; lamps stay healthy green; no Amber/Silver, no output changes state on its own |
 | ☐P ☐F | 2.6 | Allow-window timeout: make a unit preemie only if §3 order allows, otherwise defer — press member with no preemie searching and time the window | Press freshness lasts the full 60 s allow window; expiry cooldown breathes dim green to off, never a NetAlert-like pattern; network returns to healthy green |
 | ☐P ☐F | 2.7 | Join anomaly watch | If either unit lands under an unexpected/vanished parent or at an unexpected address, **capture offers + adoption prints before touching anything**, file as data point, do not explain it away. Clean join: mark P, note "no anomaly" |
@@ -167,7 +181,7 @@ proven.*
 |---|---|---|---|
 | ☐P ☐F | 4.1 | Flash the Bridge unit; make it preemie; power it beside the healthy two-Range network; press nothing | Bridge searches/waits as a window; it does **not** found a rival network, does not claim founder address, does not button-allow |
 | ☐P ☐F | 4.2 | Press Bridge BOOT/status | Status print only; no network action, no allow, no founding |
-| ☐P ☐F | 4.3 | Allow the Bridge to join from a member press (founder BOOT) | Bridge joins **as leaf/window only**; both Range units stay healthy; Bridge lamp/serial agree it is a member leaf, never a parent. If leaf-join fails, log the known-open parked bridge leaf-join item and stop — do not chase it here |
+| ☐P ☐F | 4.3 | Allow the Bridge to join from a member press (founder BOOT); record its address/parent in run header part 2 | Bridge joins **as leaf/window only**; both Range units stay healthy; Bridge lamp/serial agree it is a member leaf, never a parent. If leaf-join fails, log the known-open parked bridge leaf-join item and stop — do not chase it here |
 | ☐P ☐F | 4.4 | Depower Bridge; exercise the two Range units (press, traffic) | Network is autonomous without the window; nothing about Range behavior depended on the Bridge |
 | ☐P ☐F | 4.5 | Repower Bridge | Rejoins as leaf/window; no founding, no allow from the Bridge, no disruption to the Range pair |
 
@@ -181,7 +195,7 @@ testing.*
 |---|---|---|---|
 | ☐P ☐F | 5.1 | After any Configurator HTML change: close exe → run `build_exe.bat` in `WHAT_C6_SerialBridge/Configurator/` → run fresh `dist\\WHAT_Configurator.exe` → reload page | Footer shows the new PAGE_BUILD (baseline 26123110 or newer). Virtual Output broadcasts stop across the restart and the bridge reconnects — expected, not a fault |
 | ☐P ☐F | 5.2 | Force the bridge port from the dist folder, e.g. `.\\WHAT_Configurator.exe --port COM7` (use the actual Bridge COM port) | Configurator connects to the intended Bridge unit, not whichever COM port enumerated first |
-| ☐P ☐F | 5.3 | Census | Both Range units appear with address, WHOAMI, abilities, live RSSI matching §2–§3 records; the Bridge itself gets no device card (it never hears itself); addresses verified by census, not memory |
+| ☐P ☐F | 5.3 | Census; confirm/correct run header part 2 addresses from it | Both Range units appear with address, WHOAMI, abilities, live RSSI matching §2–§3 records; the Bridge itself gets no device card (it never hears itself); addresses verified by census, not memory |
 | ☐P ☐F | 5.4 | Open each Range device view; check Changes gate on fresh load | Abilities match Range (TMPTR 1, AI 3, DI 3, DO 3, LED, RGB 1, FET_LOW 3, FET_HI 0, TRIAC 0, PWM 0, DISP 0, or recorded actuals); Changes starts **OFF** on every load |
 | ☐P ☐F | 5.5 | Changes OFF: click a Set/link edit | Changes buttons blink, stay OFF, nothing sent (full row §14.9) |
 | ☐P ☐F | 5.6 | Create Virtual Button/Output A bound to Range #1 FET 1; create Virtual Button/Output B bound to Range #2 FET 1 (Changes ON for setup) | Each binding read back count-verified on its own unit; no entry appears on the other unit |
@@ -231,6 +245,10 @@ the proven configurator (§5) and a spare/lost slot.*
 
 
 ## 7. Touch tiles and display — modes, glass, blank, rotate, service, boot (tested before Range IO)
+
+*Touch joins before §7: flash it, make it preemie, allow it from a member
+press, and record its address/parent in run header part 2 from the census —
+it has no address to record before that join.*
 
 *Canonical rig for §7–§10: Tile 1.1 and Tile 1.3 bound as an PWM pair to
 Range FET 1 (§8 recipe), at least one digital tile, one tile bound to TMPTR or
