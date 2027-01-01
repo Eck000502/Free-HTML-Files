@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123108   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123109   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3648,17 +3648,16 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
    // 30 s cooldown, all of it wearing NetAlert on the members and plain
    // preemie blue on the bridge. A search is live proof, unlike a queued
    // alert: three persistent searches carrying the SAME new temp ID
-   // (same replacement flag as the bound attempt, only while waiting
-   // for the allow press in WHAT_NEW_CHILD_REQ - never mid-offer) prove
+   // (same replacement flag as the bound attempt, in any engagement
+   // state - waiting for the press or already offering) prove
    // the bound attempt is dead (that preemie power-cycled or abandoned
    // and drew a fresh temp), so the engagement rebinds to the live
-   // attempt. The fresh heardTempIDAt stamp lets WHAT_NEW_CHILD_REQ
-   // re-enter PRE_NEW_CHILD_REQ and alert the live temp, which is what
-   // puts the preemie into NetSeen. One stray search never steals a
+   // attempt. The rebind re-enters PRE_NEW_CHILD_REQ and alerts the
+   // live temp, which is what puts the preemie into NetSeen, and a
+   // fresh press is required. One stray search never steals a
    // binding, and a replacement search never steals an ordinary
    // engagement (or the reverse): replacement stays private.
    if ((mySourceAddress < 0xFFFF) && _boundToOther
-       && (gblMailbox.networkState == WHAT_NEW_CHILD_REQ)
        && (_searchReplace == gblJoining.heardReplaceIntent))
    {
      if ((_searchTempID != gblJoining.mismatchTempID)
@@ -3683,6 +3682,20 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
        gblJoining.mismatchCount = 0;
        gblJoining.mismatchAt = 0;
        _boundToOther = false;
+       // Dec 31, 2026 (bridge COM7, PAN 141F): the bound attempt was
+       // already past the press - allow sent, offers out to temp 9F99
+       // (0011/0002) - while the bridge searched on under a live temp
+       // and never NetSeen. Rebind was gated to WHAT_NEW_CHILD_REQ
+       // only, so an offer-state engagement stranded the live preemie
+       // for the full 60 s offer window. Rebind now applies in every
+       // engagement state: stand the dead offer down, re-alert the
+       // live temp, and require a fresh press - the signed allow was
+       // bound to the dead temp and consent does not carry over.
+       gblJoining.replaceOffer = false;
+       gblJoining.claimPending = false;
+       gblJoining.claimPassed = false;
+       gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04 = false;
+       gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
      }
    }
    else
@@ -4610,7 +4623,8 @@ void WHAT_StateCheck(void)
               // the full test regime silence reads as not sending.
               // CHILD_MONITOR as a whole stays dialed off (Dec 8);
               // this one line is the preemie's proof of life.
-              WHAT_MonDec(F("Searching for Network "), millis());
+              Serial.print(F("Searching for Network ")); Serial.print(millis());
+              Serial.print(F(" temp ")); Serial.println(gblJoining.tempID, HEX);  // Dec 31, 2026 (bridge COM7 searching past its own alert/allow/offer): the temp ID rides in the proof-of-life line, so a searching log can be matched against the alert/offer temp echo without guessing which attempt the members bound.
  
                // TOC Handle Light color based on network status
             // Preemie state Looking for available network.  Toggle blue on/off while waiting.
@@ -5765,9 +5779,9 @@ void Rx_NETWORK_ALERT_PREEMIE_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     if (_myAlertTempID != gblJoining.tempID)
     {
       static uint32_t _alertIgnorePrintAt = 0;
-      if ((uint32_t)(millis() - _alertIgnorePrintAt) >= 5000)
+      if ((_alertIgnorePrintAt == 0) || ((uint32_t)(millis() - _alertIgnorePrintAt) >= 5000))
       {
-        _alertIgnorePrintAt = millis();
+        _alertIgnorePrintAt = millis() | 1;
         Serial.print(F("alert ignored: temp ")); Serial.print(_myAlertTempID, HEX);
         Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
       }
@@ -5831,9 +5845,9 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
     { // TARGETED PRINT (Dec 15, 2026): name the ignore - this line is
       // the difference between a dead attempt and a lost frame.
       static uint32_t _allowIgnorePrintAt = 0;
-      if ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000)
+      if ((_allowIgnorePrintAt == 0) || ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000))
       {
-        _allowIgnorePrintAt = millis();
+        _allowIgnorePrintAt = millis() | 1;
         Serial.print(F("allow ignored: temp ")); Serial.print(_allowTempID, HEX);
         Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
       }
@@ -5861,9 +5875,9 @@ void Rx_NETWORK_ALLOW_PREEMIE_04(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
       else
       { // TARGETED PRINT (Dec 15, 2026): as above, member side.
       static uint32_t _allowIgnorePrintAt = 0;
-      if ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000)
+      if ((_allowIgnorePrintAt == 0) || ((uint32_t)(millis() - _allowIgnorePrintAt) >= 5000))
       {
-        _allowIgnorePrintAt = millis();
+        _allowIgnorePrintAt = millis() | 1;
         Serial.print(F("allow ignored: temp ")); Serial.print(_allowTempID, HEX);
         Serial.print(F(" != heard ")); Serial.println(gblJoining.heardTempID, HEX);
         }
@@ -5907,17 +5921,17 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // only - a member's tempID is stale scratch, not an attempt.
   static uint32_t _offerIgnorePrintAt = 0;
   bool _offerPrintDue = (mySourceAddress >= 0xFFFF)
-                     && ((uint32_t)(millis() - _offerIgnorePrintAt) >= 5000);
+                     && ((_offerIgnorePrintAt == 0) || ((uint32_t)(millis() - _offerIgnorePrintAt) >= 5000));
   if (gblJoining.replaceIntent && !_isReplaceOffer)
   {
-    if (_offerPrintDue) { _offerIgnorePrintAt = millis(); Serial.println(F("offer ignored: unflagged (replace-ready)")); }
+    if (_offerPrintDue) { _offerIgnorePrintAt = millis() | 1; Serial.println(F("offer ignored: unflagged (replace-ready)")); }
     return;
   }
   if ((mySourceAddress >= 0xFFFF) && !_tempMatches)
   {
     if (_offerPrintDue)
     {
-      _offerIgnorePrintAt = millis();
+      _offerIgnorePrintAt = millis() | 1;
       Serial.print(F("offer ignored: temp "));
       Serial.print(((_WHAT_Rx_Packet.payload[_index + 5] * 0x100) + (_WHAT_Rx_Packet.payload[_index + 6])), HEX);
       Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
@@ -5926,7 +5940,7 @@ void Rx_PROPOSE_CHILD_NUMBER_05(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   }
   if ((mySourceAddress >= 0xFFFF) && (gblJoining.panID != _WHAT_Rx_Packet.pan_id))
   {
-    if (_offerPrintDue) { _offerIgnorePrintAt = millis(); Serial.println(F("offer ignored: PAN mismatch")); }
+    if (_offerPrintDue) { _offerIgnorePrintAt = millis() | 1; Serial.println(F("offer ignored: PAN mismatch")); }
     return;
   }
   if (gblJoining.replaceIntent && _isReplaceOffer && _tempMatches && !gblJoining.replaceOfferReceived)
