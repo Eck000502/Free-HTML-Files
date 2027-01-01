@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123103   // Dec 31, 2026 (Gary): text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123104   // Dec 31, 2026 (Gary): preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4545,9 +4545,12 @@ void WHAT_StateCheck(void)
               _WHAT_Tx_Packet.payload[_index++] = lowByte(gblJoining.tempID);
               _WHAT_Tx_Packet.payload[_index++] = gblJoining.replaceIntent ? 1 : 0;  // PROPOSED (Nov 25, 2026): flags byte - 0x01 = this preemie offers itself as a replacement for a lost child (button held at power on). Appended at the end, so older builds reading the temp ID at its fixed offset are unaffected.
               WHAT_TransmitPacket(_WHAT_Tx_Packet);
-              #ifdef CHILD_MONITOR
-              WHAT_MonDec(F("searching "), millis());
-              #endif
+              // RESTORED UNGATED (Dec 31, 2026, Gary): a lone preemie
+              // must say so on serial every search broadcast - during
+              // the full test regime silence reads as not sending.
+              // CHILD_MONITOR as a whole stays dialed off (Dec 8);
+              // this one line is the preemie's proof of life.
+              WHAT_MonDec(F("Searching for Network "), millis());
  
                // TOC Handle Light color based on network status
             // Preemie state Looking for available network.  Toggle blue on/off while waiting.
