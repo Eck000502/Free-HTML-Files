@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123106   // Dec 31, 2026 (Gary bench, bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123107   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -3639,6 +3639,61 @@ void Rx_REQUEST_JOIN_NETWORK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
                        || (gblMailbox.networkState == WHAT_PRE_NEW_CHILD_OFFER)
                        || (gblMailbox.networkState == WHAT_NEW_CHILD_OFFER);
    bool _boundToOther = _engagementLive && (_searchTempID != gblJoining.heardTempID);
+   // STALE-BINDING REBIND (Dec 31, 2026, Gary bench: bridge COM7 powered
+   // up preemie, COM5/COM8 went NetAlert, bridge never went NetSeen).
+   // The members were bound to the bridge previous temp ID: their alert
+   // echoed the stale temp, the preemie alert gate (26123106) correctly
+   // ignored it, and the mismatched searches no longer refreshed the
+   // engagement - but expiry still took the full 60 s engagement plus
+   // 30 s cooldown, all of it wearing NetAlert on the members and plain
+   // preemie blue on the bridge. A search is live proof, unlike a queued
+   // alert: three persistent searches carrying the SAME new temp ID
+   // (same replacement flag as the bound attempt, only while waiting
+   // for the allow press in WHAT_NEW_CHILD_REQ - never mid-offer) prove
+   // the bound attempt is dead (that preemie power-cycled or abandoned
+   // and drew a fresh temp), so the engagement rebinds to the live
+   // attempt. The fresh heardTempIDAt stamp lets WHAT_NEW_CHILD_REQ
+   // re-enter PRE_NEW_CHILD_REQ and alert the live temp, which is what
+   // puts the preemie into NetSeen. One stray search never steals a
+   // binding, and a replacement search never steals an ordinary
+   // engagement (or the reverse): replacement stays private.
+   if ((mySourceAddress < 0xFFFF) && _boundToOther
+       && (gblMailbox.networkState == WHAT_NEW_CHILD_REQ)
+       && (_searchReplace == gblJoining.heardReplaceIntent))
+   {
+     if ((_searchTempID != gblJoining.mismatchTempID)
+         || ((uint32_t)(millis() - gblJoining.mismatchAt) > (uint32_t)WHAT_ATTEMPT_FRESH_MS))
+     {
+       gblJoining.mismatchTempID = _searchTempID;
+       gblJoining.mismatchCount = 1;
+       gblJoining.mismatchAt = millis();
+     }
+     else if (gblJoining.mismatchCount < 3)
+     {
+       gblJoining.mismatchCount++;
+     }
+     if ((gblJoining.mismatchCount >= 3)
+         && ((uint32_t)(millis() - gblJoining.mismatchAt) >= 3000))
+     {
+       Serial.print(F("attempt rebind: stale temp ")); Serial.print(gblJoining.heardTempID, HEX);
+       Serial.print(F(" -> live temp ")); Serial.println(_searchTempID, HEX);
+       gblJoining.heardTempID = _searchTempID;
+       gblJoining.heardTempIDAt = millis();
+       gblJoining.mismatchTempID = 0xFFFF;
+       gblJoining.mismatchCount = 0;
+       gblJoining.mismatchAt = 0;
+       _boundToOther = false;
+     }
+   }
+   else
+   {
+     // Matched search, no live engagement, mid-offer, or a replacement
+     // flag that differs from the bound attempt: no rebind candidate
+     // accumulates here.
+     gblJoining.mismatchTempID = 0xFFFF;
+     gblJoining.mismatchCount = 0;
+     gblJoining.mismatchAt = 0;
+   }
    // STEP 1 (Nov 24, 2026): cache the searching preemie's temp ID as the
    // HEARD temp ID, so this device's alert / propose / allow can bind
    // themselves to THIS join attempt, and so a searching preemie can run
@@ -4600,7 +4655,14 @@ void WHAT_StateCheck(void)
                   Serial.println(F("window mode - not founding"));
                 #endif
               }
-              if (gblJoining.heardTempID == gblJoining.tempID)
+              // BRIDGE LEAF GATE (Dec 31, 2026, COM7 never NetSeen): the
+              // founding tiebreak below is for a preemie that may found.
+              // A bridge window never founds, so it must never re-roll
+              // its temp ID on an equal heard temp (its own search heard
+              // back, or a coincidental match) - re-rolling stranded the
+              // members bound to its previous temp, their alert echoed
+              // the stale temp, and the alert gate ignored it.
+              if (!_bridgeWindowMode && (gblJoining.heardTempID == gblJoining.tempID))
               {
                 gblJoining.tempID = (uint16_t)WHAT_Random32();  // Re-roll my temp ID.
                 _ThisDeviceFounds = false;
@@ -4608,7 +4670,7 @@ void WHAT_StateCheck(void)
                   Serial.println(F("temp ID match - re-rolled"));
                 #endif
               }
-              else if (gblJoining.heardTempID < gblJoining.tempID)
+              else if (!_bridgeWindowMode && (gblJoining.heardTempID < gblJoining.tempID))
               {
                 _ThisDeviceFounds = false;  // The other preemie holds the lower temp ID - it founds.
                 #ifdef CHILD_MONITOR
