@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123105   // Dec 31, 2026 (Gary): founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123106   // Dec 31, 2026 (Gary bench, bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -4040,6 +4040,7 @@ void Rx_REJECT_PROOF_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 // TOC Complete the PREEMIE reset
 void WHAT_CompletePreemieReset(void)
 {
+  gblJoining.tempID = 0xFFFF;  // Dec 31, 2026: abandon ends the attempt identity - next search draws a fresh temp ID (kept across cycles until then, see WHAT_PRE_PREEMIE_NETWORK_SEARCH).
   WHAT_Default_EEPROM_Values();
   WHAT_StoreEEPROM();
 
@@ -4501,15 +4502,19 @@ void WHAT_StateCheck(void)
 
            gblRxFlags.f_NETWORK_ALERT_PREEMIE_03 = false;   // Clear the message reception flag.
             gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false;    // Clear the message reception flag.
-            // ATTEMPT IDENTITY (Dec 15, 2026): a replace-ready preemie
+            // ATTEMPT IDENTITY (Dec 15, 2026 replace-ready; extended to
+            // EVERY preemie Dec 31, 2026, bridge COM7 bench): a preemie
             // keeps its temp ID across search cycles (SEEN_WAIT timeout
-            // included) until it joins, founds, or is abandoned - the
-            // slot-owning parent's binding must stay valid across the
-            // operator's press timing, and re-rolling every cycle is
-            // what let a lagging binding offer to a dead attempt
-            // (guided Replace run two). An ordinary preemie still
-            // draws a fresh temp ID per attempt, as Nov 24, 2026.
-            if (!gblJoining.replaceIntent || (gblJoining.tempID == 0xFFFF))
+            // included) until it joins, founds, is abandoned, or loses
+            // power - the members' engagement binding must stay valid
+            // across the operator's press timing. Re-rolling every cycle
+            // let a lagging binding offer to a dead attempt (guided
+            // Replace run two), and for an ordinary preemie it deadlocked
+            // outright: members bound to temp E93F, bridge timed out and
+            // re-rolled to 23BA, every mismatched search reset the member
+            // engagement timer while the binding was protected from the
+            // new temp, so the press allow echoed E93F forever.
+            if (gblJoining.tempID == 0xFFFF)
               gblJoining.tempID = (uint16_t)WHAT_Random32();  // STEP 1 (Nov 24, 2026): a fresh temp ID for this join attempt - it rides in every search broadcast and must be echoed by the allow, the offers, and the accept.
             gbl_t_flash = millis();
             gblMailbox.networkState = WHAT_PREEMIE_NETWORK_SEARCH;  // request joining any network that might be availble.
@@ -5382,10 +5387,26 @@ void WHAT_StateCheck(void)
          }
          if(gblRxFlags.f_REQUEST_JOIN_NETWORK_03)
          {
+          gblRxFlags.f_REQUEST_JOIN_NETWORK_03 = false;
+          // Dec 31, 2026 (bridge COM7 deadlock): only a search for the
+          // BOUND attempt refreshes this engagement. Rx_REQUEST_JOIN_
+          // NETWORK_03 refreshes heardTempIDAt only when the search temp
+          // matches the binding (a different temp cannot overwrite a live
+          // engagement), so a fresh stamp is the matched-search proof.
+          // A mismatched search used to re-enter PRE_NEW_CHILD_REQ and
+          // reset the 60 s timer forever, pinning the member to a dead
+          // temp while the preemie searched on under a new one. Now the
+          // engagement expires, cooldown runs, and the next search binds
+          // fresh. (With the preemie keeping its temp across cycles this
+          // is belt-and-suspenders for mixed firmware.)
+          if ((gblJoining.heardTempIDAt != 0)
+              && ((uint32_t)(millis() - gblJoining.heardTempIDAt) <= (uint32_t)WHAT_ATTEMPT_FRESH_MS))
+          {
            #ifdef CHILD_MONITOR
            Serial.println(F("still requesting - reTx allow"));
            #endif
-          gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
+           gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
+          }
          }
     // TOC    Network identified, waiting to be allowed
          if (gblScratch.timer1 <= millis()) //Timer set when a child request is seen.  there is 30seconds to connect.
@@ -5670,6 +5691,27 @@ uint8_t  isChildAvailable(void)
 void Rx_NETWORK_ALERT_PREEMIE_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {
   //Serial.println(F("Rx_NETWORK_ALERT_PREEMIE_03"));
+  // Dec 31, 2026 (bridge COM7 deadlock): an alert quiets a preemie into
+  // SEEN_WAIT, so it must be MY attempt's alert. A stale/other-attempt
+  // alert used to stop the search for 60 s, the allow then echoed the
+  // dead temp and was ignored, and the cycle repeated under a re-rolled
+  // temp the members were bound away from. Members keep the old path:
+  // the alert teaches/protects their binding below.
+  if (mySourceAddress >= 0xFFFF)
+  {
+    uint16_t _myAlertTempID = ((_WHAT_Rx_Packet.payload[_index + 3] * 0x100) + _WHAT_Rx_Packet.payload[_index + 4]);
+    if (_myAlertTempID != gblJoining.tempID)
+    {
+      static uint32_t _alertIgnorePrintAt = 0;
+      if ((uint32_t)(millis() - _alertIgnorePrintAt) >= 5000)
+      {
+        _alertIgnorePrintAt = millis();
+        Serial.print(F("alert ignored: temp ")); Serial.print(_myAlertTempID, HEX);
+        Serial.print(F(" != mine ")); Serial.println(gblJoining.tempID, HEX);
+      }
+      return;
+    }
+  }
   gblRxFlags.f_NETWORK_ALERT_PREEMIE_03 = true;   // Notice from another device that a preemie is trying to join
   // STEP 1 (Nov 24, 2026): a member that missed the preemie's search itself
   // learns the attempt's temp ID from the alert, so its offer can still bind
