@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 26123107   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 26123108   // Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -5169,7 +5169,7 @@ void WHAT_StateCheck(void)
                 // window never NetAlerts for any preemie.
                 if (_bridgeWindowMode
                     || (gblJoining.heardReplaceIntent && !gblMailbox.childLost)
-                    || ((gblJoining.joinCooldownUntil > millis()) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
+                    || ((gblJoining.joinCooldownUntil > millis()) && (gblJoining.heardTempID == gblJoining.cooldownTempID) && !gblRxFlags.f_NETWORK_ALLOW_PREEMIE_04
                     && !(gblMailbox.childLost && gblJoining.heardReplaceIntent)))
                 {
                   #ifdef CHILD_MONITOR
@@ -5476,7 +5476,7 @@ void WHAT_StateCheck(void)
            #ifdef CHILD_MONITOR
            Serial.println(F("allow expired"));
            #endif
-           gblJoining.joinCooldownUntil = millis() + WHAT_JOIN_COOLDOWN_MS;   // JOIN COOLDOWN (Nov 27, 2026): this engagement ended with no join - arm the quiet window.
+           gblJoining.cooldownTempID = gblJoining.heardTempID; gblJoining.joinCooldownUntil = millis() + WHAT_JOIN_COOLDOWN_MS;   // JOIN COOLDOWN (Nov 27, 2026; keyed Dec 31, 2026): this engagement ended with no join - arm the quiet window for THIS attempt temp only.
            gblMailbox.networkState = WHAT_PRE_NET_ALIVE; // Reset to the "normal" state when the timer expires.
          }
       }//break;
@@ -5581,7 +5581,7 @@ void WHAT_StateCheck(void)
             #endif
             gblJoining.replaceOffer = false;        // PROPOSED (Nov 25, 2026): the attempt is over - disarm any replacement offer and forget the heard intent.
             gblJoining.heardReplaceIntent = false;  // PROPOSED (Nov 25, 2026): the next attempt latches its own.
-            gblJoining.joinCooldownUntil = millis() + WHAT_JOIN_COOLDOWN_MS;   // JOIN COOLDOWN (Nov 27, 2026): the offer was not taken - arm the quiet window.
+            gblJoining.cooldownTempID = gblJoining.heardTempID; gblJoining.joinCooldownUntil = millis() + WHAT_JOIN_COOLDOWN_MS;   // JOIN COOLDOWN (Nov 27, 2026; keyed Dec 31, 2026): the offer was not taken - arm the quiet window for THIS attempt temp only.
             gblMailbox.networkState = WHAT_PRE_NET_ALIVE; // Reset to the "normal" state when the timer expires.
         }
         if(gblRxFlags.f_ACCEPT_PARENT_06)
