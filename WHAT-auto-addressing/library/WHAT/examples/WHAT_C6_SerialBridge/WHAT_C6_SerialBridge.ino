@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 26123102   // Dec 31, 2026: x=replace-ready added, a/x/h need Enter (line protocol). Prior 26123101 comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // PC serial bridge, ported Dec 12, 2026 from the Nano
 // WHAT_SerialBridge (now archived) to ESP32-C6. A PORT, not a rewrite: the
@@ -204,7 +204,7 @@ void setup() {
   Serial.println(F("WHAT_Began"));
   Serial.println(F("WHAT C6 Serial Bridge - TAP out, SEND in (serial protocol v1)"));
   Serial.print(F("Bridge base v")); Serial.println(WHAT_SOFTWARE_VERSION);
-  Serial.println(F("Virtual button (temporary, terminal only): a=abandon h=help"));
+  Serial.println(F("Virtual button (temporary, terminal only): a+Enter=abandon x+Enter=replace-ready (preemie) h+Enter=help"));
 }
 
 // *********************************************************************
@@ -338,7 +338,7 @@ void Bridge_RunLine(char *_line, bool _overflow)
   // server only ever sends SEND lines, so these cannot collide
   // with the protocol; they exist for a human at a terminal when
   // the server is not holding the port.
-  if (_p[1] == 0 && (_p[0] == 'a' || _p[0] == 'A' || _p[0] == 'h' || _p[0] == 'H'))
+  if (_p[1] == 0 && (_p[0] == 'a' || _p[0] == 'A' || _p[0] == 'x' || _p[0] == 'X' || _p[0] == 'h' || _p[0] == 'H'))
   {
     VirtualButton_Key(_p[0]);
     return;
@@ -508,9 +508,14 @@ void VirtualButton_Key(char _c)
       Serial.println(F("Abandon: already a preemie, nothing to abandon"));
     }
   }
+  else if (_c == 'x' || _c == 'X')
+  {
+    if (WHAT_RequestReplaceReady()) Serial.println(F("Replace-ready: searching as replacement - steady white, flagged offers only"));
+    else Serial.println(F("Replace-ready refused: not a preemie (abandon first)"));
+  }
   else
   {
-    Serial.println(F("Virtual button (temporary, terminal only): a=abandon h=help"));
+    Serial.println(F("Virtual button (temporary, terminal only): a+Enter=abandon x+Enter=replace-ready (preemie) h+Enter=help"));
   }
 }
 void Loop_VirtualButton(void)
