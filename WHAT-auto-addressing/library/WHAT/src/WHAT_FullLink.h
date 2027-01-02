@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 26123101   // Dec 31, 2026: comment audit only. Prior: experiment copy, header renamed for distinct library identity; ritual unchanged.
+#define WHAT_FULLLINK_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only. Prior: experiment copy, header renamed for distinct library identity; ritual unchanged.
 
 // ***************************
 // TableOfContents:
@@ -33,13 +33,13 @@
 
 /*
 SPLIT (Nov 30, 2026, Gary's design): this file is now ONLY the pairing
-ritual. The per-output LINK TABLE itself - the entries, the EEPROM block,
+ritual. The per-follower LINK TABLE itself - the entries, the EEPROM block,
 the dispatch, and the over-the-air SET/GET/REPLY that configure a table -
 moved into the base (WHAT.h / z_WHAT.ino), where every WHAT device has
 them by default. Gary's reasoning: the cheapest mesh-chain node (a
 garage-door class unit: one button, one relay) has no I/O to run a
 pairing dance, but a capable device (a Teensy app, a computer) must
-still be able to configure its table - and its output must still answer
+still be able to configure its table - and its follower endpoints must still answer
 to buttons anywhere on the network. So the table is infrastructure;
 THIS file is the self-service way for two equipped devices to fill each
 other's tables with nothing but their network buttons. Include it in a
@@ -47,7 +47,7 @@ sketch folder only when the device should be able to pair that way -
 in Arduino, a file's presence in the folder IS the include switch.
 
 The pairing story, for two small devices with no display (WHAT_Remote
-hardware: 3 inputs, 3 outputs): HOLD the network button on one, press
+hardware: 3 physical inputs, 3 physical outputs): HOLD the network button on one, press
 the network button on the second, and instantly:
   Input 1 of Device 1  controls OUTPUT 1 of device 2
   Input 2 of Device 1  controls OUTPUT 2 of device 2
@@ -57,7 +57,7 @@ the network button on the second, and instantly:
   Input 2 of Device 2  controls OUTPUT 2 of device 1
   Input 3 of Device 2  controls OUTPUT 3 of device 1
 The ritual is a SHORTCUT that fills the general table in the base: one
-entry per output, all naming the same peer, channels straight across.
+entry per follower endpoint, all naming the same source peer, channels straight across.
 Consumers can buy 2 boards with NO central controller and be usable at
 once; as devices are added, control can be re-arranged or expanded
 through the table itself.
@@ -66,11 +66,11 @@ through the table itself.
 
 // TOC Link configuration
 // WHAT_LINK_APP_SENDS_VALUES (Nov 27, 2026): defined in THIS folder
-// because the WHAT_RemoteControl app already broadcasts its inputs as
+// because the WHAT_RemoteControl app already broadcasts its physical inputs as sources,
 // CMD_PWM_04 blocks on its own schedule - the link layer must not
 // ALSO originate value broadcasts from WHAT_HardwareCheck (the two
 // would send the same channels on different scales and fight). A host
-// app that does NOT broadcast its own inputs (WHAT_Remote) leaves this
+// app that does NOT broadcast its own input sources (WHAT_Remote) leaves this
 // undefined, and WHAT_HardwareCheck originates the broadcasts there.
 #define WHAT_LINK_APP_SENDS_VALUES
 
@@ -135,7 +135,7 @@ void WHAT_LinkCheck(void);
 // LIBRARY RITUAL / APP DETAILS (Gary, Dec 11, 2026): the library owns the
 // linking mechanism - joined gate, button hold, lamps, request/accept/
 // reject/remove, cancel and timeout. Once a link is confirmed, the APP
-// routine decides which explicit entries to write for that peer (outputs,
+// routine decides which explicit follower entries to write for that source peer (followers,
 // commands, channels, invert/value flags) through WHAT_LinkAdd. On unlink,
 // the app routine removes the pattern it created. Return true when the
 // app wrote/removed its pattern; false lets the library show failure.
