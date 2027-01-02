@@ -1,5 +1,7 @@
 # WHAT_TouchMini
 
+> Historical Dec 26, 2026 slice-1 proof notes. The current merged app is documented in `library/WHAT/examples/WHAT_TouchMini/README.md`; this file is kept as history.
+
 Touch-screen WHAT member for the Waveshare ESP32-C6-Touch-LCD-1.47
 (JD9853 panel, AXS5106L capacitive touch). Sibling of
 WHAT_DisplayMini (non-touch ST7789 board) and WHAT_DisplayRange
@@ -18,7 +20,7 @@ arrows wrap Page1 -> Page2 -> Settings, tile presses toggle mock
 values, touch dot lands where touched (serial prints raw/mapped),
 blank after 20 s, wake touch ignored, second touch works.
 
-Next slice merges the proven DisplayMini app (tiles, binding,
+Next slice merges the proven DisplayMini app (tiles, follower links,
 alerts, network button) onto this glass.
 
 ## Build
