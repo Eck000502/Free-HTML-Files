@@ -1,7 +1,7 @@
 
 #ifndef __WHAT_h
 #define __WHAT_h
-#define WHAT_SOFTWARE_VERSION 27010101   // Jan 1, 2027 (Gary): device traits unify bridge/traveler - WHAT_TRAIT_NEVER_PARENT / WHAT_TRAIT_NEVER_ALLOW (bridge window = both, WHAT_SetBridgeWindowMode kept as compat wrapper; AdultChild = never-parent); every parent/allow state entry gated incl. replacement press-to-engage; leaves retransmit BROADCAST verbatim (dedupe ring + address-mixed delay; join search/offer/birth exclusions and directed subtree gate unchanged); abandon hold-release-press sequencer moved into the library (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck, gblVirtualButtonDown library-owned). Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after 26123106): member engagement bound to a stale temp (bridge power-cycled/abandoned, fresh temp) now rebinds after 3 persistent same-temp searches in WHAT_NEW_CHILD_REQ and re-alerts, instead of waiting out 60 s engagement + 30 s cooldown with the alert gate ignoring the stale alert; bridge window never re-rolls temp in founding tiebreak. Prior same day: every preemie keeps tempID across search cycles until join/found/abandon/power loss, alert for a different temp does not quiet a preemie, mismatched search does not refresh member engagement. Prior same day: comment audit only - registry/children/counter F166, defined-settings builder caveats, relationship placeholders, TOC. Prior Dec 30, 2026 (Gary): tile name/value-format/unit defined settings - WHAT_MAX_SETTINGS 32->48. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 (app builder, FA definition replies paced, FB set/get/reply, FB01 broadcast value stream bindable via link entry, NA/error sentinels). Prior Dec 28, 2026 (Gary): 15+ abilities count validation; reset-ritual 10 s re-press window starts on release, not hold start (Gary, Dec 28, 2026). Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; every preemie keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F166 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026); relationship categories - WHAT_ADULT_CHILD replaces WHAT_PART_TIME, WHAT_HOUSE_GUEST placeholder replaces WHAT_TEMPORARY, whole-byte values comment fix, defines/comments only, no behavior change (Gary, Dec 28, 2026).
+#define WHAT_SOFTWARE_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary - Information has a source and followers. Configuration has a destination. Comments/API alias only; wire/storage unchanged. Prior Jan 1, 2027 (Gary): device traits unify bridge/traveler - WHAT_TRAIT_NEVER_PARENT / WHAT_TRAIT_NEVER_ALLOW (bridge window = both, WHAT_SetBridgeWindowMode kept as compat wrapper; AdultChild = never-parent); every parent/allow state entry gated incl. replacement press-to-engage; leaves retransmit BROADCAST verbatim (dedupe ring + address-mixed delay; join search/offer/birth exclusions and directed subtree gate unchanged); abandon hold-release-press sequencer moved into the library (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck, gblVirtualButtonDown library-owned). Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after 26123106): member engagement bound to a stale temp (bridge power-cycled/abandoned, fresh temp) now rebinds after 3 persistent same-temp searches in WHAT_NEW_CHILD_REQ and re-alerts, instead of waiting out 60 s engagement + 30 s cooldown with the alert gate ignoring the stale alert; bridge window never re-rolls temp in founding tiebreak. Prior same day: every preemie keeps tempID across search cycles until join/found/abandon/power loss, alert for a different temp does not quiet a preemie, mismatched search does not refresh member engagement. Prior same day: comment audit only - registry/children/counter F166, defined-settings builder caveats, relationship placeholders, TOC. Prior Dec 30, 2026 (Gary): tile name/value-format/unit defined settings - WHAT_MAX_SETTINGS 32->48. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 (app builder, FA definition replies paced, FB set/get/reply, FB01 broadcast value stream bindable via link entry, NA/error sentinels). Prior Dec 28, 2026 (Gary): 15+ abilities count validation; reset-ritual 10 s re-press window starts on release, not hold start (Gary, Dec 28, 2026). Active WHAT library. Attempt binding: live engagement holds heardTempID/heardReplaceIntent, alert never rolls back; every preemie keeps tempID across cycles; CHILD_MONITOR state-name pointer arch-safe; proof duplicate suppression; allow/offer ignore prints; confirm reject prints naming failed gate, duplicate-accept print + scratch refresh, validated JOIN_COMPLETE late-accept while searching same attempt; TX failure handling (retry only CCA-busy, error print, never advance past pend, sequence-byte callback identity), census duplicate suppression, press refusal print (Dec 15, 2026); cooldown breathing green, freshness = engagement live + deeper breathing to off; retransmit: repeat only if live children, hash-deduped, original source preserved; broadcast gate widened Dec 16, 2026 (any member broadcast repeats, no lineage gate - bridge census/Virtual Output cross hops), directed stays subtree-gated; child offers never repeat (Gary Dec 8 hard rule, restored Dec 17); slim 16-bit rolling counter block F166 appended to originated packets that fit, epoch-persisted, duplicate/stale freshness at receiver (Dec 17, 2026); allow-engage offers + CSMA backoff/repeat delay; security key epoch/wrapped distribution/signed allow/adoption/abandon/private re-address (Dec 17, 2026); signed-allow wiring fix - signing helper was on alert packet, allow itself now signed (Dec 18, 2026); blue/green linger fix - stale allow flag cleared on birth stand-down (incl. NEW_CHILD_REQ), newborn commit, and PRE_NET_ALIVE entry, so NET_ALIVE cannot re-engage a finished attempt (Dec 18, 2026); eviction-delay fix - hijack slot flag set unconditionally on alert, outside the !childUnproven guard (Dec 18, 2026); freshness delivery - unchanged link matches still call the match routine with the standing value so receiver timeouts refresh (Gary, Dec 22, 2026); REPLY output-state decoders (PWM/DIG/FET) registered for link-table gating (Dec 22, 2026); directed WHOAMI ask for apps - WHAT_AskWhoami + reply routine (Gary, Dec 23, 2026); packet builder + transmit length guard for ALL software (Gary, Dec 23, 2026 - hand-packed overflow caught on DisplayMini); signed clear of a lost child slot (challenge/nonce/proof under security key, F26A-F26C) + missed-key resync on demand (F26D), registry seats 36->44 (34 base + 4 clear/resync + 4 FullLink overflowed 36) (Gary, Dec 26, 2026); parent-press gate on signed clear (press within 30 s, status byte in F26B reply _0C) + registry seats 44->56, 42 used, 14 spare (Gary, Dec 26, 2026); reusable registry slot found by ID not index 11 - inserted clear handlers had shifted GET_CLEAR_CHALLENGE into the reusable slot and the join machine overwrote it, signed clear never dispatched (bench catch Dec 26, 2026); duplicate command values resolved (Gary, Dec 26, 2026); command/endpoint redesign - low nibble = ability, 7x physical cmd / 8x physical reply / Ax virtual cmd / Bx virtual reply, channel byte 1-254, per-channel no masks, generic family decoder, registry 56->96 for 44 family seats (Gary, Dec 28, 2026); endpoint-command ruling - link entry = entry#/endpoint-command/endpoint-index 1-254/source/stream-command/channel/flags, tile AA/index, FET_LOW3 76/3, RGB1/aura 75/1, space bits (tiles 0x41..) removed, CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ names, SET/REPLY_LINK_ENTRY_0C, GET_LINK_ENTRY_04, EEPROM entry 8 bytes at 0x200 with old tables cleared stale (Gary, Dec 28, 2026); relationship categories - WHAT_ADULT_CHILD replaces WHAT_PART_TIME, WHAT_HOUSE_GUEST placeholder replaces WHAT_TEMPORARY, whole-byte values comment fix, defines/comments only, no behavior change (Gary, Dec 28, 2026).
 #include <Arduino.h>   // (Library conversion, Dec 9, 2026: a sketch .ino gets Arduino.h prepended by the builder; a library .cpp does not, so the library's main header includes it explicitly.)
 
 // ***************************
@@ -39,10 +39,13 @@
 // mechanism - EEPROM load/store with header checksum, SET/GET/REPLY,
 // scan/decode, add/remove/has. The app owns the meaning through one
 // match callback and a SET-validation callback. Information stays
-// broadcast; a receiver acts only on its own explicit entries.
-#define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
-#define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 254  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
+// broadcast; a follower acts only on its own explicit entries.
+// Vocabulary (Gary, Jan 2, 2027): Information has a source and
+// followers. Configuration has a destination.
+#define NUM_OUTPUTS 3   // Legacy physical-output bank size (limit to 8). WHAT role: these endpoints are followers when a link entry names a source.
+#define NUM_INPUTS  3   // Legacy physical-input bank size (limit to 8). The pins are inputs; their broadcast values are sources followers may follow.
+#define WHAT_MAX_FOLLOWER_ENDPOINTS 254
+#define WHAT_MAX_OUTPUT_ENDPOINTS WHAT_MAX_FOLLOWER_ENDPOINTS   // Legacy name, kept for compatibility.  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
 // Endpoint identity (Gary, Dec 28, 2026): the endpoint-COMMAND names
 // the family, the endpoint-index names the one: tile =
 // CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1 /
@@ -52,9 +55,9 @@
 // blank is source 0xFFFF, and index 255 is simply reserved.
 #define LINK_REPLY_SPACING_MS 40   // PACED REPLIES: one piece every 40 ms (link dump, identity replies, wireless squawk).
 #define LINK_DUMP_JITTER_MS 150     // BROADCAST REPLY STAGGER: a unit delays (its address % 16) x this before answering a broadcast ask, so replies from many units do not collide.
-#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the output to its target state (off <-> last adopted level); duplicates cannot double-flip.
+#define LINK_ENTRY_FLAG_TOGGLE 0x01   // On a source change, drive the follower to its followed state (off <-> last adopted level); duplicates cannot double-flip.
 #define LINK_ENTRY_FLAG_VALUE 0x02    // RETIRED Dec 28, 2026: named command seen = 100, INVERT flag = Turn Off; no stored value. Kept so old entries decode; new writers never set it.
-#define LINK_ENTRY_FLAG_INVERT 0x04   // App binding mode: follow inverted, where dispatch supports it.
+#define LINK_ENTRY_FLAG_INVERT 0x04   // Follow mode: follow inverted, where dispatch supports it.
 #define LINK_ENTRY_FLAG_FULLLINK 0x08 // Origin marker: written by the app FullLink routine.
 // EEPROM layout: legacy table area at 0x74 (114 bytes, retired),
 // whoami at 0xE6..0x100, rolling counter at 0x1F0, security key at
@@ -100,10 +103,10 @@ struct WHAT_LinkEntry
 {
   // No default member initializers: they cost a RAM template copy of
   // the whole table. The library initializes every entry at load.
-  uint8_t endpointCommand;  // Identity family of the bound endpoint (Gary, Dec 28, 2026): the CMD_ of its family - CMD_VIRT_DISP_04 tile, CMD_PHYS_FET_LOW_04, CMD_PHYS_RGB_05 aura. 0 = blank entry. Greater than 0xEF would be an escape this 1-byte field cannot store yet - invalid, never truncated.
+  uint8_t endpointCommand;  // Identity family of the follower endpoint (Gary, Dec 28, 2026): the CMD_ of its family - CMD_VIRT_DISP_04 tile, CMD_PHYS_FET_LOW_04, CMD_PHYS_RGB_05 aura. 0 = blank entry. Greater than 0xEF would be an escape this 1-byte field cannot store yet - invalid, never truncated.
   uint8_t endpointIndex;    // Which one of that family, 1-254 (0 = none, 255 reserved).
-  uint16_t source;     // The address this endpoint listens to. 0xFFFF = blank entry. 0xFFFE = any source.
-  uint16_t command;    // The stream-command watched, EXACT match, no wildcard (e.g. CMD_PHYS_PWM_04, CMD_VIRT_RGB_05, RPLY_PHYS_RGB_05).
+  uint16_t source;     // The source address this follower follows. 0xFFFF = blank entry. 0xFFFE = any source.
+  uint16_t command;    // The source stream-command followed, EXACT match, no wildcard (e.g. CMD_PHYS_PWM_04, CMD_VIRT_RGB_05, RPLY_PHYS_RGB_05).
   uint8_t channel;     // Which of the source's channels this endpoint follows, 1-254.
   uint8_t flags;       // LINK_ENTRY_FLAG_*.
   uint8_t lastValue;   // RAM only: last 0-100 value heard (change detection), 0xFF = none yet.
@@ -112,7 +115,7 @@ struct WHAT_LinkEntry
 // One callback for every table match: the decoder scans the ENTIRE
 // table, last change wins, value is uint16_t (RGB565 color, 0-100
 // percent, tmptr whole degrees all fit). Toggle entries deliver a
-// target state, never a bare flip.
+// followed state, never a bare flip.
 // Match/validate receive the endpoint pair first (Dec 28, 2026):
 // endpoint-command + endpoint-index, then source, stream-command,
 // channel - the entry's own field order, so an app never has to
@@ -717,7 +720,7 @@ extern WHAT_Queues gblQueues;   // (Library conversion, Dec 9, 2026: declared ex
 // table search. MAC: the library acts (preemie, child, join,
 // abandon, link ritual). BEACON: MAC subclass (heartbeat, network
 // search) consumed by the library. DATA: broadcast information,
-// decoded against the link table, receiver-gated. DIRECTED:
+// decoded against the link table, follower-gated. DIRECTED:
 // destination-specific config/commands, a separate class, never
 // information - library service handled in the library, app
 // commands only through an explicitly registered directed handler.
@@ -929,9 +932,10 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 // app supplies storage+size, match meaning, and SET validation.
 // The vocabulary below is duplicated from the top of file; values
 // must stay identical until the duplicate block is removed in code.
-#define NUM_OUTPUTS 3   // (Limit to 8) Each OUTPUT can hold links to being controlled by an INPUT.
-#define NUM_INPUTS  3   // (Limit to 8) The inputs really just broadcast their value.  It is up to the recieving output to monitor this input.
-#define WHAT_MAX_OUTPUT_ENDPOINTS 254  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
+#define NUM_OUTPUTS 3   // Legacy physical-output bank size (limit to 8). WHAT role: these endpoints are followers when a link entry names a source.
+#define NUM_INPUTS  3   // Legacy physical-input bank size (limit to 8). The pins are inputs; their broadcast values are sources followers may follow.
+#define WHAT_MAX_FOLLOWER_ENDPOINTS 254
+#define WHAT_MAX_OUTPUT_ENDPOINTS WHAT_MAX_FOLLOWER_ENDPOINTS   // Legacy name, kept for compatibility.  // Max endpoint INDEX (Gary, Dec 28, 2026 endpoint-command ruling): index 1-254, 0 = none, 255 reserved. Identity is the pair (endpoint-command, endpoint-index) - see the Naming dictionary in WHAT_Command.h.
 // Endpoint identity (Gary, Dec 28, 2026): the endpoint-COMMAND names
 // the family, the endpoint-index names the one: tile =
 // CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1 /
@@ -954,15 +958,16 @@ void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 
 // TOC Link IO
 // Group: WHAT_LinkIO (instance gblLinkIO) - the IO value mailbox:
-// pins the app declares, input values, and output values the app
-// renders. (The decoder writes primary output values here; the app
+// pins the app declares, physical input values, and followed
+// values the app renders. (The decoder writes primary followed
+// values here; the app
 // match callback renders meaning, incl. app endpoints like RGB.)
 struct WHAT_LinkIO
 {
   uint8_t inputPin[NUM_INPUTS];     // Pin number
   uint8_t inputValue[NUM_INPUTS];   // Value read for the given pin.
   uint8_t outputPin[NUM_OUTPUTS];   // Pin number
-  volatile uint8_t outputValue[NUM_OUTPUTS]; // Value for the given pin. (volatile: read by the app's PWM timer ISR in the RemoteControl build.)
+  volatile uint8_t outputValue[NUM_OUTPUTS]; // Followed value rendered to the given pin (legacy field name). (volatile: read by the app's PWM timer ISR in the RemoteControl build.)
 };
 extern WHAT_LinkIO gblLinkIO;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
 
@@ -987,7 +992,7 @@ struct WHAT_Identity
                               WHAT_COUNT_LED, WHAT_COUNT_RGB, WHAT_COUNT_FET_LOW, WHAT_COUNT_FET_HI,
                               WHAT_COUNT_TRIAC, WHAT_COUNT_PWM, WHAT_COUNT_DISP};   // Counts in dictionary order (TMPTR..DISP) for the boot squawk; default-initialized so the squawk needs no fallback branch.
   uint64_t panelAbilityWord = WHAT_ABILITY_WORD;   // The counts composed into the abilities word, for REPLY_ABILITIES; default-initialized likewise.
-  uint16_t namedCommandRespondMask = 0;   // Can-respond mask (Gary, Dec 11, 2026): bit N = app declares it responds to named command N (library registers all 9 decoders itself; mask gates decode). Zero = declare none; configurator hard-gates binding by this mask. Only 0x00-0x08 exist; ALL_AWAY hours/days data byte is ignored on decode (value 100).
+  uint16_t namedCommandRespondMask = 0;   // Can-respond mask (Gary, Dec 11, 2026): bit N = app declares it responds to named command N (library registers all 9 decoders itself; mask gates decode). Zero = declare none; configurator hard-gates following by this mask. Only 0x00-0x08 exist; ALL_AWAY hours/days data byte is ignored on decode (value 100).
 };
 extern WHAT_Identity gblIdentity;   // (Library conversion, Dec 9, 2026: declared extern - defined once in WHAT.cpp.)
 
@@ -1004,7 +1009,7 @@ void WHAT_SetIdentityPanel(const char *_whoami,
                            uint8_t _triac, uint8_t _pwm, uint8_t _disp);
 void WHAT_SetNamedCommandSupport(uint16_t _respondMask);
 // Directed WHOAMI ask (Gary, Dec 23, 2026): an app that shows other
-// units (display tiles) asks a linked unit its name instead of
+// units (display tiles) asks a followed source unit its name instead of
 // showing a bare address. Directed/config class, one unit at a
 // time; the reply arrives through the registered routine with the
 // source address and name (max 24 chars + 0). Asking is the app's
@@ -1080,7 +1085,7 @@ struct WHAT_NamedSupport
 // own configurable settings; the library answers FA definition asks,
 // accepts FB directed sets (default-deny: undeclared id = unknown),
 // replies current values, and broadcasts numeric FB01 value changes
-// as a bindable stream (link entry stream-command FB01, channel =
+// as a followable source stream (link entry stream-command FB01, channel =
 // id; text settings have no FB01 stream). Declare before use
 // (setup() is the convention; order vs WHAT_begin() is not checked);
 // name/choice pointers must outlive the program (string literals).
