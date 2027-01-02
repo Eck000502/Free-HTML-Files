@@ -1,277 +1,339 @@
 # WHAT Configurator — PC side
 
-Lives under the WHAT_C6_SerialBridge example so it ships with the WHAT library. Shortcuts at the repository root and WHAT-auto-addressing root point to `dist\WHAT_Configurator.exe` after building.
+The computer window into a WHAT network. It lives under the
+WHAT_C6_SerialBridge example so it ships with the WHAT library.
+Shortcuts at the repository root and the WHAT-auto-addressing root
+point to `dist\WHAT_Configurator.exe` after building (see below).
 
-**Vocabulary (Gary, Jan 2, 2027): Information has a source and followers. Configuration has a destination.** The page therefore shows **Sources** (what a device announces) and **Followers** (endpoints that choose a source to follow), and the bridge's software announcements are **Virtual Sources**. "Destination" is reserved for directed configuration and the literal frame-destination field; broadcast information has followers, not a destination. Stored keys (`whatVirtualOutputs`, the `outputs` key in `what_config.json`, the `/virtual` request's `vo` key) keep their old names for compatibility.
+**Vocabulary (Gary, Jan 2, 2027): "Information has a source and followers. Configuration has a destination."** The page therefore
+shows **Sources** (what a device announces) and **Followers**
+(endpoints that choose a source to follow), and the bridge host's
+software announcements are **Virtual Sources**. "Destination" is
+reserved for directed configuration and the literal frame-destination
+field; broadcast information has followers, not a destination.
 
-## Summary
+Inputs and outputs still identify hardware — that is traditional,
+and the page keeps those names where they mean a pin or a physical
+ability (Analog Input, Digital Input, FET Low, and so on). They just
+have a more ambiguous meaning on the air: a switch pin is an input
+to its device, but what it broadcasts is a source stream; a FET is
+an output, but what it broadcasts is its actual state for followers
+to watch. "Monitor" wording is fine and stays where it is.
 
-The computer interface for a WHAT network, in three dumb pieces:
+Stored names from before the vocabulary pass are kept for
+compatibility: the `whatVirtualOutputs` and `whatVirtualButtons`
+browser keys, the `outputs` key in `what_config.json`, and the
+`/virtual` request's `vo` key (the host also accepts `vs`). Renaming
+those would orphan saved configuration for no user benefit.
 
-1. **The bridge unit** (the `WHAT_SerialBridge` sketch one folder up): a
-   WHAT node whose app does nothing but print every network frame it
-   hears to its USB serial port as a `TAP` line, and transmit raw WHAT
-   messages the PC hands it on `SEND` lines. No features live in the
-   unit — by design.
-2. **`bridge_server.py`** (this folder): a single-file Python host that
-   owns the unit's COM port on the basement PC, serves the page to the
-   whole home network, streams the unit's lines to every open page, and
-   passes sends back down the cable. Its dependencies are pyserial and segno (for QR codes);
-   everything else is the Python standard library (HTTP via
-   `http.server`, live feed via Server-Sent Events — no websocket
-   library).
-3. **`WHAT_Configurator.html`** (this folder): the page. This is where the
-   features live now — the census, the identity decode, rename, and
-   link-table reading/writing that used to be the Nano tester app's
-   serial commands (C / N / RESIGN / S / H, removed from the firmware
-   Dec 5, 2026). The page composes the same base messages the tester
-   composed and sends them through the pipe.
+## The three pieces
+
+1. **The bridge unit** — the `WHAT_C6_SerialBridge` sketch one folder
+   up, running on an ESP32-C6. It joins the network as a window: a
+   leaf that never founds a network, never offers a child address,
+   and whose button never allows a join or arms a replacement
+   (never-parent + never-allow traits). A real member's button press
+   lets it join, like any preemie. Once on the network it does three
+   things: prints every frame that passes its PAN filter to USB
+   serial as a `TAP` line, transmits raw WHAT messages the PC hands
+   it on `SEND` lines, and signs clear-lost-child requests in
+   firmware on `CLEARLOST` lines (the security key never leaves the
+   unit). It has no follower endpoints of its own — link entries
+   written to it are refused — and the network runs fine with the PC
+   off. The window is never a master.
+2. **`bridge_server.py`** — a single-file Python host that owns the
+   unit's serial port, serves the page on the home network, streams
+   the unit's lines to every open page (Server-Sent Events), and
+   passes sends back down the cable. It also owns the shared page
+   configuration (`what_config.json`, beside the script or exe, never
+   inside the exe bundle) and runs the Virtual Sources, so every
+   browser — desktop, phone — sees the same buttons and state.
+   Dependencies: pyserial (required) and segno (optional, QR codes
+   only); everything else is the Python standard library.
+3. **`WHAT_Configurator.html`** — the page. Census, device identity,
+   rename, Sources/Followers, link editing, defined settings,
+   alerts, Virtual Buttons, the replacement guide, raw send, and the
+   traffic log all live here. The page composes WHAT messages and
+   sends them through the pipe; the footer shows the page build
+   (`PAGE_BUILD`, YYMMDD##) so a stale page is recognizable.
 
 ```
 WHAT network ~~~~radio~~~~ bridge unit --USB serial--> bridge_server.py --HTTP--> any browser in the house
               <~~~radio~~~~            <--SEND lines--                    <--POST /send--
 ```
 
-The unit is a window, never a master: it originates nothing, filters
-nothing in the base, and the network runs fine with the PC off.
-
-## Run it
+## Run it with Python
 
 ```
 pip install pyserial segno
-python bridge_server.py --port COM5
+python bridge_server.py --port COM7
 ```
 
-- `--port` — the bridge unit's serial port (e.g. `COM5` on Windows,
+Options, from the host's own argument parser:
+
+- `--port` — the bridge unit's serial port (`COM7` on Windows,
   `/dev/ttyUSB0` on Linux). Default: the first serial port found.
-- `--baud` — default 115200 (Gary's standing rule for all projects).
-- `--http-port` — default 8420. `--host` — default `0.0.0.0`, i.e. the
-  page is reachable from other devices on the home network at
-  `http://<basement-pc-address>:8420/`. The server prints both the
-  localhost and LAN URLs at startup, plus a QR code for the LAN URL
-  that a phone camera can scan. The page also has a Show QR code
-  button for handing the address to another device.
-- If pyserial is missing, the server prints the pip instruction and
-  exits. If segno is missing, the page still serves but QR generation
-  is unavailable. If the serial port can't be opened (unit unplugged), the page
-  still serves, marked "not connected" — plug the unit in and restart.
+- `--baud` — default 115200.
+- `--host` — default `0.0.0.0`, reachable from the whole home
+  network. `--http-port` — default 8420.
 
-## Run it without Python (executable)
+At startup the host prints the localhost URL, the home-network URL,
+and a QR code for the LAN URL (when segno is installed) that a phone
+camera can scan; the page also has a Show QR code button. If
+pyserial is missing the host prints the pip instruction and exits.
+If segno is missing the page still serves, without QR generation.
+If the unit is unplugged or the port cannot be opened, the page
+still serves marked not connected, and the host keeps retrying the
+same port — plug the unit back in and it reconnects. If the unit
+comes back on a different COM number, restart with `--port`.
 
-On Windows the bridge can be packaged as a single program,
-`WHAT_Configurator.exe`, with the page bundled inside it — after that, no
-Python is needed to run it. (An .exe has to be built on Windows, so
-the build happens once, on the Windows PC itself.)
+There is no password; anyone on the home network can open the page.
+The guard against accidental changes is the **Changes** gate: it
+starts OFF on every page load. Viewing, census, link reading, log
+copying, QR display, pressing a configured Virtual Button, Stop,
+and alert Dismiss work while OFF. Renaming, link/setting/alert
+editing, resolving a lost child, clearing data, raw sends, and
+starting/sending/stepping/playing a Virtual Source require Changes
+ON. Button names and Virtual Source parameters can be edited while
+OFF.
 
-1. Pull this folder to the Windows PC.
-2. Double-click **`build_exe.bat`** (in this folder). It checks for
-   Python, installs the build tools (PyInstaller, pyserial and segno)
-   if they're missing, and builds the program. Python is needed only
-   for this one-time build.
-3. Run **`dist\WHAT_Configurator.exe`**. Copy it anywhere you like first —
-   it's a single self-contained file.
+## Run it as an executable (Windows)
 
-- The .exe takes exactly the same options as the Python version:
-  `WHAT_Configurator.exe --port COM5`, `--http-port 8420`, and so on. With
-  no `--port` it uses the first serial port it finds.
-- It runs in a console window that prints the localhost and LAN URLs
-  and a QR code for the LAN URL, same as the Python version. To stop it, close the window (or
-  Ctrl+C).
-- The first time it runs, Windows Firewall may ask whether to allow
-  it on your home network — say yes (private network). That one
-  allowance is what lets your phone and other devices open the page;
-  without it the page only works on the PC itself.
-- There is no password. To prevent accidental changes, the page starts
-  with **Changes: OFF** on every load. Viewing, census, link reading,
-  log copying and QR display work while OFF; renaming, link editing,
-  clearing data and raw sends require pressing the change-enable
-  button first.
-- Packaging was proven on Linux (a one-file build of the same script
-  served the bundled page correctly); the Windows .exe is built by
-  the same PyInstaller command in `build_exe.bat`, with the Windows
-  data-file separator.
+`build_exe.bat` in this folder packages `bridge_server.py` and the
+page into one program, `dist\WHAT_Configurator.exe`, that needs no
+Python to run:
 
-## Hand-testing the unit from a terminal
+1. Pull the repository.
+2. Close any running `WHAT_Configurator.exe`.
+3. Run **`build_exe.bat`**. It checks for Python (needed only for
+   the build, with "Add python.exe to PATH" ticked), installs
+   PyInstaller, pyserial, and segno, and builds the exe.
+4. Run **`dist\WHAT_Configurator.exe`**, then reload the page and
+   check the footer page build matches the pulled
+   `WHAT_Configurator.html`.
 
-Open the unit's port in CoolTerm (or any terminal) at 115200, press
-Enter on an empty line (nothing should happen), then:
+The page is **bundled inside the exe at build time**. Pulling a
+newer `WHAT_Configurator.html` beside the exe changes nothing the
+exe serves — after any page change, close the exe, rerun
+`build_exe.bat`, run the fresh exe, and reload. Restarting the host
+stops Virtual Source broadcasts and drops the serial connection;
+the bridge unit reconnects on the same port. `what_config.json`
+lives beside the exe, outside the bundle, so shared buttons and
+Virtual Sources survive rebuilds — if you copy the exe somewhere
+else, its configuration file is created beside the copy.
 
-```
-SEND FFFF 05 04 F0 34 03
-```
+The exe takes the same options as the Python version
+(`WHAT_Configurator.exe --port COM7`, `--http-port 8420`, and so
+on); with no `--port` it uses the first serial port found. It runs
+in a console window printing the URLs and QR code; close the window
+or Ctrl+C to stop. The first run, Windows Firewall may ask whether
+to allow it on the home network — allow it on the private network,
+or the page will only work on the PC itself.
 
-That is a broadcast GET_IDENTITY — every member answers, and each
-answer comes back as a TAP line. A directed rename of node 1001:
+## What the page does
 
-```
-SEND 1001 0C 0B F0 3A 4B 69 74 63 68 65 6E 00
-```
+**Main** — configured Virtual Buttons (only configured ones show;
+pressing one drives its bridge-owned Virtual Source, and works with
+Changes OFF), the device list built purely by listening (address,
+name when known, last heard; a device quiet for 30 s goes grey),
+**Census** (broadcasts GET_IDENTITY selector 3 — abilities plus
+whoami — and every member answers), and **Clear page data** (wipes
+the list, the traffic log, and the host's replay memory so no
+ghosts return on reload).
 
-("Kitchen" + the terminating 0; total length 0x0C = 12 bytes.)
-A malformed line — bad hex, or length bytes that disagree with the
-byte count — is answered with a single `ERR` and nothing is
-transmitted. Lines that don't start with SEND are ignored silently.
+**Settings** — the Changes gate explained, Virtual Button
+configuration (16 buttons; name and configured state are
+bridge-shared in `what_config.json`, with a local browser copy), and
+the **Virtual Sources**: software announcements broadcast from the
+bridge address at a set rate, or stepped, or played through a list
+of states with dwell and loop. Families: Color Light, PWM percent,
+Digital Input, Light, FET Low, Triac, and Named command, each on a
+channel 1–254. Make a follower follow one in Add Link (source:
+Virtual Source — bridge), then start it and watch the follower
+follow; parents with children repeat it across hops, so it doubles
+as the range/relay test instrument. Broadcasts survive page reload;
+they stop on Stop, Changes OFF, or host restart. Parameters persist
+in the shared config; starting/sending/stepping/playing need
+Changes ON, Stop always works.
+
+**Device page** (click a device) — address, abilities decoded to
+text (a count of 15 means 15 or more), software version, parent,
+and who it is looking for, with a **Resolve** action for a lost
+child slot (signed clear; press the parent unit's network button
+within 30 seconds when prompted). **Rename** (up to 24 characters,
+stored in the device's own EEPROM) and **Erase name** (back to the
+factory name) are directed configuration. Below: **Sources**, what
+this device announces, including actual-state streams ("FET Low
+actual", "PWM actual") — the truth a tile light should follow;
+**Followers**, the endpoints you click to choose their source, with
+tile alert thresholds and tile Mode/Step/Name/Line 2/Value/Unit
+grouped with each tile; and **Defined Settings**, knobs the device
+app itself declares over FA/FB (toggle / step / choice / text),
+rendered generically from the device's own definitions — no
+app-specific page code. A numeric setting's value is also broadcast
+(FB01), so a follower can follow a setting itself.
+
+**Follower page** — what this follower currently follows, read back
+from the device's link table. **Add Link** offers source candidates
+grouped by device name (Expand a device, then Follow / Follow
+Inverted / Follow Color; REMOVE deletes the entry from this
+follower). Heard streams are marked heard; declared-but-not-heard
+sources are still followable, and a 15+ ability takes a typed
+channel 16–254. **Add Command** binds a named command (Good
+Morning, Goodnight, I'm Leaving, …) with Turn On / Turn Off / a
+percent stored in the link entry — the command itself carries no
+value, and its state latches.
+
+**Traffic** — Census and Clear again, the **Replacement Guide**
+(walks a lost-unit replacement one verified step at a time,
+watching the network confirm each step), **Send** (raw frame
+destination plus payload hex, length bytes checked in the page, the
+host, and the unit), and the **raw traffic log**: every line from
+the unit, newest last, capped at 300 lines, with Copy log and a
+Hide data messages filter (system/MAC only). The page's own sends
+appear as `>> SEND …` lines. On connect the host replays the last
+200 serial lines, so a fresh page shows recent traffic and the
+devices it names.
+
+**HELP** — contextual help that follows the view you are in: a
+quick summary, with a deeper explanation that expands in place,
+including the tile two-halves recipe (button is a source, light is
+a follower, each needs its own link entry) and the PWM +/− pair
+recipe.
 
 ## Serial protocol v1 (unit ↔ PC, text lines at 115200)
 
-**Unit → PC** — one line per tapped frame that passes the bridge app's
-PAN filter (the unit's own PAN, the broadcast PAN, or everything while
-the unit has no PAN yet):
+**Unit → PC** — one line per tapped frame that passes the bridge
+app's PAN filter (the unit's own PAN, the broadcast PAN, or
+everything while the unit has no PAN yet):
 
 ```
 TAP <src4> <dst4> <pan4> <rssi>: <payload hex bytes>
 ```
 
-Addresses and PAN are 4 hex digits, zero-padded; RSSI is the radio's
-value in decimal; the payload is verbatim, its own length byte first.
+Addresses and PAN are 4 hex digits, zero-padded; RSSI is the
+radio's value in decimal; the payload is verbatim, its own length
+byte first. Other lines (boot banner, status, `ERR`) are for humans;
+the page parses TAP lines.
 
 **PC → Unit:**
 
 ```
 SEND <dst4> <payload hex bytes>
+CLEARLOST <parent4> <child4>
 ```
 
-`dst4` is the literal frame destination (FFFF = broadcast information, which has followers, not a destination; a specific address is for directed configuration). The payload is the
-complete WHAT message exactly as on the wire (formats below).
+`dst4` is the literal frame destination: `FFFF` is broadcast
+information, which has followers, not a destination; a specific
+address is directed configuration. It rides outside the payload
+because directed-only messages (rename, link-table write) are
+refused by their handlers unless the frame is addressed to the
+receiving node — a payload-only line could never rename a node or
+write its link table. The payload stays byte-for-byte the on-wire
+message. A malformed SEND (bad hex, length bytes disagreeing with
+the byte count) is answered with a single `ERR` and nothing is
+transmitted; lines that are not SEND/CLEARLOST are ignored silently,
+except the terminal keys `a` (abandon the bridge unit itself) and
+`h` (help) for a human at a terminal while the host is not holding
+the port. There is no replace key: a bridge is a window, never a
+replacement. BOOT on the unit prints one status line; holding BOOT
+while powering up is C6 download mode, not the sketch.
 
-> **Protocol decision, flagged:** the destination rides in the SEND
-> line, outside the payload. It has to: SET_WHOAMI_03 and
-> SET_LINK_ENTRY_03 are directed-only — their base handlers refuse any
-> frame not addressed to the receiving node (`Rx_SET_WHOAMI_03`,
-> `Rx_SET_LINK_ENTRY_03` in z_WHAT.ino) — so a payload-only line could
-> never rename a node or write its link table. The payload itself stays
-> byte-for-byte the on-wire message.
+Hand-testing from a terminal at 115200 (host stopped, so the port
+is free):
 
-## WHAT wire formats (as implemented here)
+```
+SEND FFFF 05 04 F2 34 03
+```
 
-Every WHAT message payload has the same 4-byte head (WHAT_TxStart,
-z_WHAT.ino):
+Broadcast GET_IDENTITY selector 3 — every member answers, each
+answer a TAP line. A directed rename of node 1001 to "Kitchen":
 
-| Byte | Meaning |
-|---|---|
-| 0 | Total payload length, counting this byte (max 28 — NUM_PAYLOAD_BYTES) |
-| 1 | Block length = total − 1 |
-| 2–3 | Message ID, high byte first |
-| 4… | Data |
+```
+SEND 1001 0C 0B F2 3A 4B 69 74 63 68 65 6E 00
+```
 
-### Identity (z_WHAT_Command.h; handlers in z_WHAT.ino)
+(name bytes plus terminating 0; total length 0x0C = 12 bytes.)
 
-- **GET_IDENTITY_03** `0xF034`, total 5: data = `[selector]` —
-  1 = abilities, 2 = whoami, 3 = both (the receiver masks it with
-  0x03). Directed asks one node; broadcast asks every member, replies
-  paced with an address-keyed stagger. A preemie never answers.
-- **REPLY_ABILITIES_03** `0xF036`, total 28: 24 data bytes —
-  `[0..3]` software version as 4 BCD bytes (the node's
-  WHAT_SOFTWARE_VERSION, YYMMDD## — the bytes read as hex digits, e.g.
-  `26 12 05 03` = 26120503), `[4..11]` the abilities word (8 bytes,
-  most significant first; one nibble per ability in dictionary order —
-  position 0 is the high nibble of byte 4), `[12..13]` parent address,
-  high byte first, `[14..23]` spare, zero.
-- **REPLY_WHOAMI_03** `0xF038`, total 5 + name length: data = the
-  node's name bytes + a terminating 0.
-- **SET_WHOAMI_03** `0xF03A`, total 5 + name length: data = name bytes
-  + a terminating 0. **Directed only** — a broadcast rename is refused.
-  Names are capped at 24 characters; a name with no 0 inside 25 bytes
-  is refused whole. An empty name (just the 0) erases the node's EEPROM
-  name, back to its factory name. The node stores the name in EEPROM
-  and answers with REPLY_WHOAMI_03.
+## Wire format, as much as this page composes
 
-**Ability dictionary** (z_WHAT_Command.h, append-only — the nibble's
-value is the count of that ability on the node, saturating at 15):
+A WHAT message is one or more blocks. Each block is
+`[total length][command…][data…]`, where the length counts itself
+and the command suffix in the library header is that same total
+(`SET_LINK_ENTRY_0C` is a 12-byte block). A command byte above
+`0xEF` means another command byte follows, so configuration commands
+are two bytes (`F2 61`) while information families are one. The
+families the page labels and follows:
 
-| Pos | Ability | Pos | Ability |
-|---|---|---|---|
-| 0 | TMPTR | 6 | FET_LOW |
-| 1 | AI | 7 | FET_HI |
-| 2 | DI | 8 | TRIAC |
-| 3 | DO | 9 | PWM |
-| 4 | LED | 10 | DISP |
-| 5 | RGB | 11–15 | reserved |
+- **7x** physical command, **8x** physical reply, **Ax** virtual
+  command, **Bx** virtual reply. The low nibble is the ability
+  (0 TMPTR, 1 AI, 2 DI, 3 DO, 4 LED, 5 RGB, 6 FET_LOW, 7 FET_HI,
+  8 TRIAC, 9 PWM, A DISP), and a channel byte after the command
+  indexes 1–254 within the family. Inputs are commands — something
+  should act; actual output changes are replies — the follower
+  announcing what it is really doing.
+- **Identity** (`F2` page): GET_IDENTITY `F2 34` with a selector
+  mask (1 abilities, 2 whoami, 3 both); REPLY_ABILITIES `F2 36`
+  (software version, abilities word — one count nibble per ability
+  in the dictionary order above, 15 = 15 or more — parent, named-
+  command mask); REPLY_WHOAMI `F2 38`; SET_WHOAMI `F2 3A`, directed
+  only, empty name erases to factory.
+- **Link table** (`F2` page): SET_LINK_ENTRY `F2 61`, directed only,
+  12 bytes — entry number, endpoint-command, endpoint-index 1–254,
+  source address low byte first, stream command low byte first,
+  channel, flags. A source of `FFFF` clears the entry. The endpoint
+  pair names the follower (tile = `AA`/index, FET_LOW 3 = `76`/3,
+  aura RGB 1 = `75`/1); the source/stream/channel name what it
+  follows. GET_LINK_ENTRY `F2 62` takes an entry number or `FF` for
+  all; REPLY_LINK_ENTRY `F2 63` answers one packet per entry in
+  SET's layout, ending with an entry-`FF` marker carrying the
+  entries in use and the table capacity. Table size is the app's
+  choice, capped at 32 entries in the library; the page reads the
+  real capacity from that marker. There is no reply to a SET — the
+  page reads the entry back to confirm.
+- **Defined settings** (`FA`/`FB` pages): definition ask/replies
+  `FA 01`–`FA 04`, value set/get/reply `FB 01`–`FB 03`, text
+  set/reply `FB 04`/`FB 05`. Ask, set, and get are directed
+  configuration; the `FB 01` value broadcast is information a
+  follower can follow.
 
-### Link table (per-follower entries; handlers in the WHAT library)
-
-Table size is 16 entries (WHAT_MAX_LINK_ENTRIES); this hardware has 3
-FET follower endpoints (NUM_OUTPUTS, a legacy library name).
-
-- **GET_LINK_ENTRY_03** `0xF062`, total 5: data = `[selector]` — an
-  entry number, or `0xFF` for all. Directed: that unit answers (a
-  single-entry ask gets the entry even if blank — the blank is the
-  answer). Broadcast: only units that have entries answer, paced with
-  jitter + 40 ms spacing.
-- **REPLY_LINK_ENTRY_03** `0xF063`, total 12, one packet per entry,
-  directed back to the asker, in SET's layout. Entry `0xFF` = end of
-  that unit's list (its other fields are blank: endpoint FF, source
-  FFFF, command FFFF, channel FF, flags FF).
-- **SET_LINK_ENTRY_03** `0xF061`, total 12, **directed only**. Data:
-
-  | Byte | Field |
-  |---|---|
-  | 4 | entry number (0–15) |
-  | 5 | follower endpoint |
-  | 6–7 | source address, **low byte first** |
-  | 8–9 | command (message ID), **low byte first** |
-  | 10 | channel |
-  | 11 | flags |
-
-  A source of `0xFFFF` clears the entry. Otherwise a follower endpoint ≥ the
-  node's NUM_OUTPUTS is refused. The write persists to EEPROM in the
-  handler. There is no reply to a SET — read the entry back with GET to
-  confirm.
-
-Note the byte-order split, straight from the base code: message IDs in
-the 4-byte head are high byte first; the source and command fields
-inside a link entry are low byte first (`Rx_SET_LINK_ENTRY_03` reads
-`payload[i] + payload[i+1] * 0x100`).
-
-## What the page does
-
-- **Node list** — every source address heard in TAP traffic, with last
-  heard time, last RSSI, and a message count. Built purely by
-  listening. The Census button broadcasts GET_IDENTITY selector 3.
-- **Node page** (click an address) — "Ask who it is" sends a directed
-  GET_IDENTITY selector 3 and displays the replies: WHOAMI name,
-  abilities decoded to text (e.g. `3× AI`), software version, parent.
-  Rename (≤24 chars) and Erase-name buttons send directed SET_WHOAMI.
-- **Links** — "Get links" sends GET_LINK_ENTRY (all) and renders the
-  REPLY_LINK_ENTRY packets as a table until the end-of-list marker.
-  Each row has a Clear button (a SET with source FFFF). The form below
-  composes a SET_LINK_ENTRY for any entry/follower/source/command/
-  channel/flags.
-- **Raw send** — frame destination + payload hex, with the length bytes
-  checked in the page before sending (the server and the unit check
-  them again).
-- **Raw traffic log** — every line from the unit (TAP lines, ERR,
-  boot banners), newest last, capped at 300 lines; the page's own
-  sends appear as blue `>> SEND …` lines. The server also replays the
-  last 200 lines to a page when it connects, so a freshly opened page
-  shows recent traffic and the nodes it names.
+The full command dictionary is `WHAT_Command.h` in the library;
+this page composes the same messages and decodes the same replies,
+it does not define its own dialect.
 
 ## HTTP endpoints (bridge_server.py)
 
 | Endpoint | Meaning |
 |---|---|
-| `GET /` | This page. |
-| `GET /events` | Server-Sent Events stream: one `data:` event per serial line. |
-| `GET /status` | JSON: unit connected?, port, baud, browser count. |
-| `POST /send` | JSON `{"dst": "1001", "payload": "05 04 F0 34 03"}` → writes the SEND line. 400 on a malformed message, 503 when no unit is connected. |
+| `GET /` (also `/WHAT_Configurator.html`, `/WHAT_Bridge.html`) | The page. |
+| `GET /events` | Server-Sent Events: one `data:` event per serial line, last 200 replayed on connect. |
+| `GET /status` | JSON: host version, unit connected?, port, baud, browser count. |
+| `GET /connect-info` | JSON: page name, LAN URL, QR available? |
+| `GET /qr.svg` | QR code for the LAN URL as SVG; 503 when segno or the LAN address is unavailable. |
+| `GET /config` | The shared `what_config.json` (`{}` when none saved yet). |
+| `POST /config` | Replace the shared config (validated as JSON before storing). |
+| `GET /virtual-state` | JSON: which Virtual Sources are running, by index and mode. |
+| `POST /virtual` | Start/stop a Virtual Source: `{"idx": n, "action": "stop"}` or `{"idx": n, "mode": "rate"\|"list", "vo": {...}}` (`vs` also accepted). |
+| `POST /clear` | Forget the host's replay history. |
+| `POST /send` | `{"dst": "1001", "payload": "05 04 F2 34 03"}` writes a SEND line; `{"line": "CLEARLOST pppp cccc"}` is the only raw-line shape forwarded. 400 on malformed, 503 with no unit connected. |
 
-## Unverified — read before trusting
+## Honest limits
 
-- **Nothing in this PC chain has run against real WHAT hardware yet.**
-  The page's decoders are written from the base code. The identity
-  decode (offsets, BCD version, abilities nibble order, parent) mirrors
-  the old tester app's decoders, which *were* bench-verified on
-  Dec 3, 2026 — the link decode follows `Rx_SET_LINK_ENTRY_03` /
-  `Tx_REPLY_LINK_ENTRY_03` directly and has not been bench-checked.
-  First bench pass: pull, flash the bridge unit, run the server, press
-  Census, and compare one node's page against its tester-era census.
-- The TAP line format follows the serial protocol as specified Dec 5,
-  2026; it is *not* identical to the earlier tap proof print (which
-  carried `src`/`dst`/`pan` labels). The firmware, this server, and
-  this page all speak the format above; a terminal log from the older
-  proof build will not parse here.
-- RSSI is the radio's raw value, printed decimal by the unit and shown
-  as-is — same convention as the bench monitors.
-- What a link entry's (command, channel) pair *does* is decided by the
-  base's link dispatch on the node, not by this page. The page edits
-  the table; it does not promise behavior.
+- The bridge unit must join the network before the page sees
+  anything beyond its own traffic: a member's button press allows
+  it in. Until then the census is empty, correctly.
+- The page's picture is built by listening. A device that has not
+  been heard since Clear, or whose replies were dropped on a busy
+  USB link (the unit drops prints rather than stall), is absent or
+  stale until heard again. Census is the remedy.
+- No password and a LAN-wide bind by default: treat the page as
+  trusted-home-network only. The Changes gate is accident
+  protection, not security.
+- A Virtual Source is only as present as the bridge host: host
+  restart, Changes OFF, or Stop ends the broadcast, and followers
+  hold their last followed value until something else announces.
+- This README describes the code as of configurator page build
+  27010202 and bridge_server 27010201 (Jan 2, 2027). That build was
+  compile-checked and byte-verified when pushed, not yet
+  bench-proven; the footer page build is the check that the page
+  you are looking at is the page this describes.
