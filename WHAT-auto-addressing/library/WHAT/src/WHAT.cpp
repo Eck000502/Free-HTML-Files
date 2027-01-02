@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary in comments/narration; behavior/wire/storage unchanged. Prior Jan 1, 2027 (Gary): device traits (never-parent/never-allow) replace scattered _bridgeWindowMode gates, replacement press-to-engage gated, leaves retransmit broadcast (dedupe + address-mixed 0-16 ms delay; search/offer/birth exclusions, directed subtree gate unchanged), library abandon gesture helper. Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 27010202   // Jan 2, 2027 second audit pass: source-named link APIs with legacy wrappers. Prior Jan 2, 2027 (Gary): source/follower vocabulary in comments/narration; behavior/wire/storage unchanged. Prior Jan 1, 2027 (Gary): device traits (never-parent/never-allow) replace scattered _bridgeWindowMode gates, replacement press-to-engage gated, leaves retransmit broadcast (dedupe + address-mixed 0-16 ms delay; search/offer/birth exclusions, directed subtree gate unchanged), library abandon gesture helper. Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -612,8 +612,8 @@ static void __attribute__((noinline)) _LinkLoadEEPROM(void)
     // 2026 endpoint-command ruling). The old endpoint byte cannot name
     // an endpoint-command without guessing the app's meaning - 0x03 was
     // both primary follower 3 and RGB 1 - so the honest move is blank +
-    // configurator rebind. Identity/whoami/counter/security unmoved.
-    Serial.println(F("LinkTbl: old-format table cleared stale (endpoint-command ruling) - rebind"));
+    // configurator re-follow. Identity/whoami/counter/security unmoved.
+    Serial.println(F("LinkTbl: old-format table cleared stale (endpoint-command ruling) - re-follow"));
     _persist = true;
   }
   else { Serial.println(F("LinkTbl: no stored table - loaded blank")); _persist = true; }
@@ -653,9 +653,9 @@ uint8_t WHAT_LinkFirstBlankEntry(void)
   return 0xFF;
 }
 bool WHAT_LinkHasBlankEntry(void) { return WHAT_LinkFirstBlankEntry() != 0xFF; }
-bool WHAT_LinkPeerLinked(uint16_t _peer)
+bool WHAT_LinkFollowsSource(uint16_t _source)
 {
-  for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source == _peer) return true;
+  for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source == _source) return true;
   return false;
 }
 static bool _LinkAddNow(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint8_t _flags)
@@ -679,11 +679,11 @@ static bool _LinkRemoveNow(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
   }
   return _removed;
 }
-static bool _LinkClearPeerNow(uint16_t _peer)
+static bool _LinkClearSourceNow(uint16_t _source)
 {
   bool _removed = false;
   for (uint8_t _i = 0; _i < _linkCount; _i++)
-    if (_linkEntries[_i].source == _peer) { _LinkBlank(_linkEntries[_i]); _removed = true; }
+    if (_linkEntries[_i].source == _source) { _LinkBlank(_linkEntries[_i]); _removed = true; }
   return _removed;
 }
 // Callback reentrancy: mutations during a scan queue until it ends.
@@ -699,7 +699,7 @@ static bool _LinkMutate(uint8_t _op, uint8_t _endpointCommand, uint8_t _endpoint
   if (_linkScanning) return _LinkDefer(_op, _endpointCommand, _endpointIndex, _source, _command, _channel, _flags);
   bool _ok = (_op == 1) ? _LinkAddNow(_endpointCommand, _endpointIndex, _source, _command, _channel, _flags)
            : (_op == 2) ? _LinkRemoveNow(_endpointCommand, _endpointIndex, _source, _command, _channel)
-                        : _LinkClearPeerNow(_source);
+                        : _LinkClearSourceNow(_source);
   if (_ok) _LinkStoreEEPROM();
   return _ok;
 }
@@ -707,15 +707,21 @@ bool WHAT_LinkAdd(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _so
 { return _LinkMutate(1, _endpointCommand, _endpointIndex, _source, _command, _channel, _flags); }
 bool WHAT_LinkRemove(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel)
 { return _LinkMutate(2, _endpointCommand, _endpointIndex, _source, _command, _channel, 0); }
-bool WHAT_LinkClearPeer(uint16_t _peer)
-{ return _LinkMutate(3, 0, 0, _peer, 0, 0, 0); }
-bool WHAT_LinkFillFromPeer(uint16_t _peer)
+bool WHAT_LinkClearSource(uint16_t _source)
+{ return _LinkMutate(3, 0, 0, _source, 0, 0, 0); }
+bool WHAT_LinkFillFromSource(uint16_t _source)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(CMD_PHYS_FET_LOW_04, _o + 1, _peer, CMD_PHYS_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary bank = CMD_PHYS_FET_LOW_04 index 1..NUM_OUTPUTS (Gary, Dec 28, 2026 endpoint-command ruling).
+    _ok = WHAT_LinkAdd(CMD_PHYS_FET_LOW_04, _o + 1, _source, CMD_PHYS_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // Primary bank = CMD_PHYS_FET_LOW_04 index 1..NUM_OUTPUTS (Gary, Dec 28, 2026 endpoint-command ruling).
   return _ok;
 }
+bool WHAT_LinkPeerLinked(uint16_t _source)   // Legacy name wrapper.
+{ return WHAT_LinkFollowsSource(_source); }
+bool WHAT_LinkClearPeer(uint16_t _source)   // Legacy name wrapper.
+{ return WHAT_LinkClearSource(_source); }
+bool WHAT_LinkFillFromPeer(uint16_t _source)   // Legacy name wrapper.
+{ return WHAT_LinkFillFromSource(_source); }
 // TOC Link match callback
 // Scan ENTIRE table, last change wins. Value uint16_t (RGB565 color,
 // percent, tmptr 1degC fine). Toggle flag delivers TARGET state.
@@ -803,7 +809,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     _LinkDeferred& _q = _linkDeferred[_d];
     bool _changed = (_q.op == 1) ? _LinkAddNow(_q.endpointCommand, _q.endpointIndex, _q.source, _q.command, _q.channel, _q.flags)
                   : (_q.op == 2) ? _LinkRemoveNow(_q.endpointCommand, _q.endpointIndex, _q.source, _q.command, _q.channel)
-                                 : _LinkClearPeerNow(_q.source);
+                                 : _LinkClearSourceNow(_q.source);
     _persist = _changed || _persist;
   }
   _linkDeferredCount = 0;
@@ -1073,7 +1079,7 @@ static void Rx_FORGET_ADDRESS_03(WHAT_Packet _pkt, uint8_t _index)
 {
   // Abandon purges network-wide. Loss/replacement never sends this.
   uint16_t _forgotten = _pkt.payload[_index + 3] | (_pkt.payload[_index + 4] << 8); // Two-byte MID: data starts _index+3.
-  if (_forgotten != mySourceAddress) WHAT_LinkClearPeer(_forgotten);
+  if (_forgotten != mySourceAddress) WHAT_LinkClearSource(_forgotten);
 }
 static void Rx_SET_LINK_ENTRY_0C(WHAT_Packet _pkt, uint8_t _index)
 {
@@ -2459,7 +2465,7 @@ void Rx_ABANDON_ADDRESS_03(WHAT_Packet _pkt,uint8_t _index){
  uint32_t proof=WHAT_PayloadGet32(_pkt.payload,_index+7);
  WHAT_SecurityNoteEpoch(ep);
  if(!WHAT_SecuritySignedValid(ep,proof,oldA,0xABAD0001UL))return;
- if(oldA!=mySourceAddress)WHAT_LinkClearPeer(oldA);
+ if(oldA!=mySourceAddress)WHAT_LinkClearSource(oldA);
  Serial.print(F("signed abandon-address ")); Serial.println(oldA,HEX);
 }
 void Rx_PRIVATE_READDRESS_03(WHAT_Packet _pkt,uint8_t _index){
@@ -3525,7 +3531,7 @@ void Tx_SET_WHOAMI_03 (uint16_t _destination, const char *_name)
 
 // (Experiment Dec 12, 2026: WHAT_LinkFirstBlankEntry,
 // WHAT_LinkClearPeer, and WHAT_LinkDispatch moved to the app as
-// App_LinkFirstBlankEntry / App_LinkClearPeer / App_LinkDispatch.)
+// App_LinkFirstBlankEntry / App_LinkClearSource / App_LinkDispatch.)
 //void WHAT_SHOW_ALL_USED_EEPROM (void)
 //{
 //  #ifdef EEPROM_WHAT_SHOW_VALUES
@@ -6676,7 +6682,7 @@ void Rx_ABANDON_CHILD_05 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
      // own broadcast below cannot reach my own table. Then tell the
      // whole network. (Abandon only: a lost declaration never sends
      // this - see FORGET_ADDRESS_03 in z_WHAT_Command.h.)
-     WHAT_LinkClearPeer(_WHAT_Rx_Packet.sourceaddress);
+     WHAT_LinkClearSource(_WHAT_Rx_Packet.sourceaddress);
      if (_appForgetRoutine != NULL) _appForgetRoutine(_WHAT_Rx_Packet.sourceaddress);
      Tx_FORGET_ADDRESS_03(_WHAT_Rx_Packet.sourceaddress);
    }
