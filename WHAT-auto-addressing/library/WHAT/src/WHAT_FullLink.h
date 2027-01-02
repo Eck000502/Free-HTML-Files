@@ -1,6 +1,6 @@
 #ifndef __WHAT_FULLLINK_h
 #define __WHAT_FULLLINK_h
-#define WHAT_FULLLINK_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only. Prior: experiment copy, header renamed for distinct library identity; ritual unchanged.
+#define WHAT_FULLLINK_VERSION 27010202   // Jan 2, 2027 second audit pass: source-named link APIs with legacy wrappers. Prior Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only. Prior: experiment copy, header renamed for distinct library identity; ritual unchanged.
 
 // ***************************
 // TableOfContents:
@@ -49,13 +49,15 @@ in Arduino, a file's presence in the folder IS the include switch.
 The pairing story, for two small devices with no display (WHAT_Remote
 hardware: 3 physical inputs, 3 physical outputs): HOLD the network button on one, press
 the network button on the second, and instantly:
-  Input 1 of Device 1  controls OUTPUT 1 of device 2
-  Input 2 of Device 1  controls OUTPUT 2 of device 2
-  Input 3 of Device 1  controls OUTPUT 3 of device 2
+  OUTPUT 1 of Device 2 follows source channel 1 of Device 1
+  OUTPUT 2 of Device 2 follows source channel 2 of Device 1
+  OUTPUT 3 of Device 2 follows source channel 3 of Device 1
     AND
-  Input 1 of Device 2  controls OUTPUT 1 of device 1
-  Input 2 of Device 2  controls OUTPUT 2 of device 1
-  Input 3 of Device 2  controls OUTPUT 3 of device 1
+  OUTPUT 1 of Device 1 follows source channel 1 of Device 2
+  OUTPUT 2 of Device 1 follows source channel 2 of Device 2
+  OUTPUT 3 of Device 1 follows source channel 3 of Device 2
+Each side broadcasts its sources; each output follows by its own
+entry - nothing is addressed to it.
 The ritual is a SHORTCUT that fills the general table in the base: one
 entry per follower endpoint, all naming the same source peer, channels straight across.
 Consumers can buy 2 boards with NO central controller and be usable at
@@ -77,7 +79,8 @@ through the table itself.
 #define _WHAT_NEW_LINK_HELD_TIME_DELAY  5000  // Time the network button must be held while in NetAlive before initiating a link
 #define _WHAT_NEW_Link_TIME_DELAY 60000 // Only stay in new child mode for 60 seconds if not accepted earlier.
 #define WHAT_LINK_RESULT_MS 5000 // Result-color hold (Gary, Dec 10, 2026): green for a join, red for a removal/reject - 5 seconds, not the shared 60 s join wait.
-#define _WHAT_LINK_INPUT_UPDATE_RATE 50   // minimum milliseconds between message
+#define _WHAT_SOURCE_UPDATE_RATE 50
+#define _WHAT_LINK_INPUT_UPDATE_RATE _WHAT_SOURCE_UPDATE_RATE   // Legacy name alias.   // minimum milliseconds between message
 
 // TOC Link state
 enum WHAT_LINK_State{
@@ -139,18 +142,18 @@ void WHAT_LinkCheck(void);
 // commands, channels, invert/value flags) through WHAT_LinkAdd. On unlink,
 // the app routine removes the pattern it created. Return true when the
 // app wrote/removed its pattern; false lets the library show failure.
-typedef bool (*WHAT_LinkAppRoutine)(uint16_t _peer);
+typedef bool (*WHAT_LinkAppRoutine)(uint16_t _source);
 void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRoutine _removed);
 
 // TOC App link queries
 // EXPERIMENT (Dec 12, 2026): the ritual's two table questions -
-// "does any entry name this peer" (unlink vs link) and "is a blank
+// "does any entry name this source" (unlink vs link) and "is a blank
 // entry available" (may a link start) - are answered by the app,
 // which owns the table. No queries registered = no link can start
-// and no peer counts as linked; the ritual never invents entries.
-typedef bool (*WHAT_LinkAppQuery)(uint16_t _peer);
+// and no source counts as followed; the ritual never invents entries.
+typedef bool (*WHAT_LinkAppQuery)(uint16_t _source);
 typedef bool (*WHAT_LinkAppBlankQuery)(void);
-void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _peerLinked, WHAT_LinkAppBlankQuery _hasBlankEntry);
+void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _followsSource, WHAT_LinkAppBlankQuery _hasBlankEntry);
 
 
 
