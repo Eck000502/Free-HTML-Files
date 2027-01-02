@@ -11,7 +11,7 @@ switches.
 
 Snapshot packaged Jan 2, 2027: app version 27010201
 (`WHAT_TOUCHMINI_VERSION`), against WHAT library 2.0.29
-(`WHAT_SOFTWARE_VERSION` 27010201).
+(`WHAT_SOFTWARE_VERSION` 27010202).
 
 ## Canonical source - read this before editing
 
