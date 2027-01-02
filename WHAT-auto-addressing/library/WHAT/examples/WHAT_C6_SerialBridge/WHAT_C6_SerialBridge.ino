@@ -1,4 +1,4 @@
-#define WHAT_C6_BRIDGE_VERSION 27010101   // Jan 1, 2027 (Gary): bridge window declared as device traits (WHAT_TRAITS_BRIDGE_WINDOW = never-parent + never-allow); abandon sequencer is the library helper. Prior 26123103 Dec 31, 2026: x=replace-ready REMOVED (Gary ruling: bridge is a window, never a replacement); a+Enter=abandon, h+Enter=help only. Prior 26123102 x added then removed same day. Prior 26123101 comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no bindable endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_C6_BRIDGE_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary (Virtual Source); behavior unchanged. Prior Jan 1, 2027 (Gary): bridge window declared as device traits (WHAT_TRAITS_BRIDGE_WINDOW = never-parent + never-allow); abandon sequencer is the library helper. Prior 26123103 Dec 31, 2026: x=replace-ready REMOVED (Gary ruling: bridge is a window, never a replacement); a+Enter=abandon, h+Enter=help only. Prior 26123102 x added then removed same day. Prior 26123101 comment audit only. Prior 26122805   // Dec 28, 2026: endpoint-command ruling (bridge declares RGB 1 = virtual color source A5 via configurator engine; endpoint identity is endpoint-command + index 1-254) - bridge itself has no follower endpoint or defined settings, validator refuses all; configurator FA/FB/link traffic for other nodes rides SEND/TAP. Firmware exceptions: CLEARLOST signing, terminal abandon.   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // PC serial bridge, ported Dec 12, 2026 from the Nano
 // WHAT_SerialBridge (now archived) to ESP32-C6. A PORT, not a rewrite: the
@@ -17,7 +17,7 @@
 // TOC Identity panel
 // IDENTITY PANEL (Dec 1, 2026, Gary's design): this app's WHOAMI name
 // and ability counts. A bridge declares what it is: a window with a
-// network light and nothing else - no inputs, no outputs, no FETs.
+// network light and nothing else - no source or follower endpoints, no FETs.
 // Counts are zero except RGB 1 (the onboard WS2812 network light).
 // Setup_Abilities() hands this panel to the library at runtime.
 #define WHAT_WHOAMI        "WHAT C6 Bridge"   // Factory name, max 24 characters.
@@ -32,7 +32,7 @@
 #define WHAT_COUNT_TRIAC    0
 #define WHAT_COUNT_PWM      0
 #define WHAT_COUNT_DISP     0
-#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Bridge BROADCASTS named commands via configurator Virtual Output; it has no bindable outputs, so it responds to none and Add Command stays grey here (Dec 28, 2026).
+#define WHAT_NAMED_COMMAND_RESPOND_MASK 0   // Bridge BROADCASTS named commands via configurator Virtual Source; it has no follower endpoints, so it responds to none and Add Command stays grey here (Dec 28, 2026).
 
 // ***************************
 // TableOfContents:
@@ -64,7 +64,7 @@
 //   3. It transmits raw WHAT messages the PC hands it on SEND lines.
 // Everything else - census, rename, link editing, decoding replies
 // in human terms - lives on the PC side (the Configurator folder beside this sketch: bridge_server.py hosts
-// the configurator page, owns shared config + Virtual Outputs).
+// the configurator page, owns shared config + Virtual Sources).
 //
 // A BRIDGE IS A WINDOW, NEVER A MASTER (Gary, Dec 9 + Dec 12,
 // 2026; traits Jan 1, 2027): WHAT_TRAITS_BRIDGE_WINDOW
@@ -105,11 +105,12 @@
 //   SET_LINK_ENTRY_0C are directed-only - their library handlers
 //   refuse any frame not addressed to the receiving node - so a
 //   payload-only line could never rename a node or write its link
-//   table. The destination is envelope, not message; the payload
-//   stays byte-for-byte the on-wire message. Information messages
-//   the PC composes still broadcast as information; the receivers'
-//   own link tables decide what to use. The bridge directs nothing
-//   of its own.
+//   table. The frame destination is envelope, not message; the
+//   payload stays byte-for-byte the on-wire message. Information
+//   has a source and followers. Configuration has a destination:
+//   FFFF is broadcast information, each follower's link table
+//   decides what to use; a specific address is directed
+//   configuration. The bridge directs nothing of its own.
 //
 // BUILD SETTINGS (Arduino IDE, esp32 package 3.3.x):
 //   Board: "ESP32C6 Dev Module" - Gary's selection on his Super
@@ -154,7 +155,7 @@ void Setup_Abilities(void)
 // the configurator can GET this node's table like any other. The
 // meaning is deliberately none: the match callback actuates
 // nothing and the validation callback refuses every SET - a
-// window has no outputs to bind. The table therefore stays empty;
+// window has no follower endpoints. The table therefore stays empty;
 // census, rename, and other nodes' link editing ride through the
 // SEND pipe, not through this table. No directed app registry is
 // handed over either: unregistered directed messages are dropped
@@ -165,7 +166,7 @@ bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uin
 {
   (void)_endpointCommand; (void)_endpointIndex;
   (void)_source; (void)_command; (void)_channel; (void)_flags;
-  return false;   // No outputs on a bridge - nothing to bind, any endpoint pair.
+  return false;   // No follower endpoints on a bridge - no link entry is valid, any endpoint pair.
 }
 void App_OnLinkMatch(uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t _source, uint16_t _command, uint8_t _channel, uint16_t _value, uint8_t _flags)
 {
@@ -392,7 +393,7 @@ void Bridge_RunLine(char *_line, bool _overflow)
   _p += 4;
   if (*_p != ' ') { Serial.println(F("ERR")); return; }
   while (*_p == ' ') _p++;
-  // Destination token: exactly 4 hex digits (FFFF = broadcast).
+  // Frame-destination token: exactly 4 hex digits (FFFF = broadcast information; specific = directed configuration).
   uint16_t _dst = 0;
   for (uint8_t _i = 0; _i < 4; _i++)
   {
@@ -422,7 +423,7 @@ void Bridge_RunLine(char *_line, bool _overflow)
   // that disagrees with itself does not go on the air.
   if (_n < 3 || _bytes[0] != _n || _bytes[1] != _n - 1) { Serial.println(F("ERR")); return; }
   // Transmit the payload verbatim, as a data frame from this unit.
-  // The destination is envelope (see the file header); the payload
+  // The frame destination is envelope (see the file header); the payload
   // is byte-for-byte the on-wire message the PC composed.
   WHAT_Packet _pkt;
   _pkt.WHAT_DATA_MESSAGE;
