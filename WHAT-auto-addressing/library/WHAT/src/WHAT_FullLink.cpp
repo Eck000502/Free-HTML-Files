@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only.
+#define WHAT_FULLLINK_INO_VERSION 27010202   // Jan 2, 2027 second audit pass: source-named link APIs with legacy wrappers. Prior Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -17,31 +17,31 @@ void WHAT_SetLinkAppRoutines(WHAT_LinkAppRoutine _established, WHAT_LinkAppRouti
   _appLinkRemoved = _removed;
 }
 // TOC App link queries
-static WHAT_LinkAppQuery _appLinkPeerLinked = NULL;
+static WHAT_LinkAppQuery _appLinkFollowsSource = NULL;
 static WHAT_LinkAppBlankQuery _appLinkHasBlank = NULL;
-void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _peerLinked, WHAT_LinkAppBlankQuery _hasBlankEntry)
+void WHAT_SetLinkAppQueries(WHAT_LinkAppQuery _followsSource, WHAT_LinkAppBlankQuery _hasBlankEntry)
 {
-  _appLinkPeerLinked = _peerLinked;
+  _appLinkFollowsSource = _followsSource;
   _appLinkHasBlank = _hasBlankEntry;
 }
-static bool _AppLinkEstablished(uint16_t _peer)
+static bool _AppLinkEstablished(uint16_t _source)
 {
   // EXPERIMENT (Dec 12, 2026): no legacy fallback fill - the table
   // is the app's, so only the app routine may write entries. (The
-  // old WHAT_LinkFillFromPeer lives in the RemoteControl app now as
-  // App_LinkFillFromPeer, for any app that wants that pattern.)
-  if (_appLinkEstablished) return _appLinkEstablished(_peer);
+  // library WHAT_LinkFillFromSource is the primary-bank pattern;
+  // apps may write their own follower pattern instead.)
+  if (_appLinkEstablished) return _appLinkEstablished(_source);
   return false;
 }
-static bool _AppLinkRemoved(uint16_t _peer)
+static bool _AppLinkRemoved(uint16_t _source)
 {
-  if (_appLinkRemoved) return _appLinkRemoved(_peer);
+  if (_appLinkRemoved) return _appLinkRemoved(_source);
   return false;
 }
-static bool _AppLinkPeerLinked(uint16_t _peer)
+static bool _AppLinkFollowsSource(uint16_t _source)
 {
-  if (_appLinkPeerLinked) return _appLinkPeerLinked(_peer);
-  return WHAT_LinkPeerLinked(_peer);   // Library holds the table now.
+  if (_appLinkFollowsSource) return _appLinkFollowsSource(_source);
+  return WHAT_LinkFollowsSource(_source);   // Library holds the table now.
 }
 static bool _AppLinkHasBlankEntry(void)
 {
@@ -83,8 +83,8 @@ void WHAT_HardwareCheck(void);
 // default; see z_WHAT_FullLink.h for the reasoning. The ritual's table
 // writes still work as they did from Nov 27, 2026: where it stored one
 // peer address in links[], it FILLS one entry per follower naming the source
-// peer (WHAT_LinkFillFromPeer), and where it blanked a peer's slot it
-// clears ALL of the peer's entries (WHAT_LinkClearPeer, in z_WHAT.ino).
+// peer (WHAT_LinkFillFromSource), and where it blanked a peer's slot it
+// clears ALL of the peer's entries (WHAT_LinkClearSource, in z_WHAT.ino).
 
 
 
@@ -217,7 +217,7 @@ void Rx_REMOVE_FULL_LINK_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 
 
 // (Experiment Dec 12, 2026: WHAT_LinkPeerLinked and
-// WHAT_LinkFillFromPeer moved to the app as App_LinkPeerLinked and
+// WHAT_LinkFillFromSource moved to the app as App_LinkPeerLinked and
 // App_LinkFillFromPeer, beside the table they read/write. The ritual
 // asks through WHAT_SetLinkAppQueries instead.)
 // TOC Link operations
@@ -289,7 +289,7 @@ void WHAT_LinkCheck(void)
         // and would have sent a REMOVE back. (WHAT_REMOVE_LINK still
         // serves the locally armed case - a linked device asking again,
         // where THIS device's press is the act.) Nov 27, 2026: clearing
-        // now blanks ALL of the sender's entries (WHAT_LinkClearPeer
+        // now blanks ALL of the sender's entries (WHAT_LinkClearSource
         // persists when it changed anything).
         if(_AppLinkRemoved(gblFullLink.peerAddress))
         {
@@ -391,7 +391,7 @@ void WHAT_LinkCheck(void)
         // (Nov 27, 2026: the slot logic became entry logic - if any entry
         // already names the acceptor, this re-ask REMOVES the link, as
         // before; otherwise the fill writes one entry per follower.)
-        if(_AppLinkPeerLinked(gblFullLink.peerAddress))
+        if(_AppLinkFollowsSource(gblFullLink.peerAddress))
         { // If the same address tries to link again, it should be removed from the link:
           _AppLinkRemoved(gblFullLink.peerAddress);  // (Persists inside.)
           WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
@@ -442,7 +442,7 @@ void WHAT_LinkCheck(void)
         // ALso, if this device is already linked to this device, pressing the button will remove the link.
 
         // (Nov 27, 2026: "already linked to this requester" = any entry names it.)
-        if(_AppLinkPeerLinked(gblFullLink.peerAddress))
+        if(_AppLinkFollowsSource(gblFullLink.peerAddress))
         {
           gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS;
           gblFullLink.state = WHAT_REMOVE_LINK; //Prepare to remove link
@@ -477,7 +477,7 @@ void WHAT_LinkCheck(void)
         _WHAT_Tx_Packet.payload[_index++] = lowByte(ACCEPT_FULL_LINK_03);
         WHAT_TransmitPacket(_WHAT_Tx_Packet);
       #ifdef LINK_MONITOR
-           WHAT_MonHex(F("link accepted to "), gblFullLink.peerAddress);
+           WHAT_MonHex(F("link accepted, following source "), gblFullLink.peerAddress);
       #endif
         gblMailbox.networkStateColor = WHAT_LIGHT_GREEN;
         gblFullLink.linkTimer = millis() + WHAT_LINK_RESULT_MS; // Result color holds 5 s (Gary, Dec 10, 2026).
@@ -614,7 +614,7 @@ void WHAT_HardwareCheck(void)
   // -IF- any input moved beyond the deadband, transmit the new values.
   // The deadband (2 points) keeps ADC jitter from flooding the network
   // with near-identical packets; the rate cap is the link's own
-  // _WHAT_LINK_INPUT_UPDATE_RATE.
+  // _WHAT_SOURCE_UPDATE_RATE.
   bool _changed = false;
   for (uint8_t _i = 0; _i < NUM_INPUTS; _i++)
   {
@@ -638,10 +638,10 @@ void WHAT_HardwareCheck(void)
         _st_lastSentPercent[_i] = _this_InputPercent[_i];
       }
     WHAT_TransmitPacket(_WHAT_Tx_Packet);
-    _st_transmission_delay = millis() + _WHAT_LINK_INPUT_UPDATE_RATE;
+    _st_transmission_delay = millis() + _WHAT_SOURCE_UPDATE_RATE;
 
      #ifdef LINK_MONITOR
-     Serial.println(F("linked update sent"));
+     Serial.println(F("source update broadcast"));
      #endif
 
   }
