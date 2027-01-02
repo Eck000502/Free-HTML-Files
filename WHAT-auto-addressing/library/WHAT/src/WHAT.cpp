@@ -1,5 +1,5 @@
 
-#define WHAT_NETWORK_VERSION 27010101   // Jan 1, 2027 (Gary): device traits (never-parent/never-allow) replace scattered _bridgeWindowMode gates, replacement press-to-engage gated, leaves retransmit broadcast (dedupe + address-mixed 0-16 ms delay; search/offer/birth exclusions, directed subtree gate unchanged), library abandon gesture helper. Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
+#define WHAT_NETWORK_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary in comments/narration; behavior/wire/storage unchanged. Prior Jan 1, 2027 (Gary): device traits (never-parent/never-allow) replace scattered _bridgeWindowMode gates, replacement press-to-engage gated, leaves retransmit broadcast (dedupe + address-mixed 0-16 ms delay; search/offer/birth exclusions, directed subtree gate unchanged), library abandon gesture helper. Prior Dec 31, 2026 (Gary bench, bridge COM7 preemie never NetSeen while COM5/COM8 NetAlert after the temp-deadlock fix): members bound to the bridge previous temp alerted the stale temp, the alert gate ignored it, and the engagement only expired after 60 s + 30 s cooldown - a persistent mismatched search (3x, same temp, same replacement flag, WHAT_NEW_CHILD_REQ only) now rebinds the engagement and re-alerts the live temp, and a bridge window no longer re-rolls its temp in the founding tiebreak it never takes part in. Prior same day (bridge COM7 would not join after abandon alone: allow/offer temp E93F != mine 23BA): ordinary preemie now keeps its temp ID across search cycles like replace-ready already did, an alert for a different temp no longer quiets a preemie, and a mismatched search no longer refreshes a member engagement timer - the three together were a deadlock (member bound to dead temp, every new search reset its 60 s timer, preemie re-rolled temp each SEEN_WAIT timeout, press allow echoed the dead temp forever). Prior same day: founding/join PANID/address/parent serial lines restored ungated (CHILD_MONITOR stays off). Prior same day: preemie Searching for Network serial line restored ungated (CHILD_MONITOR stays off). Prior same day: text replies widened 20->24 chars (FA03/FB05), builder allows a single full block without counter reserve. Prior same day: FA/FB identifier renames (FA02 _0E, text _VAR), wire IDs unchanged. Prior same day: comment audit only. Prior Dec 30: FA03 part-2 current text. Prior Dec 29: FA/FB defined settings. Prior Dec 28, 2026 (Gary): '15+' abilities count validation in _LinkEntryValid (see WHAT_Command.h Naming dictionary).
 /*
    Allows WHAT communications.
    Easy message reception can be handled through a registration process.
@@ -411,14 +411,14 @@ WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID, uint16_t _destination)
   // Library polls hardware, buffers, classifies BEFORE table search
   // (Gary, Dec 12, 2026): MAC library acts; BEACON is its subclass;
   // DIRECTED/config is destination-specific, default deny; DATA is
-  // broadcast information, receiver-gated by explicit link entries.
+  // broadcast information, follower-gated by explicit link entries.
   if ((_messageID == NETWORK_HEARTBEAT_03) || (_messageID == REQUEST_JOIN_NETWORK_03)) return WHAT_MSG_BEACON;
   if ((_messageID == SET_LINK_ENTRY_0C) || (_messageID == GET_LINK_ENTRY_04) ||
       (_messageID == REPLY_LINK_ENTRY_0C) || (_messageID == GET_IDENTITY_03) ||
       (_messageID == SET_WHOAMI_03)) return WHAT_MSG_DIRECTED;
   // FA/FB defined settings (Gary, Dec 29, 2026): definition asks and
   // FB set/get/reply are directed/config; FB01 BROADCAST is data (the
-  // bindable value stream), FB01 directed is a set.
+  // followable source stream), FB01 directed is a set.
   if ((_messageID & 0xFF00) == 0xFA00) return WHAT_MSG_DIRECTED;
   if ((_messageID & 0xFF00) == 0xFB00)
     return ((_messageID == SET_SETTING_VALUE_06) && (_destination == 0xFFFF))
@@ -437,7 +437,7 @@ WHAT_MessageType WHAT_MessageTypeOf(uint16_t _messageID)
 // before WHAT_begin(); library owns EEPROM/header-CRC, SET/GET/REPLY,
 // scan/decode, add/remove. App owns meaning: one match callback, one
 // SET validation callback, explicit directed registry (default deny).
-// Information is broadcast, receiver-gated by explicit entries.
+// Information has a source and followers; followers gate on explicit entries.
 uint8_t WHAT_TxStart(WHAT_Packet& _pkt, bool _dataFrame, uint16_t _destination, uint16_t _source, uint16_t _mid, uint8_t _totalLength);
 void WHAT_MonDec(const __FlashStringHelper* _label, uint32_t _value);
 void WHAT_MonDecC(const __FlashStringHelper* _label, uint32_t _value);
@@ -476,7 +476,7 @@ static bool _LinkEntryValid(uint8_t _endpointCommand, uint8_t _endpointIndex, ui
   // '15+' ABILITIES COUNT (Gary, Dec 28, 2026): the endpoint-command's
   // low nibble is the ability; this node's declared count for it
   // corrals the endpoint-index. Count under 15 is exact - an index
-  // past it names an output this node does not declare, rejected.
+  // past it names a follower endpoint this node does not declare, rejected.
   // Count 15 (or a true count past 15, saturated on the wire) is the
   // 15+ sentinel: indexes past 15 are accepted here and the APP
   // validator/match handles or rejects them - the library does not
@@ -558,7 +558,7 @@ static uint8_t _LinkUsedCount(void)
   for (uint8_t _i = 0; _i < _linkCount; _i++) if (_linkEntries[_i].source != 0xFFFF) _used++;
   return _used;
 }
-// Stale rows: invalid vs declared outputs (validation callback), not
+// Stale rows: invalid vs declared follower endpoints (validation callback), not
 // merely unregistered at a boot moment. Cleared + reported; caller persists.
 static uint8_t __attribute__((noinline)) _LinkClearStaleRows(void)
 {
@@ -611,7 +611,7 @@ static void __attribute__((noinline)) _LinkLoadEEPROM(void)
     // the old 0x101 home): CLEARED STALE, not migrated (Gary, Dec 28,
     // 2026 endpoint-command ruling). The old endpoint byte cannot name
     // an endpoint-command without guessing the app's meaning - 0x03 was
-    // both primary output 3 and RGB 1 - so the honest move is blank +
+    // both primary follower 3 and RGB 1 - so the honest move is blank +
     // configurator rebind. Identity/whoami/counter/security unmoved.
     Serial.println(F("LinkTbl: old-format table cleared stale (endpoint-command ruling) - rebind"));
     _persist = true;
@@ -752,9 +752,9 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
     if (!_always && (_e.lastValue == _byteValue) && (WHAT_CMD_ABILITY(_command) != ABILITY_RGB))
     {
       // FRESHNESS (Gary, Dec 22, 2026): every message matching the
-      // link table refreshes the receiver's timeout, changed or not.
+      // link table refreshes the follower's timeout, changed or not.
       // Deliver the standing value to the match routine WITHOUT
-      // re-running toggle/target mutation, so outputs cannot
+      // re-running toggle/followed-state mutation, so followers cannot
       // double-flip and displays can keep their grey timer honest.
       uint16_t _standing = _value;
       if (_primary) _standing = _linkTargetState[_e.endpointIndex - 1];
@@ -812,7 +812,7 @@ static void __attribute__((noinline)) _LinkDecode(uint16_t _source, uint16_t _co
 // TOC Ability family decoders
 // ABILITY FAMILY DECODERS (Gary, Dec 28, 2026): one decoder shape for
 // 7x/8x/Ax/Bx. Block [len][cmd][channel][value]. Broadcast information
-// only; receiver gates on its link table. Value delivered uint16:
+// only; each follower gates on its link table. Value delivered uint16:
 // percent/state, RGB565, tmptr degF (int8 sign-extended via uint16
 // cast - apps cast back to int8), physical AI centivolts.
 static void Rx_FamilyByte(WHAT_Packet _pkt, uint8_t _index)
@@ -998,7 +998,7 @@ static void Rx_SET_SETTING_VALUE_06(WHAT_Packet _pkt, uint8_t _index)
   uint8_t _id = _pkt.payload[_index + 3];
   int16_t _value = (int16_t)(_pkt.payload[_index + 4] | (_pkt.payload[_index + 5] << 8));
   if (_pkt.destination == 0xFFFF)
-  {   // Broadcast FB01 = value stream; receiver gates on link table.
+  {   // Broadcast FB01 = source stream; followers gate on link tables.
     if ((_id >= 1) && (_id <= 254) &&
         (_value != (int16_t)WHAT_SETTING_VALUE_NA) && (_value != (int16_t)WHAT_SETTING_VALUE_ERROR))
       _LinkDecode(_pkt.sourceaddress, SET_SETTING_VALUE_06, _id, (uint16_t)_value, false);
@@ -1956,7 +1956,7 @@ void RX_WHAT (void)
 //
 // What repeats: one verbatim re-air of the heard packet, original
 // source, destination, PAN and payload preserved - information stays
-// broadcast and the receiver still gates on its own link table /
+// broadcast and each follower still gates on its own link table /
 // directed registry; a repeat grants no authority the original did
 // not carry. Classes: MAC (alert, allow, accept,
 // proof challenge/reply/reject, abandon + confirm, forget, identity
@@ -1977,14 +1977,14 @@ void RX_WHAT (void)
 // Direction gate (widened Dec 16, 2026, Gary's ruling after the
 // bridge-sibling hole: the bridge is a sibling branch to a middle
 // parent, so lineage-gated broadcasts from it - census asks, and
-// the configurator's Virtual Output - never crossed the hop, even
+// the configurator's Virtual Source (then Virtual Output) - never crossed the hop, even
 // after the founder repeated them, because a repeat preserves the
 // original source; leaves admitted Jan 1, 2027): a BROADCAST
 // repeats from any member, leaf or parent, if the dedupe ring has
 // not seen it inside the window - no ancestor/subtree source gate,
 // no children gate. Information is broadcast; every member is a
 // range extender for the whole network's information, not just
-// its lineage, and the receiver still gates on its own link
+// its lineage, and each follower still gates on its own link
 // table. A DIRECTED packet keeps the stricter rule unchanged: it
 // repeats only if its destination is inside my subtree (down) or
 // its source is (up), so private config/proof traffic does not
@@ -3259,7 +3259,7 @@ void Rx_GET_IDENTITY_03 (WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
   // a fresh reply pair, so a repeated request cannot amplify into
   // dozens of replies. Directed asks are exempt: the configurator
   // asking one unit twice on purpose still gets two answers. The ask
-  // stays broadcast information; the receiver decides.
+  // stays broadcast information; each follower decides.
   if (_broadcast)
   {
     static uint16_t _lastAsker = 0xFFFF;
@@ -5358,11 +5358,13 @@ void WHAT_StateCheck(void)
                 gblMailbox.networkState = WHAT_PRE_NEW_CHILD_REQ;
             }
        #ifdef __WHAT_FULLLINK_h
+            // TOC    This Device attempting to link to another device
             else if (gblMailbox.networkButton == HIGH)   // Holding the network button will attempt to "link" this device with another device
             {
                 gblMailbox.networkState = WHAT_LINKING; // A holding routine for a linking sequence. Dont do anything else while linking.
                   // This is aslo the ONLY way to get into Linking: Must have a source address<0xFFFF, and must be in "Alive" and the Network button pressed.
             }
+            // TOC    Another device is attempting to link to this (or another) device
             if(gblFullLinkRxFlags.f_REQUEST_FULL_LINK_03)
             {
                 gblMailbox.networkState = WHAT_LINKING; // A holding routine for a linking sequence. Dont do anything else while linking.
@@ -5713,7 +5715,7 @@ void WHAT_StateCheck(void)
              // Broadcast (the Birth Announcement): the unconfirmed child's address
              // is still FFFF, so the broadcast copy is the one it can receive.
              // (Built by Tx_JOIN_COMPLETE_03 since Nov 30, 2026; the child address
-             // and the proof inputs are handed off by Rx_ACCEPT_PARENT_06 in the
+             // and the proof values are handed off by Rx_ACCEPT_PARENT_06 in the
              // scratch fields - the proof is WHAT_Mix32(latchkey, confirm nonce,
              // PANID | child address), never the latchkey itself.)
              Tx_JOIN_COMPLETE_03(0xFFFF, mySourceAddress, gblScratch.u16_1, WHAT_Mix32(gblScratch.u32_1, gblScratch.u32_2, (((uint32_t)gblNetwork.panID) << 16) | gblScratch.u16_1));
