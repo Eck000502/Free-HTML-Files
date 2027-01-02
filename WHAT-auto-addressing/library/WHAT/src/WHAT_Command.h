@@ -1,16 +1,25 @@
 #ifndef __WHAT_COMMANDS_h_
 #define __WHAT_COMMANDS_h_
-#define WHAT_COMMAND_VERSION 26123103   // Dec 31, 2026 (Gary): text replies 24 chars. Prior same day: FA/FB suffixes honest - fixed FA02 _03->_0E (14-byte block), variable text FA03/FB04/FB05 _03->_VAR; wire IDs unchanged. Prior same day: comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
+#define WHAT_COMMAND_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary in naming dictionary; wire IDs unchanged. Prior Dec 31, 2026 (Gary): text replies 24 chars. Prior same day: FA/FB suffixes honest - fixed FA02 _03->_0E (14-byte block), variable text FA03/FB04/FB05 _03->_VAR; wire IDs unchanged. Prior same day: comment audit - FA/FB wire truth (caps, pacing, directed/broadcast, suffix exceptions), stale F0/F1 narratives labelled historical, counter F166, identity/children/address corrections; comments only. Prior Dec 30, 2026 (Gary): FA03 renamed REPLY_SETTING_DEF_TEXT_03 (was duplicate REPLY_SETTING_TEXT_03 with FB05, FB05 silently won); definition reply now carries current text value as part 2. Prior Dec 29, 2026 (Gary): FA/FB defined-setting scheme slice 1 - app declares settings (toggle/step/choice/text), configurator renders generic controls, FB01 value stream bindable; SET_TILE_MODE F276 retired, tile mode/step migrated to defined settings. Prior Dec 29, 2026 (Gary): SET_TILE_MODE_06 F276 analog tiles. Prior Dec 28, 2026 (Gary): '15+' abilities count - a count nibble of 15 means 15 OR MORE; library validation accepts endpoint indexes beyond 15 when the declared count is 15+ (app handles/rejects), rejects beyond a count under 15; configurator labels 15+, enumerates 1-15, heard 16+ appear, channel entry box binds 16-254 directly. Prior: Dec 28, 2026 (Gary): endpoint-command ruling - a link entry names its endpoint by endpoint-COMMAND + endpoint-index 1-254 (tile = CMD_VIRT_DISP_04/index, FET_LOW 3 = CMD_PHYS_FET_LOW_04/3, RGB 1/aura = CMD_PHYS_RGB_05/1); the 26122802 endpoint space bits (tiles 0x41..) are REMOVED. Command names clarify to CMD_PHYS_/RPLY_PHYS_/CMD_VIRT_/RPLY_VIRT_ + ability; suffix = total block bytes. SET/REPLY_LINK_ENTRY gain the endpoint-command byte (_0C); GET_LINK_ENTRY suffix honest (_04). Relationship-constants comment updated to WHAT_ADULT_CHILD / WHAT_HOUSE_GUEST names (Gary, Dec 28, 2026; comment only).
 
 // TOC Naming dictionary
-// NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first):
-//   CMD_PHYS_<ability>_<nn>   7x  physical command   (an input event /
-//                                   a demand on a physical output)
-//   RPLY_PHYS_<ability>_<nn>  8x  physical reply     (output ACTUAL state)
-//   CMD_VIRT_<ability>_<nn>   Ax  virtual command    (a virtual control's
-//                                   demand, e.g. a tile press / color pick)
-//   RPLY_VIRT_<ability>_<nn>  Bx  virtual reply      (a virtual control's
-//                                   standing state)
+// NAMING DICTIONARY (Gary, Dec 28, 2026 - read this first;
+// vocabulary Jan 2, 2027):
+//   Information has a source and followers. Configuration has
+//   a destination. A broadcast stream is a SOURCE; an endpoint
+//   whose link entry names that source is a FOLLOWER. Reserve
+//   "destination" for directed configuration and the literal
+//   frame-destination field. Physical pin names (AI/DI/DO, FET
+//   output) still name hardware. CMD/RPLY wire names unchanged.
+//   CMD_PHYS_<ability>_<nn>   7x  physical command   (a source value:
+//                                   a physical input event, or a value a
+//                                   physical follower may follow)
+//   RPLY_PHYS_<ability>_<nn>  8x  physical reply     (ACTUAL state,
+//                                   itself a source followers may follow)
+//   CMD_VIRT_<ability>_<nn>   Ax  virtual command    (a virtual source's
+//                                   value, e.g. a tile press / color pick)
+//   RPLY_VIRT_<ability>_<nn>  Bx  virtual reply      (a virtual follower's
+//                                   standing actual state, also a source)
 //   <ability> = low nibble: 0 TMPTR, 1 AI, 2 DI, 3 DO, 4 LED, 5 RGB,
 //   6 FET_LOW, 7 FET_HI, 8 TRIAC, 9 PWM, A DISP (see Ability dictionary).
 //   <nn> = TOTAL block bytes for ability families and newer F-page
@@ -49,7 +58,8 @@
 //   tile 3 are three different endpoints with no overlap to arbitrate.
 //   The stream-command matches EXACTLY - no family/page wildcard: an
 //   entry watching 75 does not hear A5, and one watching 85 hears
-//   neither. Information is broadcast; the receiver's own entry decides.
+//   neither. Information has a source and followers; each follower's
+//   own entry decides. Configuration has a destination.
 // ESCAPE LAW (Gary, Dec 28, 2026): a command byte greater than 0xEF
 //   means another command byte follows. That is how the F0/F1/F2/F3/
 //   FA/FB/FE pages already work on the wire ([len][F2][61][data...] is
@@ -135,8 +145,8 @@
 //  FB01 SET_SETTING_VALUE_06 data: id (= channel), value int16 LE.
 //       DIRECTED = set this setting; the node answers FB03 and
 //       rebroadcasts FB01 immediately. BROADCAST = numeric value
-//       stream: bindable in a link entry as stream-command FB01,
-//       channel = setting id; receiver gates on its link table.
+//       stream: followable in a link entry as stream-command FB01,
+//       channel = setting id; each follower gates on its link table.
 //       Text settings have no FB01 stream. Delivered values clamp
 //       to 0-100 at primary endpoints; negative values can arrive
 //       large at non-primary endpoints - bind percent-like values.
@@ -214,9 +224,9 @@
 // TOC Ability family commands
 // ABILITY FAMILY COMMANDS (Gary, Dec 27-28, 2026 redesign):
 // Command low nibble = ability (see Ability dictionary). Pages:
-// 7x physical commands (inputs are commands: a switch/dimmer/level
+// 7x physical commands (source values are commands: a switch/dimmer/level
 // change is an event asking the system to act), 8x physical replies
-// (output actuals are replies: a FET turned on is a report),
+// (actual states are replies: a FET turned on reports a source stream),
 // Ax virtual commands, Bx virtual replies. Cx/Dx/Ex free; named
 // commands mostly <0x60; F0/F1/F2/F3/FA/FB/FE pages unchanged.
 // Block: [length][command][channel][value...]. Channel = index
@@ -496,7 +506,7 @@
 #define REPLY_SWITCH_TO_TURBO_COMM_03 0xF25F  // 1 byte length, 2 byte command
 
 // TOC Full link commands
-#define REQUEST_FULL_LINK_03        0xF260    // 1 byte length, 2 byte command. Connect this device's inputs to the responding devices outputs and vice versa.
+#define REQUEST_FULL_LINK_03        0xF260    // 1 byte length, 2 byte command. FullLink: each side writes follower entries naming the other side's sources.
 #define SET_LINK_ENTRY_0C           0xF261    // Link table (Nov 27, 2026; endpoint-command Dec 28, 2026): directed - write ONE entry of the receiving device's link table. Block [0C][F2][61][entry#][endpoint-command][endpoint-index 1-254][sourceLo][sourceHi][streamCmdLo][streamCmdHi][channel 1-254][flags] = 12 bytes. A source of 0xFFFF clears the entry. An endpoint-command greater than 0xEF is an escape this 1-byte field cannot store yet: rejected with a log, never truncated.
 #define GET_LINK_ENTRY_04           0xF262    // Link table: interrogate link entries. Directed: that unit answers. Broadcast: every unit WITH entries answers (staggered). Block [04][F2][62][entry# or 0xFF for all] = 4 bytes (suffix made honest Dec 28, 2026; it was _03 while carrying 4).
 #define REPLY_LINK_ENTRY_0C         0xF263    // Link table: directed answer to a GET, one packet per entry, same 12-byte layout as SET_LINK_ENTRY_0C; entry# 0xFF = end of that unit's list (endpoint-command byte 0xFF, endpoint-index 0xFF, source 0xFFFF, stream-command 0, channel = entries in use, flags = table capacity).
