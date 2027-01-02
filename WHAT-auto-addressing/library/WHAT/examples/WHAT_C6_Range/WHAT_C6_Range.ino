@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 27010101   // Jan 1, 2027 (Gary): abandon sequencer is the library helper now; gblVirtualButtonDown library-owned. Prior 26123102 comment audit only.
+#define WHAT_C6_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Jan 1, 2027 (Gary): abandon sequencer is the library helper now; gblVirtualButtonDown library-owned. Prior 26123102 comment audit only.
 
 // Library holds/manages the link table; this app controls its size
 // (32 entries) and owns the meaning through one match callback.
@@ -44,7 +44,7 @@
 // TOC RemoteControl setup
 // TOC Link bench test
 // TOC FET output handlers
-// TOC Apply linked outputs
+// TOC Apply followed values
 // TOC Temperature
 // TOC IO setup
 // TOC Network button and light
@@ -127,7 +127,7 @@ const char WHAT_Am_I[] PROGMEM  = {"WHAT C6 Range"};
 // Endpoint identity (Gary, Dec 28, 2026 endpoint-command ruling):
 // RGB 1 = CMD_PHYS_RGB_05 index 1 (75/1); the primary bank is
 // CMD_PHYS_FET_LOW_04 index 1..3 (FET_LOW 3 = 76/3). The old
-// endpoint-3 overlap (primary output 3 AND RGB 1 in one byte) is
+// endpoint-3 overlap (primary FET follower 3 AND RGB 1 in one byte) is
 // gone - identity is the pair, so validate/match test the pair.
 void Setup_Abilities(void)
 {
@@ -137,7 +137,7 @@ void Setup_Abilities(void)
     .ability(ABILITY_DO, WHAT_COUNT_DO).ability(ABILITY_LED, WHAT_COUNT_LED).ability(ABILITY_RGB, WHAT_COUNT_RGB)
     .ability(ABILITY_FET_LOW, WHAT_COUNT_FET_LOW).ability(ABILITY_FET_HI, WHAT_COUNT_FET_HI).ability(ABILITY_TRIAC, WHAT_COUNT_TRIAC)
     .ability(ABILITY_PWM, WHAT_COUNT_PWM).ability(ABILITY_DISP, WHAT_COUNT_DISP)
-    .allNamed()   // FET/RGB outputs respond to all named commands; Turn On/Off via INVERT flag
+    .allNamed()   // FET/RGB follower endpoints follow all named-command broadcasts; Turn On/Off via INVERT flag
     .apply();
 }
 
@@ -167,15 +167,16 @@ bool App_OnLinkRemoved(uint16_t _peer)
 // hands pointer+count to the library before WHAT_begin(). The
 // library owns EEPROM/header-CRC, SET/GET/REPLY, scan/decode and
 // add/remove. This app owns what a match DOES (one callback below),
-// which outputs/channels are real (validation callback), and its
-// directed commands (explicit registry, default deny). Broadcast
-// information is receiver-gated by explicit entries incl. RGB 1.
+// which follower endpoints/channels are real (validation callback), and its
+// directed configuration commands (explicit registry, default deny).
+// Information has a source and followers. Configuration has a
+// destination. Each follower gates on explicit entries incl. RGB 1.
 static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 static uint8_t _rangeR = 0, _rangeG = 0, _rangeB = 0;
 static unsigned long _rangeUntil = 0;
 struct App_LinkFlags
 {
-  bool f_LINK_OUTPUTS_APPLIED = false;
+  bool f_FOLLOWED_VALUES_APPLIED = false;
   bool f_LINK_LEGACY_PWM = false;
   bool f_LINK_LEGACY_DIG = false;
 };
@@ -214,14 +215,15 @@ void App_OnLinkMatch(uint8_t _entry, uint8_t _endpointCommand, uint8_t _endpoint
            (_endpointIndex >= 1) && (_endpointIndex <= NUM_OUTPUTS))
   {
     // Library already wrote gblLinkIO.outputValue[_endpointIndex - 1]
-    // (target state for toggle entries); Loop_LinkApplyOutputs
+    // (followed state for toggle entries); Loop_ApplyFollowedValues
     // renders it.
-    gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED = true;
+    gblAppLinkFlags.f_FOLLOWED_VALUES_APPLIED = true;
   }
 }
 // TOC App directed registry
-// Destination-specific app commands, explicitly registered = the
-// gate. Unregistered directed messages are dropped by the library.
+// Directed configuration commands (destination = this device),
+// explicitly registered = the gate. Unregistered directed
+// messages are dropped by the library.
 void Rx_Directed_CMD_PHYS_PWM_04(WHAT_Packet _pkt, uint8_t _index)
 {
   uint8_t _channel = _pkt.payload[_index + 2];
@@ -359,7 +361,7 @@ void loop() {
   Loop_WHAT(); // WHAT base - monitors and communicates
 #ifdef __WHAT_FULLLINK_h
   Loop_WHAT_LINK(); // FullLink pairing state machine. Runs after Loop_WHAT so it sees this pass's packets.
-  Loop_LinkApplyOutputs(); // Render the dispatch's decision: entry-driven outputs, or legacy direct control.
+  Loop_ApplyFollowedValues(); // Render followed values on the FETs, or the directed-configuration path.
 #endif
 #ifdef SIMULATED_INPUTS
   Loop_SimulatedInputs();
@@ -440,16 +442,16 @@ void Rx_CMD_PHYS_PWM_04_FET (void)
   Serial.print(F("Rx PWM_OUT: ")); Serial.print(PWM_OUT_1); Serial.print(F(", ")); Serial.print(PWM_OUT_2); Serial.print(F(", ")); Serial.println(PWM_OUT_3);
 }
 
-// TOC Apply linked outputs
-void Loop_LinkApplyOutputs(void)
+// TOC Apply followed values
+void Loop_ApplyFollowedValues(void)
 {
-  // Gary's rule (Nov 27, 2026), same as the Nano example: a broadcast
-  // the table names drives outputs from the table; a packet directed
-  // at this device takes the original direct-control path; a broadcast
-  // naming no entry never reaches this function.
-  if (gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED)
+  // Gary's rule (Nov 27, 2026), same as the Nano example: a source
+  // broadcast named by a follower entry drives the FETs; a packet
+  // directed to this device as configuration takes the directed
+  // path; a broadcast naming no entry never reaches this function.
+  if (gblAppLinkFlags.f_FOLLOWED_VALUES_APPLIED)
   {
-    gblAppLinkFlags.f_LINK_OUTPUTS_APPLIED = false;
+    gblAppLinkFlags.f_FOLLOWED_VALUES_APPLIED = false;
     analog_control = PWM_OUTPUTS;
     PWM_OUT_1 = gblLinkIO.outputValue[0];
     PWM_OUT_2 = gblLinkIO.outputValue[1];
@@ -743,12 +745,13 @@ void Loop_SimulatedInputs(void)
 // TOC Send data
 void Loop_SendData(void)
 {
-  // Joined-only gate, send-on-change with slow refresh. Inputs AND
-  // outputs in a SINGLE transmit (Gary, Dec 22, 2026): three
-  // CMD_PHYS_PWM_04 inputs + three RPLY_PHYS_PWM_04 output-state
-  // blocks + three RPLY_PHYS_FET_LOW_04 percent-duty blocks (9
-  // total; FET reply is percent duty, steady 0/100 digital), so
-  // indicators/tiles verify the output actually moved.
+  // Joined-only gate, send-on-change with slow refresh. Source
+  // values and actual state in a SINGLE broadcast (Gary, Dec 22,
+  // 2026): three analog-input-derived CMD_PHYS_PWM_04 source values
+  // + three RPLY_PHYS_PWM_04 actual-state blocks + three
+  // RPLY_PHYS_FET_LOW_04 percent-duty blocks (9 total; FET reply is
+  // percent duty, steady 0/100 digital), so followers/tiles can
+  // verify the FET actually moved.
   static unsigned long _transmit_delay = millis();
   static uint8_t _st_sent1 = 0xFF, _st_sent2 = 0xFF, _st_sent3 = 0xFF;
   static uint8_t _st_sentO1 = 0xFF, _st_sentO2 = 0xFF, _st_sentO3 = 0xFF;
@@ -774,8 +777,8 @@ void Loop_SendData(void)
     _st_sentO1 = PWM_OUT_1; _st_sentO2 = PWM_OUT_2; _st_sentO3 = PWM_OUT_3;
     uint8_t _sent1 = _pwm1, _sent2 = _pwm2, _sent3 = _pwm3;
 
-    // Packet builder (Gary, Dec 23, 2026): inputs + output state in
-    // a single transmit where possible; builder checks remaining
+    // Packet builder (Gary, Dec 23, 2026): source values + actual
+    // FET state in a single broadcast where possible; builder checks remaining
     // space, no hand-counted lengths.
     WHAT_TxAddBroadcastByte(CMD_PHYS_PWM_04, 1, _pwm1);
     WHAT_TxAddBroadcastByte(CMD_PHYS_PWM_04, 2, _pwm2);
@@ -830,7 +833,7 @@ void Loop_RangeLight(void)
 // TOC Range beacon
 // RANGE LINK (Gary, Dec 10, 2026; comment corrected Dec 12, 2026):
 // broadcast CMD_VIRT_RGB_05 every 500 ms (Gary, Dec 18, 2026: slower light change) - information, never directed -
-// so linked units indicate each other both ways. Receivers gate on
+// so linked units indicate each other both ways. Followers gate on
 // their own explicit RGB entry.
 void Loop_RangeBeacon(void)
 {
@@ -846,11 +849,13 @@ void Loop_RangeBeacon(void)
   if (_st_next <= millis()) _st_next += 500UL;
 
   // INFORMATION, NOT COMMAND (Gary, Dec 10, 2026): a color is
-  // broadcast information, never destination-specific. Receivers use
-  // it only if RGB 1 explicitly links that sender/color (explicit RGB entry gates paint in App_OnLinkMatch).
+  // broadcast information, never destination-specific. A follower
+  // uses it only if RGB 1 has an entry following that source/color
+  // (explicit RGB entry gates paint in App_OnLinkMatch).
+  // Information has a source and followers. Configuration has a destination.
   WHAT_Packet _pkt;
   _pkt.pan_id = gblNetwork.panID;
-  _pkt.destination = 0xFFFF;
+  _pkt.destination = 0xFFFF;   // Broadcast envelope; information has followers, not a destination.
   _pkt.sourceaddress = mySourceAddress;
   uint8_t _i = 0;
   _pkt.payload[_i++] = 6;
