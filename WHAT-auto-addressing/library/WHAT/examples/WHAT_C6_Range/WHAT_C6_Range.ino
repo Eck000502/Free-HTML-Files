@@ -1,4 +1,4 @@
-#define WHAT_C6_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Jan 1, 2027 (Gary): abandon sequencer is the library helper now; gblVirtualButtonDown library-owned. Prior 26123102 comment audit only.
+#define WHAT_C6_VERSION 27010202   // Jan 2, 2027 second audit pass: source-named link APIs with legacy wrappers. Prior Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Jan 1, 2027 (Gary): abandon sequencer is the library helper now; gblVirtualButtonDown library-owned. Prior 26123102 comment audit only.
 
 // Library holds/manages the link table; this app controls its size
 // (32 entries) and owns the meaning through one match callback.
@@ -144,20 +144,20 @@ void Setup_Abilities(void)
 // TOC App link routines
 // LIBRARY RITUAL / APP DETAILS (Gary, Dec 11, 2026): library confirms the
 // link; this app decides the explicit entries it writes for that peer.
-bool App_OnLinkEstablished(uint16_t _peer)
+bool App_OnLinkEstablished(uint16_t _source)
 {
   bool _ok = true;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _ok = WHAT_LinkAdd(CMD_PHYS_FET_LOW_04, _o + 1, _peer, CMD_PHYS_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // FET_LOW 1..3 follow peer PWM 1..3.
-  _ok = WHAT_LinkAdd(CMD_PHYS_RGB_05, 1, _peer, CMD_VIRT_RGB_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // RGB 1 (75/1) follows peer virtual RGB channel 1.
+    _ok = WHAT_LinkAdd(CMD_PHYS_FET_LOW_04, _o + 1, _source, CMD_PHYS_PWM_04, _o + 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // FET_LOW 1..3 follow source PWM 1..3.
+  _ok = WHAT_LinkAdd(CMD_PHYS_RGB_05, 1, _source, CMD_VIRT_RGB_05, 1, LINK_ENTRY_FLAG_FULLLINK) && _ok;   // RGB 1 (75/1) follows source virtual RGB channel 1.
   return _ok;
 }
-bool App_OnLinkRemoved(uint16_t _peer)
+bool App_OnLinkRemoved(uint16_t _source)
 {
   bool _removed = false;
   for (uint8_t _o = 0; _o < NUM_OUTPUTS; _o++)
-    _removed = WHAT_LinkRemove(CMD_PHYS_FET_LOW_04, _o + 1, _peer, CMD_PHYS_PWM_04, _o + 1) || _removed;
-  _removed = WHAT_LinkRemove(CMD_PHYS_RGB_05, 1, _peer, CMD_VIRT_RGB_05, 1) || _removed;
+    _removed = WHAT_LinkRemove(CMD_PHYS_FET_LOW_04, _o + 1, _source, CMD_PHYS_PWM_04, _o + 1) || _removed;
+  _removed = WHAT_LinkRemove(CMD_PHYS_RGB_05, 1, _source, CMD_VIRT_RGB_05, 1) || _removed;
   return _removed;
 }
 
