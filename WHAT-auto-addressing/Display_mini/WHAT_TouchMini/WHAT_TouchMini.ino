@@ -1,4 +1,4 @@
-#define WHAT_TOUCHMINI_VERSION 27010101   // Jan 1, 2027 (Gary): abandon sequencer is the library helper now (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck); gblVirtualButtonDown library-owned. Prior 26123111   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_TOUCHMINI_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary (No Source glass label); behavior unchanged. Prior Jan 1, 2027 (Gary): abandon sequencer is the library helper now (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck); gblVirtualButtonDown library-owned. Prior 26123111   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -21,7 +21,7 @@
 // ***************************
 
 // WHAT_TouchMini merged app (Dec 27, 2026, Gary: "the word!").
-// Summary: the proven DisplayMini app (tiles, configurator binding,
+// Summary: the proven DisplayMini app (tiles, configurator follower links,
 // WHOAMI names, virtual button, alerts, network mailbox) on the
 // genuine Touch-LCD-1.47 glass. One sketch per board, no compile
 // switches: DisplayMini = non-touch board, TouchMini = this one.
@@ -31,15 +31,15 @@
 // page, Settings Network tile lift <5 s = network press, hold 5 s =
 // service page; alert arrows move highlight/window, alert text
 // marquees at size 3; Rotate Display tile persisted in NVS.
-// Analog pair: output binds BOTH tiles CMD_VIRT_AI channels
-// (Tile 1.1 = VA1, Tile 1.3 = VA3); each tile binds the output
-// reply (Output state) for feedback, else Analog- clamps at 0.
+// Analog pair: follower endpoint follows BOTH tile sources CMD_VIRT_AI channels
+// (Tile 1.1 = VA1, Tile 1.3 = VA3); each tile follows the
+// follower actual-state reply source for feedback, else Analog- clamps at 0.
 // No aura on this board: RGB ability not declared. Tiles are
 // endpoints CMD_VIRT_DISP_04 (AA) index 1..8 (Tile1.1 = AA/1 -
 // Gary endpoint-command ruling Dec 28, 2026, replacing that
 // morning's 0x41 space-bit bytes), same as DisplayMini, whose
 // aura is CMD_PHYS_RGB_05 index 1 (75/1).
-// Information is broadcast, receiver gates on its link table;
+// Information has a source and followers. Configuration has a destination;
 // directed SET_ALERT/DISMISS_ALERT are config class (F2 page).
 //
 // BUILD SETTINGS (Arduino IDE):
@@ -181,11 +181,11 @@ struct Tile {
   char name[28];       // WHOAMI (24) or address label; line 1 scrolls
   char sub[12];        // line 2: channel ("ch1")
   char value[16];
-  bool bound;
+  bool following;
   unsigned long lastHeardMs;   // 0 = never heard
   void (*onPress)(int tileIndex);
   uint8_t sendValue;      // virtual button broadcast value 0..100
-  uint8_t actualValue;    // last monitored output value (sync source)
+  uint8_t actualValue;    // last followed actual-state value
   bool haveActual;
   int16_t alertHi;        // -1 = none; alert when value > hi
   int16_t alertLo;        // -1 = none; alert when value < lo
@@ -198,7 +198,7 @@ struct Tile {
   // dismissing high never dismisses low.
   bool hiLatched, hiActive, hiSuppressed; unsigned long hiInactiveMs;
   bool loLatched, loActive, loSuppressed; unsigned long loInactiveMs;
-  uint16_t boundCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
+  uint16_t followedCommand;  // family command this tile follows (0 = none); picks the RPLY_VIRT mirror
   bool namedState;     // named-command state latched: event, no 25 s grey decay (Gary, Dec 28, 2026)
   uint16_t rgbValue;      // last RGB565 heard (RGB-family tiles paint it, broadcast it back)
   uint8_t tileMode;       // analog tiles (Gary Dec 29, 2026): 0 digital toggle, 1 analog +, 2 analog -, 3 analog tap + / hold -
@@ -206,7 +206,7 @@ struct Tile {
   uint8_t pendingValue;   // commanded value awaiting feedback (rapid presses accumulate)
   bool pendingActive;
   unsigned long pendingMs;
-  char customName[25];    // tile name defined text setting, 24 chars + 0 (Gary, Dec 30-31, 2026); empty = WHOAMI/Not Bound default
+  char customName[25];    // tile name defined text setting, 24 chars + 0 (Gary, Dec 30-31, 2026); empty = WHOAMI/No Source default
   uint8_t valueFormat;    // value display defined setting: 0 Auto, 1 Percent, 2 Raw, 3 On/Off, 4 Hidden
   char unitText[9];       // unit suffix defined text setting, appended in Auto/Raw (empty = none)
   uint16_t lastRawValue;  // last monitored raw value, re-formats on format/unit change
@@ -217,14 +217,14 @@ struct Tile {
 void btn_TilePress(int tileIndex);   // defined in Handle button
 void broadcastVirtualButtons(bool force, int pressedTile = -1);   // defined in Virtual button
 Tile tiles[TILE_PAGES * 4] = {
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
-  {"Not Bound", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0, false, 0, 10, 0, false, 0},
+  {"No Source", "--", "", false, 0, btn_TilePress, 0, 0, false, -1, -1, 0, false, false, 0, false, false,false,false,0, false,false,false,0, 0, 0}
 };
 // Settings slots (Gary Dec 28, 2026): Blank Timeout bottom-left,
 // away from paging arrows, so stepping pages cannot change it.
@@ -283,17 +283,17 @@ void Show_tile(int idx) {
   // blue=analog/info, dark=off, mid-grey=silent (grey+last value).
   uint16_t bg = 0x19A7;                       // default blue
   bool silent = (page < TILE_PAGES) && !t.namedState &&
-                (!t.bound || t.lastHeardMs == 0 ||
+                (!t.following || t.lastHeardMs == 0 ||
                  millis() - t.lastHeardMs > 25000UL);
   if (page < TILE_PAGES && (t.hiSuppressed || t.loSuppressed)) bg = 0xE38E;  // pale red: dismissed but active (Gary, Dec 25)
-  else if (silent) bg = 0x7BEF;                    // grey: unbound/silent
+  else if (silent) bg = 0x7BEF;                    // grey: no source/silent
   else if (strcmp(t.value, "ON") == 0) bg = 0x2544;    // green
   else if (strcmp(t.value, "OFF") == 0) bg = 0x2104;   // near-black
   else if (strcmp(t.value, "OPEN") == 0) bg = 0xB2A0;  // amber
   uint16_t fg = 0xFFFF;
   // RGB-family tile paints the colour it follows (Dec 28, 2026).
-  if (page < TILE_PAGES && !silent && WHAT_CMD_IS_FAMILY(t.boundCommand) &&
-      WHAT_CMD_ABILITY(t.boundCommand) == ABILITY_RGB) {
+  if (page < TILE_PAGES && !silent && WHAT_CMD_IS_FAMILY(t.followedCommand) &&
+      WHAT_CMD_ABILITY(t.followedCommand) == ABILITY_RGB) {
     bg = t.rgbValue;
     fg = (((t.rgbValue >> 5) & 0x3F) > 32) ? 0x0000 : 0xFFFF;
   }
@@ -599,14 +599,14 @@ void btn_TilePress(int tileIndex) {
   // Virtual button: digital press = opposite of actual; analog
   // press steps from actual/pending (below). The
   // broadcast is CMD_VIRT_AI_04 channel tile+1 percent from this device
-  // (Dec 28, 2026 redesign; was a physical PWM command); outputs
-  // gate on their link tables (adopt entry for feedback-bound).
+  // (Dec 28, 2026 redesign; was a physical PWM command); followers
+  // gate on their link tables (follower entry adopts the tile source; tile follows actual state for feedback).
   Tile &t = tiles[tileIndex];
 // TOC Analog tiles
   // Gary Dec 29, 2026: mode 0 digital opposite-of-actual; 1/3 step
   // up, 2 steps down, by stepPercent. Base: pending if <5 s old and
   // not stale-resynced, else actual if heard, else retained
-  // sendValue (0 at boot, pre-rebind value after rebind). Mode 3 is
+  // sendValue (0 at boot, pre-refollow value after refollow). Mode 3 is
   // tap + / hold - on TouchMini, + only on DisplayMini.
   // Broadcast CMD_VIRT_AI percent clamped 0..100 (existing path).
   tileResyncStale(t);   // stranded commanded yields to actual (Gary, Dec 31, 2026)
@@ -795,14 +795,14 @@ static void svcExit(const char *why) {
   Serial.printf("service: exit (%s) -> page %d\n", why, page);
   drawScreen();
 }
-static void svcEraseBindings(void) {
+static void svcEraseFollowerLinks(void) {
   int n = 0;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
     WHAT_LinkEntry &en = appLinkTable[e];
     if (en.source != 0xFFFF &&
         WHAT_LinkRemove(en.endpointCommand, en.endpointIndex, en.source, en.command, en.channel)) n++;
   }
-  Serial.printf("service: erased %d binding(s)\n", n);
+  Serial.printf("service: erased %d follower link(s)\n", n);
 }
 static void svcFinishReboot(uint8_t action) {
   if (action == 2) {
@@ -810,7 +810,7 @@ static void svcFinishReboot(uint8_t action) {
     prefs.putBool("svcReplace", true); prefs.end();
     Serial.println(F("service: replacement flag stored - rebooting white"));
   } else {
-    Serial.println(F("service: rebooting as preemie, bindings erased"));
+    Serial.println(F("service: rebooting as preemie, follower links erased"));
   }
   Serial.flush(); delay(100); ESP.restart();
 }
@@ -824,7 +824,7 @@ static void svcExecute(void) {
     Serial.printf("service: %s confirmed - abandon handshake running\n",
                   svcAction == 2 ? "Make Replacement" : "Make Preemie");
   } else {
-    svcEraseBindings();               // preemie: bindings still erased
+    svcEraseFollowerLinks();               // preemie: follower links still erased
     svcFinishReboot(svcAction);
   }
 }
@@ -989,7 +989,7 @@ static void formatTileValue(int ti){
     snprintf(tile.value, sizeof(tile.value), "%d%s", tile.lastNumeric, tile.unitText);
     return;
   }
-  uint16_t cmd = tile.boundCommand;
+  uint16_t cmd = tile.followedCommand;
   uint8_t ability = isNamedCommand(cmd) ? 0xFF : WHAT_CMD_ABILITY(cmd);
   bool isPercent = (ability == ABILITY_TRIAC) || (ability == ABILITY_PWM) ||
                    (ability == ABILITY_FET_LOW) || (ability == ABILITY_FET_HI) ||
@@ -1011,8 +1011,8 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       (_endpointIndex >= 1) && (_endpointIndex <= TILE_PAGES * 4)) {
     int ti = _endpointIndex - 1;
     Tile &tile = tiles[ti];
-    tile.bound = true;
-    tile.boundCommand = _command;
+    tile.following = true;
+    tile.followedCommand = _command;
     tile.lastHeardMs = millis();      // freshness: every match refreshes
     bool isNamed = isNamedCommand(_command);
     tile.namedState = isNamed;   // named latches until opposite word; stream re-arms grey
@@ -1031,7 +1031,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     if (isReply && (isPercent || ability == ABILITY_DI || ability == ABILITY_DO ||
                     ability == ABILITY_LED || ability == ABILITY_FET_LOW ||
                     ability == ABILITY_FET_HI || ability == ABILITY_DISP)) {
-      // Sync: sent value tracks the actual output, so a press means
+      // Sync: sent value tracks the followed actual state, so a press means
       // the opposite of now. Unchanged rebroadcast has no vote at
       // adopt entries, so tracking cannot phantom-toggle. Physical
       // AI replies are centivolts, not percent, so they never sync.
@@ -1052,7 +1052,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
 }
 // WHOAMI name cache (Dec 23, 2026): address -> name, learned by
 // directed ask (WHAT_AskWhoami) and by watching directed
-// SET_WHOAMI / REPLY_WHOAMI traffic to linked devices on the tap
+// SET_WHOAMI / REPLY_WHOAMI traffic to followed source devices on the tap
 // (Gary, Dec 23: a rename sent to a linked device updates tiles).
 #define NAME_CACHE_ENTRIES 16
 struct NameEntry { uint16_t addr; char name[25]; unsigned long askedMs; uint8_t asks; };
@@ -1074,9 +1074,9 @@ void learnName(uint16_t addr, const char *name) {
   nameCache[slot].addr = addr;
   snprintf(nameCache[slot].name, sizeof(nameCache[slot].name), "%s", name);
   Serial.printf("whoami %04X = %s\n", addr, name);
-  // Refresh any visible tile bound to this source.
+  // Refresh any visible tile following this source.
   for (int ti = 0; ti < TILE_PAGES * 4; ti++) {
-    if (!tiles[ti].bound) continue;
+    if (!tiles[ti].following) continue;
     for (int e = 0; e < APP_LINK_ENTRIES; e++) {
       if (appLinkTable[e].endpointCommand == CMD_VIRT_DISP_04 &&
           appLinkTable[e].endpointIndex == ti + 1 &&
@@ -1092,7 +1092,7 @@ void learnName(uint16_t addr, const char *name) {
   }
 }
 void App_OnWhoami(uint16_t source, const char *name) { learnName(source, name); }
-bool isLinkedSource(uint16_t addr) {
+bool isFollowedSource(uint16_t addr) {
   for (int e = 0; e < APP_LINK_ENTRIES; e++)
     if (appLinkTable[e].source == addr &&
         appLinkTable[e].endpointCommand == CMD_VIRT_DISP_04 &&
@@ -1139,13 +1139,13 @@ void Loop_NameWatch(void) {
     for (int i = 4; i < f.length && n < 24 && f.payload[i]; i++) name[n++] = (char)f.payload[i];
     name[n] = 0;
     if (!n) continue;
-    if (mid == SET_WHOAMI_03 && isLinkedSource(f.destination))
+    if (mid == SET_WHOAMI_03 && isFollowedSource(f.destination))
       learnName(f.destination, name);          // rename sent to a linked device
-    else if (mid == REPLY_WHOAMI_03 && isLinkedSource(f.source))
+    else if (mid == REPLY_WHOAMI_03 && isFollowedSource(f.source))
       learnName(f.source, name);               // overheard reply/squawk
   }
 }
-// Ask linked sources we cannot name yet: once Alive, paced, few retries.
+// Ask followed sources we cannot name yet: once Alive, paced, few retries.
 void Loop_NameAsk(void) {
   if (gblMailbox.networkState != WHAT_NET_ALIVE) return;
   static unsigned long lastAskMs = 0;
@@ -1177,15 +1177,15 @@ void Loop_NameAsk(void) {
   }
 }
 
-// Derive tile bound/name from the link table (Dec 23, 2026):
+// Derive tile following/name from the link table (Dec 23, 2026):
 // configurator-written entries are the truth; a tile with no entry
-// is grey Not Bound. Name from WHOAMI cache / named word / Any
+// is grey No Source. Name from WHOAMI cache / named word / Any
 // Source / address; sub from channel or second named word; custom
-// Name/Line 2 settings override display. Rebind resets heard/
+// Name/Line 2 settings override display. Refollow resets heard/
 // actual/send-known (retained sendValue stays off wire until sync).
-// Called at setup and once a second, so configurator bind/remove
+// Called at setup and once a second, so configurator link/unlink
 // shows live without reboot.
-void refreshTileBindings(void)
+void refreshTileFollowers(void)
 {
   static uint16_t prevSrc[TILE_PAGES*4], prevCmd[TILE_PAGES*4], prevCmd2[TILE_PAGES*4];
   static uint8_t prevChan[TILE_PAGES*4];
@@ -1199,7 +1199,7 @@ void refreshTileBindings(void)
           isAuraEntry(en.endpointCommand, en.endpointIndex, en.command, en.channel)) continue;
       if (!found) {
         found = true; sigSrc = en.source; sigCmd = en.command; sigChan = en.channel;
-        tiles[ti].boundCommand = en.command;
+        tiles[ti].followedCommand = en.command;
         if (isNamedCommand(en.command)) {
           snprintf(wantName, sizeof(wantName), "%s", namedCommandName(en.command));
           wantSub[0] = 0;   // no ch1: channel is meaningless for named words
@@ -1215,30 +1215,30 @@ void refreshTileBindings(void)
         snprintf(wantSub, sizeof(wantSub), "%s", namedCommandName(en.command));
       }
     }
-    if (!found) tiles[ti].boundCommand = 0;
+    if (!found) tiles[ti].followedCommand = 0;
     bool sigChanged = (sigSrc != prevSrc[ti] || sigCmd != prevCmd[ti] ||
                        sigCmd2 != prevCmd2[ti] || sigChan != prevChan[ti]);
-    if (found && (!tiles[ti].bound || sigChanged)) {
+    if (found && (!tiles[ti].following || sigChanged)) {
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");   // grey until heard
       tiles[ti].lastHeardMs = 0; tiles[ti].haveActual = false; tiles[ti].namedState = false;
-      tiles[ti].sendKnown = false; tiles[ti].pendingActive = false;   // (re)bound: value unknown until feedback or press
-      Serial.printf("tile %d bound <- %04X cmd %02X ch %u (%s)\n", ti, sigSrc, sigCmd, sigChan, wantName);
+      tiles[ti].sendKnown = false; tiles[ti].pendingActive = false;   // (re)following: value unknown until feedback or press
+      Serial.printf("tile %d following source %04X cmd %02X ch %u (%s)\n", ti, sigSrc, sigCmd, sigChan, wantName);
     }
     if (found && (strcmp(tiles[ti].name, wantName) || strcmp(tiles[ti].sub, wantSub))) {
       snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%s", wantName);
       snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "%s", wantSub);
       if (screenOn && page == ti / 4) Show_tile(ti % 4);
     }
-    if (!found && tiles[ti].bound) {
-      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+    if (!found && tiles[ti].following) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "No Source");
       tiles[ti].sub[0] = 0;
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
       tiles[ti].lastHeardMs = 0; tiles[ti].namedState = false;
-      Serial.printf("tile %d unbound\n", ti);
+      Serial.printf("tile %d not following\n", ti);
     }
     prevSrc[ti]=sigSrc; prevCmd[ti]=sigCmd; prevCmd2[ti]=sigCmd2; prevChan[ti]=sigChan;
-    if (found != tiles[ti].bound) {
-      tiles[ti].bound = found;
+    if (found != tiles[ti].following) {
+      tiles[ti].following = found;
       if (screenOn && page == ti / 4) Show_tile(ti % 4);
     }
   }
@@ -1275,13 +1275,13 @@ uint16_t netLampColor(void)
 // Virtual button broadcasts (slice 4, Dec 23, 2026; Dec 28, 2026
 // redesign): every KNOWN tile is a virtual source. Press/refresh
 // sends CMD_VIRT_AI_04 channel tile+1 percent, plus RPLY_VIRT mirror
-// of the family it follows. Unknown tiles (boot/rebind, no press or
+// of the family it follows. Unknown tiles (boot/refollow, no press or
 // reply/named sync yet) send neither - except a heard TMPTR/RGB
-// mirror may send alone. Unbound-but-known tiles mirror as AI;
-// unbound unknown tiles are silent. Max 8 + 8 blocks.
+// mirror may send alone. Known tiles with no source mirror as AI;
+// unknown tiles with no source are silent. Max 8 + 8 blocks.
 // Press packet carries ONLY the pressed tile; 10 s refresh
 // announces every known tile (all synced by then). Declared as AI abilities so
-// the configurator offers them as bindable inputs.
+// the configurator offers the tiles as sources a follower may follow.
 void broadcastVirtualButtons(bool force, int pressedTile) {
   if (mySourceAddress >= 0xFFFF) return;   // not joined: stay silent
   static unsigned long lastSendMs = 0;
@@ -1303,11 +1303,11 @@ void broadcastVirtualButtons(bool force, int pressedTile) {
   for (int i = 0; i < TILE_PAGES * 4; i++) {
     if (force && pressedTile >= 0 && i != pressedTile) continue;
     uint8_t channel = (uint8_t)(i + 1);   // tile virtual channel 1..8
-    uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].boundCommand)
-                        ? WHAT_CMD_ABILITY(tiles[i].boundCommand)
+    uint8_t ability = WHAT_CMD_IS_FAMILY(tiles[i].followedCommand)
+                        ? WHAT_CMD_ABILITY(tiles[i].followedCommand)
                         : ABILITY_AI;
-    // Boot/rebind: sendValue is unknown (0 at boot, retained across
-    // rebind), not a command - announcing 0 drove COM5 to 0% on
+    // Boot/refollow: sendValue is unknown (0 at boot, retained across
+    // refollow), not a command - announcing 0 drove COM5 to 0% on
     // power cycle before its reply was adopted (Gary, Dec 31, 2026).
     // Silent until press or reply/named sync; command-family
     // feedback alone does not make it known.
@@ -1400,7 +1400,7 @@ void Loop_VirtualButton(void)
 // Tile mode/step/name/value-format/unit/line-2 are FA/FB defined
 // settings (Gary, Dec 29-31, 2026), not library commands: id 1+i*2 = Tile
 // mode (choice), id 2+i*2 = Tile step % (step-value 1..100),
-// id 17+i = Tile name (text, empty = WHOAMI/Not Bound default),
+// id 17+i = Tile name (text, empty = WHOAMI/No Source default),
 // id 25+i = Tile value format (choice Auto/Percent/Raw/On-Off/
 // Hidden), id 33+i = Tile unit suffix (text), id 41+i = Tile
 // line 2 text (empty = default ch<channel>). Configurator renders
@@ -1497,7 +1497,7 @@ void setup() {
   WHAT_SetLinkMatchRoutine(&App_OnLinkMatch);
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
   WHAT_SetWhoamiRoutine(&App_OnWhoami);
-  WHAT_SetTapEnabled(true);   // watch renames to linked devices
+  WHAT_SetTapEnabled(true);   // watch renames to followed source devices
   WHAT_begin();
   { Preferences prefs; prefs.begin("what-touch", false);
     if (prefs.getBool("svcReplace", false)) {
@@ -1507,7 +1507,7 @@ void setup() {
         : F("service: replacement flag but not preemie - refused"));
     }
     prefs.end(); }
-    refreshTileBindings();   // tiles follow the stored link table
+    refreshTileFollowers();   // tiles follow the stored link table
   drawScreen();
   setBacklight(true);
   lastActivityMs = millis();
@@ -1567,8 +1567,8 @@ void loop() {
       }
     }
   }
-  static unsigned long _bindCheckMs = 0;
-  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshTileBindings(); }
+  static unsigned long _followerCheckMs = 0;
+  if (now - _followerCheckMs > 1000) { _followerCheckMs = now; refreshTileFollowers(); }
 
   // Grey transition: redraw a visible tile crossing 25 s silence.
   static unsigned long _greyCheckMs = 0;
@@ -1579,7 +1579,7 @@ void loop() {
       Tile &tile = tiles[page * 4 + i];
       int ti = page * 4 + i;
       bool silent = !tile.namedState &&
-                    (!tile.bound || tile.lastHeardMs == 0 ||
+                    (!tile.following || tile.lastHeardMs == 0 ||
                      now - tile.lastHeardMs > 25000UL);
       if (silent != _wasSilent[ti]) { _wasSilent[ti] = silent; Show_tile(i); }
     }
