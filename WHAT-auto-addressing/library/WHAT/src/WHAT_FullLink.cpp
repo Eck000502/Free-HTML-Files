@@ -1,4 +1,4 @@
-#define WHAT_FULLLINK_INO_VERSION 26123101   // Dec 31, 2026: comment audit only.
+#define WHAT_FULLLINK_INO_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary; behavior unchanged. Prior Dec 31, 2026: comment audit only.
 
 #include "WHAT.h"   // (Library conversion, Dec 9, 2026: the base the ritual stands on - its link table, globals and functions moved into the library with it.)
 #include "WHAT_FullLink.h"   // -This routine- as part of the WHAT system.
@@ -77,12 +77,12 @@ void WHAT_HardwareCheck(void);
 //
 // SPLIT (Nov 30, 2026, Gary's design): this file is now ONLY the button
 // pairing ritual (WHAT_LinkCheck) and its hardware helper. The
-// per-output link TABLE - entries, staging handlers, dispatch, and the
+// per-follower link TABLE - entries, staging handlers, dispatch, and the
 // SET/GET/REPLY configuration messages - moved into the base
 // (z_WHAT.ino / z_WHAT.h), where every WHAT device carries it by
 // default; see z_WHAT_FullLink.h for the reasoning. The ritual's table
 // writes still work as they did from Nov 27, 2026: where it stored one
-// peer address in links[], it FILLS one entry per output naming the
+// peer address in links[], it FILLS one entry per follower naming the source
 // peer (WHAT_LinkFillFromPeer), and where it blanked a peer's slot it
 // clears ALL of the peer's entries (WHAT_LinkClearPeer, in z_WHAT.ino).
 
@@ -179,7 +179,7 @@ void Rx_REJECT_FULL_LINK_03(WHAT_Packet _WHAT_Rx_Packet, uint8_t _index)
 {  // This would be recieved if some other device started creating a link, but then timed out.
    gblJoining.sourceAddress = _WHAT_Rx_Packet.sourceaddress;
   gblFullLink.peerAddress = _WHAT_Rx_Packet.sourceaddress; // Capture the peer NOW (Dec 10, 2026) - see peerAddress in the header.
-   // (Experiment Dec 12, 2026: the staged-outputs write that stood
+   // (Experiment Dec 12, 2026: the staged-follower write that stood
    // here went with the app table; the ritual needs no staging.)
    gblFullLinkRxFlags.f_REJECT_FULL_LINK_03 = true;
    #ifdef LINK_MONITOR
@@ -390,7 +390,7 @@ void WHAT_LinkCheck(void)
         gblFullLinkRxFlags.f_ACCEPT_FULL_LINK_03 = false;     // Make sure previously set flag is cleared.
         // (Nov 27, 2026: the slot logic became entry logic - if any entry
         // already names the acceptor, this re-ask REMOVES the link, as
-        // before; otherwise the fill writes one entry per output.)
+        // before; otherwise the fill writes one entry per follower.)
         if(_AppLinkPeerLinked(gblFullLink.peerAddress))
         { // If the same address tries to link again, it should be removed from the link:
           _AppLinkRemoved(gblFullLink.peerAddress);  // (Persists inside.)
@@ -463,7 +463,7 @@ void WHAT_LinkCheck(void)
       if( (gblMailbox.networkButton == HIGH) & (mySourceAddress <0xFFFF) )
       {
         // WHAT_PRE_LINK_REQUESTED already verified that this device is not already linked to this source address.
-        _AppLinkEstablished(gblFullLink.peerAddress); // Write one entry per output naming the requester (persists inside the fill).
+        _AppLinkEstablished(gblFullLink.peerAddress); // Write one entry per follower naming the source requester (persists inside the fill).
         // Tx link Confirmation
         WHAT_Packet _WHAT_Tx_Packet;  // Make a temporary transmit packet
         _WHAT_Tx_Packet.WHAT_MAC_MESSAGE;
@@ -589,14 +589,14 @@ void WHAT_HardwareCheck(void)
 {
 #ifdef WHAT_LINK_APP_SENDS_VALUES
   // WHAT_LINK_APP_SENDS_VALUES (Nov 27, 2026): this folder's app
-  // (WHAT_RemoteControl) already broadcasts its inputs as CMD_PWM_04
+  // (WHAT_RemoteControl) already broadcasts its physical inputs as CMD_PWM_04 sources
   // blocks from its own Loop_SendData, on its own scale (percent of
   // measured supply). The link layer originates nothing here, and
   // received values are matched in WHAT_LinkDispatch() - so in this
   // folder there is nothing for the hardware check to do.
 #else
-  // Host apps that do NOT broadcast their own inputs (WHAT_Remote):
-  // read the inputs as percents of full scale and broadcast them as
+  // Host apps that do NOT broadcast their own input sources (WHAT_Remote):
+  // read the physical inputs as percents of full scale and broadcast them as sources
   // CMD_PWM_04 blocks when any of them moves beyond the deadband.
   // (The Remote Board's inputs arrive through divider networks into
   // analog pins, and A6 has no digital input at all on the Nano -
