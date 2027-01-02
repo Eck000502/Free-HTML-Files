@@ -48,9 +48,9 @@
   button.outbtn { background: #fff; color: #2050a0; width: 100%; text-align: left; margin: 4px 0; }
   .linkrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #e5e5e0; padding: 10px 4px; font-size: 15.5px; }
   .navrow { display: flex; gap: 8px; margin-bottom: 12px; }
-  .output-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
-  .output-grid .card { margin-bottom: 0; }
-  @media (max-width: 900px){ .output-grid { grid-template-columns: 1fr; } .linkrow { align-items: flex-start; flex-direction: column; } }
+  .follower-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+  .follower-grid .card { margin-bottom: 0; }
+  @media (max-width: 900px){ .follower-grid { grid-template-columns: 1fr; } .linkrow { align-items: flex-start; flex-direction: column; } }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
   button[aria-pressed="true"] { background: #2050a0; color: #fff; border-color: #2050a0; }
   button.remove { background: #fff; color: #a33b32; border-color: #c9a19d; }
@@ -58,7 +58,7 @@
   .badge.heard { color: #1c7a1c; border-color: #a9cdb0; background: #eef7ef; }
   .stream-meta { color: #666; font-size: 13px; margin-top: 2px; }
   /* Declared-but-not-heard candidates sit in their own group at the
-     bottom of the Add Link list (Gary, Dec 28, 2026): still bindable,
+     bottom of the Add Link list (Gary, Dec 28, 2026): still followable,
      just not mixed in with streams actually heard. */
   .candidate-group { color: #555; font-size: 14px; font-weight: 600; margin: 14px 0 2px 0; padding-top: 10px; border-top: 1px solid #ddd; }
   /* Add Link by WHOAMI/device (Gary, Dec 28, 2026): device names first,
@@ -101,7 +101,7 @@
 <body>
 <div class="wrap">
   <h1>WHAT Configurator</h1>
-  <div class="sub">Served by the bridge host, which also stores shared page configuration and runs Virtual Outputs. The USB unit relays WHAT traffic; everything it hears shows up here.</div>
+  <div class="sub">Served by the bridge host, which also stores shared page configuration and runs Virtual Sources. The USB unit relays WHAT traffic; everything it hears shows up here.</div>
   <div class="card status">
     Unit: <span id="unitStatus" class="bad">checking…</span> &nbsp;•&nbsp;
     Live feed: <span id="feedStatus" class="bad">connecting…</span>
@@ -157,20 +157,20 @@
     <div class="card">
       <h2>Settings</h2>
       <div class="row"><button class="changeEnableBtn change-off" aria-pressed="false">Changes: OFF</button>
-      <span class="hint">Changes start disabled every load; a Changes button is on every card. Enable Changes to rename devices, edit links/settings/alerts, clear data, send raw messages, or start/send/step/play a Virtual Output. Button names and Virtual Output parameters can be edited while OFF.</span></div>
+      <span class="hint">Changes start disabled every load; a Changes button is on every card. Enable Changes to rename devices, edit links/settings/alerts, clear data, send raw messages, or start/send/step/play a Virtual Source. Button names and Virtual Source parameters can be edited while OFF.</span></div>
       <h2>Virtual Buttons</h2>
       <div class="hint">Only configured buttons show on Main. Name and configured state are bridge-shared (what_config.json), so phone and desktop agree; this browser also keeps a local copy.</div>
       <div id="virtualButtonSettings"></div>
     </div>
     <div class="card">
-      <h2>Virtual Output</h2>
+      <h2>Virtual Source</h2>
       <div class="hint" style="margin-bottom:8px">A software information endpoint run by the bridge host, broadcasting from the bridge address.
-      Bind a real output to it in Add Link (source: Virtual Output — bridge), then start it and watch the output follow.
+      Bind a follower endpoint to it in Add Link (source: Virtual Source — bridge), then start it and watch the follower follow.
       Parents with children repeat it across hops, so it doubles as the range/relay test instrument.
       Starting, sending, stepping, and playing require Changes ON; Stop always works. Broadcasts survive page reload; they stop on Stop, Changes OFF, or bridge-host restart.</div>
-      <div class="row"><button id="voStopAll" class="remove" style="display:none">Stop all virtual outputs</button>
-      <span class="hint bad" id="voAirtime"></span></div>
-      <div id="virtualOutputs"></div>
+      <div class="row"><button id="vsStopAll" class="remove" style="display:none">Stop all virtual sources</button>
+      <span class="hint bad" id="vsAirtime"></span></div>
+      <div id="virtualSources"></div>
     </div>
 
   </div>
@@ -196,7 +196,7 @@
     <div class="card">
       <h2>Send</h2>
       <div class="row">
-        <label>Destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
+        <label>Frame destination <input id="rawDst" class="mono" size="5" value="FFFF"></label>
         <label>Payload <input id="rawPayload" class="mono" size="52" placeholder="05 04 F0 34 03"></label>
         <button id="rawSendBtn" data-change="1">Send</button> <span id="rawMsg" class="bad"></span>
       </div>
@@ -215,7 +215,7 @@
     </div>
   </div>
 
-  <!-- ======================= DEVICE: inputs and outputs ======================= -->
+  <!-- ======================= DEVICE: sources and followers ======================= -->
   <div id="viewDevice" style="display:none">
     <div class="navrow">
       <button id="devHomeBtn">Home</button>
@@ -237,12 +237,12 @@
       </div>
     </div>
     <div class="card">
-      <h2 data-help="tile">Inputs</h2>
-      <div id="dvInputs"><div class="hint">Nothing heard from this device yet.</div></div>
+      <h2 data-help="sources">Sources <span class="hint">(what this device announces)</span></h2>
+      <div id="dvSources"><div class="hint">Nothing heard from this device yet.</div></div>
     </div>
     <div class="card">
-      <h2 data-help="outputs">Outputs <span class="hint">(click an output to link it; tile alert + Mode/Step/Name/Line 2/Value/Unit grouped with each tile)</span></h2>
-      <div id="dvOutputs"></div>
+      <h2 data-help="followers">Followers <span class="hint">(click a follower endpoint to choose its source; tile alert + Mode/Step/Name/Line 2/Value/Unit grouped with each tile)</span></h2>
+      <div id="dvFollowers"></div>
     </div>
     <div class="card" id="dvSettingsCard">
       <h2 data-help="settings">Defined Settings <span class="hint">(declared by the device app, FA/FB; tile settings are grouped with their tile above)</span></h2>
@@ -250,27 +250,27 @@
     </div>
   </div>
 
-  <!-- ======================= OUTPUT: its links ======================= -->
-  <div id="viewOutput" style="display:none">
+  <!-- ======================= FOLLOWER: its links ======================= -->
+  <div id="viewFollower" style="display:none">
     <div class="navrow">
       <button id="outHomeBtn">Home</button>
       <button id="outBackBtn" class="secondary">Back</button>
     </div>
     <div class="card">
-      <h2 id="ovTitle">Output</h2>
-      <h2 style="margin-top:14px">This output responds to <span class="hint" id="ovLinksStatus"></span></h2>
-      <div id="ovLinks"><div class="hint">Asking the device for its link table…</div></div>
+      <h2 id="fvTitle">Follower</h2>
+      <h2 style="margin-top:14px">This follower follows <span class="hint" id="fvLinksStatus"></span></h2>
+      <div id="fvLinks"><div class="hint">Asking the device for its link table…</div></div>
     </div>
-    <div class="output-grid">
+    <div class="follower-grid">
       <div class="card" id="addCommandCard" data-help="command">
         <h2>Add Command</h2>
-        <div class="hint" style="margin-bottom:8px">When the command is heard, this output does what you pick here. The value is stored in the link entry itself — the command carries none. Named commands are always available, even if none has been heard yet.</div>
+        <div class="hint" style="margin-bottom:8px">When the named command broadcast is heard, this follower does what you pick here. The value is stored in the link entry itself — the command carries none. Named commands are always available, even if none has been heard yet.</div>
         <div id="addCommandList"></div>
         <div class="hint" id="addCommandNote" style="margin-top:8px"></div>
       </div>
       <div class="card" id="addLinkCard" data-help="addlink">
         <h2>Add Link</h2>
-        <div class="hint" style="margin-bottom:8px">Bind this output to information available on the network. Candidates come from WHOAMI/abilities and heard traffic, filtered for this output. Binding types are app-by-app: an entry can be stored before that device's app acts on a newer family.</div>
+        <div class="hint" style="margin-bottom:8px">Choose a source for this follower to follow. Candidates come from WHOAMI/abilities and heard traffic, filtered for this follower. Binding types are app-by-app: an entry can be stored before that device's app acts on a newer family.</div>
         <div id="addLinkList"></div>
         <div class="hint" id="addLinkNote" style="margin-top:8px"></div>
       </div>
@@ -281,7 +281,7 @@
 
 <script>
 "use strict";
-var PAGE_BUILD = "26123110";   // Dec 31, 2026: virtual percent controls renamed Analog -> PWM in labels/help (physical Analog Input volts unchanged; wire commands unchanged). Prior same day: cosmetic phone-width fix - defined-setting rows (Mode/Step/Name/Line 2/Value/Unit, alert row) shrink/wrap, label keeps minimum width, Set stays visible; no behavior change. Prior same day: tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs, FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile output/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step PWM tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
+var PAGE_BUILD = "27010201";   // Jan 2, 2027 (Gary): source/follower vocabulary - Information has a source and followers. Configuration has a destination. Virtual Output renamed Virtual Source in labels/help; Inputs/Outputs renamed Sources/Followers; Output state renamed Actual state; stored keys and wire unchanged. Prior Dec 31, 2026: virtual percent controls renamed Analog -> PWM in labels/help (physical Analog Input volts unchanged; wire commands unchanged). Prior same day: cosmetic phone-width fix - defined-setting rows (Mode/Step/Name/Line 2/Value/Unit, alert row) shrink/wrap, label keeps minimum width, Set stays visible; no behavior change. Prior same day: tile Mode row carries per-mode help/tooltip beside the selection, updating as it changes; global HELP preserved. Prior same day: text box/input/display truncated to actual 24 chars after set/reply. Prior same day: text settings 24 chars. Prior same day: FA/FB name strings honest (FA02 _0E, text _VAR). Prior same day: comment/HELP audit only - bridge-owned Virtual Outputs (now Virtual Sources), FA/FB numeric-vs-text, grouped tile settings, Changes exceptions. Prior same day: Set clicked while Changes OFF blinks every Changes button, nothing sent. Prior same day: Tile Line 2 text setting grouped with tile (empty = default sub-label). Prior same day: tile settings grouped with tile follower/alert; text setting current value fix.   // Dec 29, 2026 (Gary): Settings button beside Changes ON/OFF in Virtual Buttons card. Prior same day: tile mode/step PWM tiles. Prior Dec 28, 2026 (Gary): Add Link dedupes identical streams, aliases shown. Add Link grouped by WHOAMI/device with Expand. 15+ abilities count - labels, channel entry box.   // Page build YYMMDD## - footer shows it; HTML changes do not reach packaged exe until rebuilt+restarted - compare footer with expected PAGE_BUILD (Gary, Dec 26, 2026). Bump on every page change.
 // ---- WHAT dictionary pieces (from WHAT_Command.h) -------------------
 var ABILITY_NAMES = ["TMPTR","AI","DI","DO","LED","RGB","FET_LOW","FET_HI","TRIAC","PWM","DISP"]; // positions 0..10; 11-15 reserved
 // Command redesign (Gary, Dec 28, 2026): low nibble = ability
@@ -348,7 +348,7 @@ var MID = { GET_IDENTITY:0xF234, REPLY_ABILITIES:0xF236, REPLY_WHOAMI:0xF238, SE
             CMD_VIRT_FET_LOW:0x00A6, CMD_VIRT_FET_HI:0x00A7, CMD_VIRT_TRIAC:0x00A8, CMD_VIRT_PWM:0x00A9, CMD_VIRT_DISP:0x00AA,
             RPLY_VIRT_TMPTR:0x00B0, RPLY_VIRT_AI:0x00B1, RPLY_VIRT_DI:0x00B2, RPLY_VIRT_DO:0x00B3, RPLY_VIRT_LED:0x00B4, RPLY_VIRT_RGB:0x00B5,
             RPLY_VIRT_FET_LOW:0x00B6, RPLY_VIRT_FET_HI:0x00B7, RPLY_VIRT_TRIAC:0x00B8, RPLY_VIRT_PWM:0x00B9, RPLY_VIRT_DISP:0x00BA };
-var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app binding mode (Gary, Dec 11, 2026).
+var FLAG_TOGGLE = 0x01, FLAG_VALUE = 0x02, FLAG_INVERT = 0x04; // LINK_ENTRY_FLAG_*; INVERT is the configurator/app follow mode (Gary, Dec 11, 2026).
 var ANY_SOURCE = 0xFFFE;                     // A command entry's stored source: "any" (Gary's design, Dec 7, 2026)
 var MAX_ENTRIES = 32;   // Link table capacity (Gary, Dec 12, 2026: 32-entry table; marker flags byte reports the device's real capacity).
 var STALE_MS = 30000;                        // A device not heard for this long goes grey.
@@ -504,7 +504,7 @@ function decodeAbilities(counts){
 // Outputs this device offers, from its abilities.
 //
 // ENDPOINT-COMMAND RULING (Gary, Dec 28, 2026): a link entry names
-// its output by (endpoint-command, endpoint-index) - the IDENTITY
+// its follower endpoint by (endpoint-command, endpoint-index) - the IDENTITY
 // family command plus a 1-254 index within that family. The old
 // space bits are GONE (tiles are no longer endpoint 0x41, the aura
 // is no longer endpoint 3). Derivation is direct, no bank
@@ -524,7 +524,7 @@ function decodeAbilities(counts){
 // FET_LOW 3) now shows both families as separate rows, and a
 // binding stored under 73/01 does not show under 76/01 - exact
 // (command, index) match is the whole test, by design.
-function outputKinds(rec){
+function followerKinds(rec){
   var out = [];
   function add(count, epCmd, kind, label){
     for (var i = 1; i <= count; i++)
@@ -544,7 +544,7 @@ function outputKinds(rec){
                label: "Tile " + (Math.floor(d / 4) + 1) + "." + (d % 4 + 1) });
   if (!out.length){
     for (var u = 1; u <= 3; u++)
-      out.push({ epCmd: MID.CMD_PHYS_FET_LOW, epIdx: u, kind: "FET", label: "Output " + u });   // fallback before abilities are known
+      out.push({ epCmd: MID.CMD_PHYS_FET_LOW, epIdx: u, kind: "FET", label: "Follower " + u });   // fallback before abilities are known
   }
   return out.slice(0, 24);
 }
@@ -556,13 +556,13 @@ function endpointLabel(epCmd, epIdx){
   else name = epCmd > 0xFF ? a4(epCmd) : b2(epCmd);
   return name + "/" + b2(epIdx);
 }
-// Does a stored link entry belong to output o? Exact match on BOTH
+// Does a stored link entry belong to follower o? Exact match on BOTH
 // endpoint-command and endpoint-index (Dec 28, 2026) - 75/01 (aura)
 // is not AA/01 (Tile 1.1), and 76/03 is not 73/03. No family or
 // space-bit discriminator remains. (Named-command FLAG_VALUE
 // entries are still offered only on Digital/LED/FET/Display,
-// never RGB - that gate lives in renderOutput.)
-function entryForOutput(e, o){
+// never RGB - that gate lives in renderFollower.)
+function entryForFollower(e, o){
   return e.epCmd === o.epCmd && e.epIdx === o.epIdx;
 }
 function nameOf(addr){
@@ -575,7 +575,7 @@ function nameOf(addr){
 // configurator's compatibility vocabulary, unchanged where possible.
 var ABILITY_FAMILIES = ["tmptr","analog","digital","digital","lights","color","fet","fet","triac","pwm","disp"];
 function streamFamily(command){
-  if (command === 0xFB01) return "analog";   // Defined-setting value stream (Gary, Dec 29, 2026): bindable, channel = setting id.
+  if (command === 0xFB01) return "analog";   // Defined-setting value stream (Gary, Dec 29, 2026): followable source, channel = setting id.
   var page = command & 0xF0, ability = command & 0x0F;
   if ((page !== 0x70 && page !== 0x80 && page !== 0xA0 && page !== 0xB0) || ability > 10) return null;
   return ABILITY_FAMILIES[ability];
@@ -591,13 +591,13 @@ function streamLabel(command, channel){
     case 0: base = "Temperature"; break;
     case 1: base = virtual ? "Virtual PWM" : "Analog Input"; break;
     case 2: base = "Digital Input"; break;
-    case 3: base = "Digital Output"; break;
+    case 3: base = actual ? "Digital Output actual" : "Digital Output"; break;
     case 4: base = "Light"; break;
     case 5: base = "Color Light"; break;
-    case 6: base = actual ? "FET Low Output" : "FET Low"; break;
-    case 7: base = actual ? "FET Hi Output" : "FET Hi"; break;
-    case 8: base = actual ? "Triac Output" : "Triac"; break;
-    case 9: base = actual ? "Output PWM" : "PWM Channel"; break;
+    case 6: base = actual ? "FET Low actual" : "FET Low"; break;
+    case 7: base = actual ? "FET Hi actual" : "FET Hi"; break;
+    case 8: base = actual ? "Triac actual" : "Triac"; break;
+    case 9: base = actual ? "PWM actual" : "PWM Channel"; break;
     default: base = "Display Tile"; break;
   }
   return (virtual && ability !== 1 ? "Virtual " : "") + base + " " + channel;
@@ -784,35 +784,38 @@ function logLine(text, cls){
 // headings/cards; individual tile-setting controls do not retarget it.
 var HELP_TOPICS = {
   main: { title: "Devices and listening",
-    quick: "WHAT information is broadcast, never addressed to a peer. Every device hears it; only a device whose link table says it cares will act. Configuration fills in those listening tables — it does not wire a sender to a receiver.",
-    deep: "<p>Think of each stream as an announcement: <i>“Virtual PWM 1 is now 40%.”</i> The sender does not know or care who acts on it. An output acts only when its own link entry matches that announcement.</p><p>That is why removing a link changes the receiver, not the sender: the tile keeps announcing, the output stops caring.</p>" },
+    quick: "Information has a source and followers. Configuration has a destination. Broadcast information is never addressed to a peer; only a follower whose link table names that source will act. Configuration writes those follower entries — it does not wire a source to a destination.",
+    deep: "<p>Think of each stream as an announcement: <i>“Virtual PWM 1 is now 40%.”</i> The source does not know or care who follows it. A follower acts only when its own link entry matches that source announcement.</p><p>That is why removing a link changes the follower, not the source: the tile keeps announcing, the follower stops caring.</p>" },
   virtual: { title: "Virtual Buttons",
-    quick: "A Virtual Button controls a bridge-owned Virtual Output broadcasting from the bridge address. Bind a real output to it in Add Link, then press it here or on a phone.",
-    deep: "<p>The button announces a value; outputs bound to that Virtual Output stream follow it. Nothing is sent <i>to</i> the output — the output chose to listen.</p>" },
+    quick: "A Virtual Button drives a bridge-owned Virtual Source broadcasting from the bridge address. Make a follower follow it in Add Link, then press it here or on a phone.",
+    deep: "<p>The button announces a value; followers following that Virtual Source stream act on it. Nothing is sent <i>to</i> a follower — the follower chose to listen.</p>" },
   tile: { title: "A tile is two things: button out, light in",
-    quick: "Tile <b>input</b> (your finger) broadcasts the tile's Virtual PWM / virtual command stream. Tile <b>output</b> (the light and number on glass) follows whatever stream the tile is bound to — normally the real output's reply, so the glass shows actual truth.",
-    deep: "<p>The two halves are independent and each needs its own binding:</p><ol><li><b>Control path:</b> on the real output (for example FET Low 1), Add Link → Follow the tile's <b>Virtual PWM</b> stream. Now presses move the output.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real output's <b>reply</b> (Output State). Now the glass shows the actual value, and a PWM + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and a PWM − tile may think the value is 0% and clamp there, even while the output sits at 100%. That is the tile not knowing, not the output refusing.</p>" },
+    quick: "Tile <b>source half</b> (your finger) broadcasts the tile's Virtual PWM / virtual command stream. Tile <b>follower half</b> (the light and number on glass) follows whatever source the tile follows — normally the real follower's actual-state reply, so the glass shows actual truth.",
+    deep: "<p>The two halves are independent and each needs its own link entry:</p><ol><li><b>Control path:</b> on the real follower (for example FET Low 1), Add Link → Follow the tile's <b>Virtual PWM</b> stream. Now presses move the FET.</li><li><b>Feedback path:</b> on the tile itself, Add Link → Follow the real follower's <b>actual-state reply</b>. Now the glass shows the actual value, and a PWM + / − tile steps from that actual value.</li></ol><p>Skip the feedback path and a PWM − tile may think the value is 0% and clamp there, even while the FET sits at 100%. That is the tile not knowing, not the follower refusing.</p>" },
   settings: { title: "Defined Settings (FA/FB)",
     quick: "These knobs are declared by the device app itself — name, kind (toggle / step / choice / text), and choices travel from the device. This page renders them generically; no app-specific configurator code is needed. Pick a value and press Set (Changes ON).",
-    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Outputs. Name empty = WHOAMI/Not Bound; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p><b>Modes:</b> Digital toggle flips 0/100%; PWM + adds Step % per press; PWM \u2212 subtracts Step %; Tap + / hold \u2212 adds on a quick tap and subtracts once after a 700 ms hold (touch display). The help line under each Tile Mode row follows the selected mode.</p><p>A numeric defined setting's value is also broadcast (FB01), so another output can bind to <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET following Tile 1.1 Step %.</p>" },
-  outputs: { title: "Outputs: click one to choose what it listens to",
-    quick: "An output does nothing until its link table matches an announcement. Click an output, then Add Link to pick the stream it obeys, or Add Command for a named command like Good Morning.",
-    deep: "<p>For a PWM tile pair, bind the output to <b>each</b> tile's Virtual PWM stream (Tile 1.1 = Virtual PWM 1, Tile 1.3 = Virtual PWM 3). Then bind each tile's feedback to this output's reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
-  addlink: { title: "Add Link: choose an announcement to obey",
-    quick: "Expand a device by WHOAMI name, then Follow the stream this output should obey. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> streams are still bindable. Follow Inverted flips the value; REMOVE deletes the entry from this output.",
-    deep: "<p><b>PWM pair recipe:</b></p><ol><li>With Changes ON, set Tile 1.1 Mode = PWM + and Tile 1.3 Mode = PWM −, grouped with each tile under Outputs; set each Step % and press Set.</li><li>On the output, Add Link → Expand the display → Follow <b>Virtual PWM 1</b> and <b>Virtual PWM 3</b> (one entry per stepping tile).</li><li>Click each tile row under Outputs, then Add Link → Expand the output device → Follow its reply row (for example FET Low Output 1, Output state badge), so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to an output channel, the binding lives on the output: it names the tile's stream. The tile itself is never told a destination.</p>" },
+    deep: "<p>Tile Mode/Step %/Name/Line 2/Value/Unit are grouped with each tile under Followers. Name empty = WHOAMI/No Source; Line 2 empty = default sub-label such as ch&lt;channel&gt; or second named word; Value = Auto/Percent/Raw/On-Off/Hidden; Unit appended in Auto/Raw. No reflash.</p><p>Tile Mode and Tile Step % are defined settings: the display app declares them, the configurator asks on device open and re-asks after 5 s of silence until complete, and Set sends the value back to that device, which stores it. Tile mode is display-app behavior, so it lives here rather than in the shared library command set.</p><p><b>Modes:</b> Digital toggle flips 0/100%; PWM + adds Step % per press; PWM \u2212 subtracts Step %; Tap + / hold \u2212 adds on a quick tap and subtracts once after a 700 ms hold (touch display). The help line under each Tile Mode row follows the selected mode.</p><p>A numeric defined setting's value is also broadcast (FB01), so another follower can follow <b>Defined Setting N</b>; text settings (Name/Line 2/Unit) do not broadcast FB01 in Add Link and follow the knob itself — for example a FET follower following Tile 1.1 Step %.</p>" },
+  followers: { title: "Followers: click one to choose its source",
+    quick: "A follower does nothing until its link table matches a source announcement. Click a follower, then Add Link to pick the source it follows, or Add Command for a named command like Good Morning.",
+    deep: "<p>For a PWM tile pair, make the follower follow <b>each</b> tile's Virtual PWM source (Tile 1.1 = Virtual PWM 1, Tile 1.3 = Virtual PWM 3). Then make each tile's feedback follow this follower's actual-state reply so both tiles step from the same actual value and stay in sync without knowing each other exist.</p>" },
+  addlink: { title: "Add Link: choose a source to follow",
+    quick: "Expand a device by WHOAMI name, then Follow the source this follower should follow. <b>Heard</b> streams have been seen recently; <b>Declared but not heard yet</b> sources are still followable. Follow Inverted flips the value; REMOVE deletes the entry from this follower.",
+    deep: "<p><b>PWM pair recipe:</b></p><ol><li>With Changes ON, set Tile 1.1 Mode = PWM + and Tile 1.3 Mode = PWM −, grouped with each tile under Followers; set each Step % and press Set.</li><li>On the follower, Add Link → Expand the display → Follow <b>Virtual PWM 1</b> and <b>Virtual PWM 3</b> (one entry per stepping tile).</li><li>Click each tile row under Followers, then Add Link → Expand the follower device → Follow its actual-state reply row (for example FET Low actual 1, Actual state badge), so the glass shows actual value and stepping starts from truth.</li></ol><p>To tie a tile to a follower, the link entry lives on the follower: it names the tile as its source. The tile itself is never told a destination. Information has a source and followers. Configuration has a destination.</p>" },
   command: { title: "Add Command: named announcements",
-    quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this output's link entry. Turn Off is the inverted entry under the label.",
-    deep: "<p>Named-command state latches: the output holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, check Changes ON and complete link readback; the app may also not declare named-command support.</p>" },
+    quick: "Good Morning, Goodnight, I'm Leaving and friends carry no value — the action (Turn On / Turn Off / a percent) is stored in this follower's link entry. Turn Off is the inverted entry under the label.",
+    deep: "<p>Named-command state latches: the follower holds the last command's action until the opposite command is heard. If Turn On / Turn Off is greyed, check Changes ON and complete link readback; the app may also not declare named-command support.</p>" },
   device: { title: "This device",
-    quick: "Inputs are what this device announces. Defined Settings are knobs its app declares. Outputs are endpoints you click to choose what they listen to. A display tile is both: button announces out, light follows a bound reply in.",
-    deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Outputs, then click the tile to bind its feedback light to a real output's reply. Bind the real output to the tile's Virtual PWM stream to complete the loop.</p>" },
-  config: { title: "Settings and Virtual Outputs",
-    quick: "Configure Virtual Buttons and Virtual Output parameters here; edits are bridge-shared. Changes must be ON to start/send/step/play; Stop always works, and a configured Main button can be pressed while Changes is OFF. Settings and button definitions are bridge-shared, so phone and desktop agree.",
-    deep: "<p>A Virtual Output is a software announcement from the bridge address. Bind a real output to it in Add Link to test the output without a physical tile.</p>" },
+    quick: "Sources are what this device announces. Defined Settings are knobs its app declares. Followers are endpoints you click to choose which source they follow. A display tile is both: its button is a source, its light is a follower. Information has a source and followers. Configuration has a destination.",
+    deep: "<p>Set Tile Mode / Step / Name / Line 2 / Value / Unit grouped with the tile under Followers, then click the tile to make its feedback light follow a real follower's actual-state reply. Make the real follower follow the tile's Virtual PWM source to complete the loop.</p>" },
+  sources: { title: "Sources: what this device announces",
+    quick: "A source announces information; followers choose whether to follow it. Analog Input and Digital Input rows keep their physical names — the pin is an input, the broadcast is a source stream.",
+    deep: "<p>Information has a source and followers. Configuration has a destination.</p>" },
+  config: { title: "Settings and Virtual Sources",
+    quick: "Configure Virtual Buttons and Virtual Source parameters here; edits are bridge-shared. Changes must be ON to start/send/step/play; Stop always works, and a configured Main button can be pressed while Changes is OFF. Settings and button definitions are bridge-shared, so phone and desktop agree.",
+    deep: "<p>A Virtual Source is a software announcement from the bridge address. Make a follower follow it in Add Link to test that follower without a physical tile.</p>" },
   traffic: { title: "Traffic",
-    quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines may be relay repeats, periodic refresh, or a running Virtual Output - check source/destination/payload before treating one as a new press.",
-    deep: "<p>Use Traffic to witness a binding: press a tile and look for its Virtual PWM block, then the output's reply block changing to match.</p>" }
+    quick: "Raw packets as heard on the network. TAP lines show source, destination, and payload blocks; repeated lines may be relay repeats, periodic refresh, or a running Virtual Source - check source/frame-destination/payload before treating one as a new press.",
+    deep: "<p>Use Traffic to witness a follower link: press a tile and look for its Virtual PWM block, then the follower's actual-state reply block changing to match.</p>" }
 };
 var helpTopic = "main";
 function renderHelp(){
@@ -844,16 +847,16 @@ document.addEventListener("focusin", function(e){
 });
 
 // ---- navigation --------------------------------------------------------------
-var view = { name: "main", addr: null, output: null, outputCmd: null, outputKind: null };   // output = endpoint-index, outputCmd = endpoint-command
+var view = { name: "main", addr: null, follower: null, followerCmd: null, followerKind: null };   // follower = endpoint-index, followerCmd = endpoint-command
 var tempUnit = "F";
 function show(name){
   view.name = name;
-  setHelpTopic(name === "device" ? "device" : name === "output" ? "addlink" : name === "settings" ? "config" : name);
+  setHelpTopic(name === "device" ? "device" : name === "follower" ? "addlink" : name === "settings" ? "config" : name);
   document.getElementById("viewMain").style.display = name === "main" ? "" : "none";
   document.getElementById("viewSettings").style.display = name === "settings" ? "" : "none";
   document.getElementById("viewTraffic").style.display = name === "traffic" ? "" : "none";
   document.getElementById("viewDevice").style.display = name === "device" ? "" : "none";
-  document.getElementById("viewOutput").style.display = name === "output" ? "" : "none";
+  document.getElementById("viewFollower").style.display = name === "follower" ? "" : "none";
   render();
 }
 function agoText(t){
@@ -871,7 +874,7 @@ function parentText(rec){
 // ---- rendering ---------------------------------------------------------------
 // Live traffic can arrive several times a second. Rebuilding the lists on
 // every packet replaced buttons between mouse-down and mouse-up, so clicks
-// were lost (Gary, Dec 11, 2026: about ten clicks to open an output).
+// were lost (Gary, Dec 11, 2026: about ten clicks to open a follower).
 // Traffic therefore requests a coalesced render, at most about once a
 // second, and never while the pointer is down on the page.
 var lastRenderAt = 0;
@@ -884,7 +887,7 @@ function render(){
   lastRenderAt = Date.now();
   if (view.name === "main") renderMain();
   else if (view.name === "device") renderDevice();
-  else if (view.name === "output") renderOutput();
+  else if (view.name === "follower") renderFollower();
 }
 function requestRender(minDelay){
   if (renderTimer !== null) return;
@@ -993,7 +996,7 @@ function settingValueText(st){
   return String(st.value);
 }
 // Tile settings are declared as "Tile x.y Mode/Step %/Name/Line 2/
-// Value/Unit"; group them with that tile's output + alert instead of a
+// Value/Unit"; group them with that tile's follower + alert instead of a
 // separate Defined Settings place (Gary, Dec 31, 2026).
 function tileSettingTile(st){
   var m = /^Tile (\d+)\.(\d+) (Mode|Step %|Name|Line 2|Value|Unit)$/.exec(st.name || "");
@@ -1005,11 +1008,11 @@ function tileSettingTile(st){
 // describes the mode actually selected; index is the fallback.
 var TILE_MODE_HELP = {
   "Digital toggle": "Digital toggle: each press flips the announced value between 0% and 100%, opposite the actual feedback. Step % is not used.",
-  "Analog +": "PWM +: each press adds this tile's Step % to the actual feedback value, up to 100%. Rapid presses accumulate. Pair with a PWM \u2212 tile, and bind this tile's feedback to the output reply so it steps from truth.",
-  "Analog -": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
-  "Analog \u2212": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and bind this tile's feedback to the output reply, or it may believe 0% and clamp there.",
-  "Tap + / hold -": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value.",
-  "Tap + / hold \u2212": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Bind feedback to the output reply so both directions step from the actual value."
+  "Analog +": "PWM +: each press adds this tile's Step % to the actual feedback value, up to 100%. Rapid presses accumulate. Pair with a PWM \u2212 tile, and make this tile's feedback follow the actual-state reply so it steps from truth.",
+  "Analog -": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and make this tile's feedback follow the actual-state reply, or it may believe 0% and clamp there.",
+  "Analog \u2212": "PWM \u2212: each press subtracts this tile's Step % from the actual feedback value, down to 0%. Rapid presses accumulate. Pair with a PWM + tile, and make this tile's feedback follow the actual-state reply, or it may believe 0% and clamp there.",
+  "Tap + / hold -": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Make feedback follow the actual-state reply so both directions step from the actual value.",
+  "Tap + / hold \u2212": "Tap + / hold \u2212: one tile both ways on a touch display \u2014 a quick tap adds Step %, holding about 700 ms subtracts Step % once. The tap waits for release so the hold can decide. Make feedback follow the actual-state reply so both directions step from the actual value."
 };
 function tileModeHelpText(label, idx){
   if (label && TILE_MODE_HELP[label]) return TILE_MODE_HELP[label];
@@ -1155,7 +1158,7 @@ function renderDevice(){
         '<button class="small" data-change="1" data-resolve-lost="' + l.addr + '"' +
         (changesEnabled ? "" : " disabled") + '>Resolve</button>';
     }).join(", ");
-  // Inputs: live values heard from this device.
+  // Sources: live values announced by this device.
   var rows = [];
   var ai = abilityCount(rec, 1), di = abilityCount(rec, 2);
   for (var ch = 1; ch <= ai; ch++){
@@ -1171,16 +1174,16 @@ function renderDevice(){
     var t = tempUnit === "F" ? Math.round(rec.tempF) + " °F" : Math.round((rec.tempF - 32) * 5 / 9) + " °C";
     rows.push('<div class="iorow" id="tempRow" style="cursor:pointer"><span>Temperature</span><span class="val">' + t + "</span></div>");
   }
-  document.getElementById("dvInputs").innerHTML = rows.length ? rows.join("") :
-    '<div class="hint">Nothing heard from this device yet — its inputs appear as it reports them.</div>';
+  document.getElementById("dvSources").innerHTML = rows.length ? rows.join("") :
+    '<div class="hint">Nothing heard from this device yet — its sources appear as it announces them.</div>';
   var trow = document.getElementById("tempRow");
   if (trow) trow.addEventListener("click", function(){ tempUnit = tempUnit === "F" ? "C" : "F"; renderDevice(); });
-  // Outputs: click through to the linking screen. Each row shows
+  // Followers: click through to the linking screen. Each row shows
   // its FIRST connection (Gary, Dec 23, 2026) once the table read
   // lands; askLinks runs when the device page opens.
-  document.getElementById("dvOutputs").innerHTML = outputKinds(rec).map(function(o){
+  document.getElementById("dvFollowers").innerHTML = followerKinds(rec).map(function(o){
     var first = Array.from(rec.linkRows.values())
-      .filter(function(e){ return entryForOutput(e, o); })
+      .filter(function(e){ return entryForFollower(e, o); })
       .sort(function(x, y){ return x.entry - y.entry; })[0];
     var summary = "";
     if (first){
@@ -1190,7 +1193,7 @@ function renderDevice(){
         ? ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + ' responds to ' + esc(commandLabel(first.command)) + '</span>'
         : ' <span class="hint">' + esc(endpointLabel(first.epCmd, first.epIdx)) + " " +
           ((first.flags & FLAG_TOGGLE) ? "toggles from " : ((first.flags & FLAG_INVERT) ? "follows inverted " : "follows ")) +
-          '<b>' + esc(nameOf(first.source)) + ", " + esc(inputLabel(first)) + '</b>. Address ' + a4(first.source) +
+          '<b>' + esc(nameOf(first.source)) + ", " + esc(sourceLabel(first)) + '</b>. Address ' + a4(first.source) +
           " • " + esc(COMMAND_NAMES[first.command] || a4(first.command)) + " ch " + first.channel + '</span>';
     }
     var alertRow = "";
@@ -1221,7 +1224,7 @@ function renderDevice(){
       if (!tileSettingsHtml && !rec.settingsDone)
         tileSettingsHtml = '<div class="hint">Asking tile settings\u2026</div>';
     }
-    return '<button class="outbtn" data-output="' + o.epIdx + '" data-output-cmd="' + o.epCmd + '" data-output-kind="' + esc(o.kind) + '">' +
+    return '<button class="outbtn" data-follower="' + o.epIdx + '" data-follower-cmd="' + o.epCmd + '" data-follower-kind="' + esc(o.kind) + '">' +
       esc(o.label) + ' <span class="hint">' + esc(endpointLabel(o.epCmd, o.epIdx)) + "</span> →" + summary + "</button>" + alertRow + tileSettingsHtml;
   }).join("");
 }
@@ -1252,7 +1255,7 @@ document.getElementById("dvLost").addEventListener("click", function(e){
     sendMsg(a4(askParent), buildPayload(MID.GET_LOST_CHILDREN, []));
   }, 5000);
 });
-document.getElementById("dvOutputs").addEventListener("input", function(e){
+document.getElementById("dvFollowers").addEventListener("input", function(e){
   settingInputHandler(e);
   if (view.addr === null) return;
   var m = /^(alertHi|alertLo)(\d+)$/.exec(e.target.id || ""); if (!m) return;
@@ -1261,7 +1264,7 @@ document.getElementById("dvOutputs").addEventListener("input", function(e){
   var field = { alertHi: "hi", alertLo: "lo" }[m[1]];
   alertDirty[key][field] = e.target.value;
 });
-document.getElementById("dvOutputs").addEventListener("click", function(e){
+document.getElementById("dvFollowers").addEventListener("click", function(e){
   if (settingClickHandler(e)) return;
   var rbtn = e.target.closest("button[data-alert-remove]");
   if (rbtn && view.addr !== null){
@@ -1299,12 +1302,12 @@ document.getElementById("dvOutputs").addEventListener("click", function(e){
     showMsg("Alert set for tile " + (ti + 1) + ": hi " + hi + " lo " + lo + " (stored on display)");
     return;
   }
-  var btn = e.target.closest("button[data-output]");
+  var btn = e.target.closest("button[data-follower]");
   if (!btn || view.addr === null) return;
-  view.output = parseInt(btn.getAttribute("data-output"), 10);          // endpoint-index
-  view.outputCmd = parseInt(btn.getAttribute("data-output-cmd"), 10);   // endpoint-command
-  view.outputKind = btn.getAttribute("data-output-kind");
-  show("output");
+  view.follower = parseInt(btn.getAttribute("data-follower"), 10);          // endpoint-index
+  view.followerCmd = parseInt(btn.getAttribute("data-follower-cmd"), 10);   // endpoint-command
+  view.followerKind = btn.getAttribute("data-follower-kind");
+  show("follower");
   askLinks(view.addr);
 });
 
@@ -1411,7 +1414,7 @@ document.getElementById("ritualCancelBtn").addEventListener("click", function(){
 // carries no count (capacity byte zero - a genuinely empty new table
 // reports used 0 with capacity 32 and completes immediately). Until
 // complete, the page keeps showing the last verified table and
-// disables binding edits so a free-slot guess cannot overwrite an
+// disables link edits so a free-slot guess cannot overwrite an
 // entry the page failed to hear.
 function linkDumpSignature(rows){
   return Array.from(rows.values()).sort(function(a, b){ return a.entry - b.entry; })
@@ -1509,7 +1512,7 @@ function handleLinkReply(rec, data){
     // command byte follows it, shifting the rest by one. Parse it
     // (never misread the shifted fields); an unknown escaped
     // command is logged and stored so the used-count still
-    // verifies, but it matches no known output, so it is skipped
+    // verifies, but it matches no known follower, so it is skipped
     // in every display. A truncated escape/layout is logged and
     // the row skipped (slot counts as probed).
     var epCmd = data[1], off = 2;
@@ -1519,7 +1522,7 @@ function handleLinkReply(rec, data){
         return;
       }
       epCmd = (data[1] << 8) | data[2]; off = 3;
-      logLine("REPLY_LINK entry " + entry + ": unknown escaped endpoint-command " + a4(epCmd) + " - stored for count, matches no output", "err");
+      logLine("REPLY_LINK entry " + entry + ": unknown escaped endpoint-command " + a4(epCmd) + " - stored for count, matches no follower", "err");
     }
     if (data.length < off + 7){
       logLine("REPLY_LINK entry " + entry + ": short layout (" + data.length + " data bytes) - row skipped", "err");
@@ -1605,7 +1608,7 @@ function commandLabel(mid){
   for (var i = 0; i < NAMED_COMMANDS.length; i++) if (NAMED_COMMANDS[i].mid === mid) return NAMED_COMMANDS[i].label;
   return COMMAND_NAMES[mid] || ("Command " + a4(mid));
 }
-function inputLabel(e){ return streamLabel(e.command, e.channel); }
+function sourceLabel(e){ return streamLabel(e.command, e.channel); }
 function declaredStreams(rec){
   var out = new Map();
   function add(command, channel, label){
@@ -1614,18 +1617,18 @@ function declaredStreams(rec){
       family: streamFamily(command), label: label || streamLabel(command, channel),
       evidence: "Declared", detail: "From abilities · not heard yet", heardAt: 0 });
   }
-  // Declared candidates (Dec 28, 2026 scheme): input abilities
+  // Declared source candidates (Dec 28, 2026 scheme): source abilities
   // declare their CMD_PHYS stream (the value they broadcast);
-  // output abilities declare their RPLY_PHYS stream (actual state, X-way
+  // follower abilities declare their RPLY_PHYS actual-state source stream (actual state, X-way
   // truth) - not the CMD_PHYS stream that drives them. Channel = index
   // within the family, 1..count. DISP declares no candidate stream
   // here. Tile source streams are CMD_VIRT_AI channel tile+1 plus
   // RPLY_VIRT mirrors; currently they enter Add Link when heard.
   // Declared AI abilities above produce CMD_PHYS_AI Analog Input
-  // candidates, which are NOT the Virtual PWM binding.
+  // candidates, which are NOT the Virtual PWM source.
   // '15+' (Gary, Dec 28, 2026): count 15 enumerates channels 1-15
-  // here; channels 16-254 bind through the channel entry box in
-  // renderOutput, and heard 16+ streams appear as heard rows.
+  // here; channels 16-254 follow through the channel entry box in
+  // renderFollower, and heard 16+ streams appear as heard rows.
   var i;
   for (i = 1; i <= abilityCount(rec, 0); i++) add(MID.CMD_PHYS_TMPTR, i);
   for (i = 1; i <= abilityCount(rec, 1); i++) add(MID.CMD_PHYS_AI, i);
@@ -1664,8 +1667,8 @@ function catalogStreams(){
   var catalog = new Map();
   // Dedupe by stream identity (Gary, Dec 28, 2026): source + exact
   // command + channel is ONE stream however many ways it is known -
-  // Virtual Output 8, Virtual Output 9, and the heard broadcast of
-  // Virtual PWM 3 are the same binding, so they are one candidate
+  // Virtual Source 8, Virtual Source 9, and the heard broadcast of
+  // Virtual PWM 3 are the same source, so they are one candidate
   // row (clicking any duplicate used to click all). Aliases ride
   // along in the label; heard evidence wins over declared.
   function addStream(stream, alias){
@@ -1683,18 +1686,18 @@ function catalogStreams(){
     }
     if (alias && alias !== cur.label && cur.aliases.indexOf(alias) < 0) cur.aliases.push(alias);
   }
-  // Virtual Output streams (Dec 16, 2026): declared candidates sourced
-  // at the bridge address once it has been heard, so an output can be
+  // Virtual Source streams (Dec 16, 2026): declared source candidates
+  // at the bridge address once it has been heard, so a follower can be
   // bound before the first virtual broadcast.
   var bridgeAddr = (typeof virtualBridgeAddr === "function") ? virtualBridgeAddr() : null;
-  if (bridgeAddr !== null && typeof virtualOutputs !== "undefined"){
-    virtualOutputs.forEach(function(vo){
-      if (vo.family === "named") return;
-      var command = virtualCommand(vo);
+  if (bridgeAddr !== null && typeof virtualSources !== "undefined"){
+    virtualSources.forEach(function(vs){
+      if (vs.family === "named") return;
+      var command = virtualCommand(vs);
       addStream({ src: bridgeAddr, command: command,
-        channel: vo.channel, family: streamFamily(command),
-        evidence: "Declared", detail: "Virtual Output — bridge", heardAt: 0 },
-        "Virtual Output " + (vo.idx + 1));
+        channel: vs.channel, family: streamFamily(command),
+        evidence: "Declared", detail: "Virtual Source — bridge", heardAt: 0 },
+        "Virtual Source " + (vs.idx + 1));
     });
   }
   nodes.forEach(function(rec){
@@ -1725,35 +1728,35 @@ function valueLabel(v){ if (v === null || v === undefined) return "\u2014"; retu
 // Scroll-to-top after candidate paint (Gary, Dec 28, 2026): repainting
 // kept the old page scroll position, stranding the view at the bottom of
 // the heard/declared list. Return to the top of the WHOLE PAGE only on the
-// first paint for a newly opened output (or when its candidate list
+// first paint for a newly opened follower (or when its candidate list
 // first fills) - never on the ~1s live repaints, and never while the
 // user is typing in a field, so browsing the list is not fought.
-var lastOutputPaintKey = null;
-var lastOutputPaintHadRows = false;
-function renderOutput(){
-  if (view.addr === null || view.output === null) return;
+var lastFollowerPaintKey = null;
+var lastFollowerPaintHadRows = false;
+function renderFollower(){
+  if (view.addr === null || view.follower === null) return;
   // Preserve a half-typed 15+ channel (and its focus) across repaints.
   var _ae0 = document.activeElement;
   var _ch15FocusKey = (_ae0 && _ae0.dataset && _ae0.dataset.ch15key) ? _ae0.dataset.ch15key : null;
   if (_ch15FocusKey) fifteenPlusChannel[_ch15FocusKey] = _ae0.value;
   var rec = nodeRec(view.addr);
-  var kinds = outputKinds(rec);
-  var mine = kinds.filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] ||
-             kinds.filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output; })[0] ||
-             { epCmd: view.outputCmd, epIdx: view.output, label: "Output " + endpointLabel(view.outputCmd, view.output), kind: view.outputKind || "FET" };
-  document.getElementById("ovTitle").textContent = mine.label + " (" + endpointLabel(mine.epCmd, mine.epIdx) + ") — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
-  var entries = Array.from(rec.linkRows.values()).filter(function(e){ return entryForOutput(e, mine); })
+  var kinds = followerKinds(rec);
+  var mine = kinds.filter(function(o){ return o.epCmd === view.followerCmd && o.epIdx === view.follower && o.kind === view.followerKind; })[0] ||
+             kinds.filter(function(o){ return o.epCmd === view.followerCmd && o.epIdx === view.follower; })[0] ||
+             { epCmd: view.followerCmd, epIdx: view.follower, label: "Follower " + endpointLabel(view.followerCmd, view.follower), kind: view.followerKind || "FET" };
+  document.getElementById("fvTitle").textContent = mine.label + " (" + endpointLabel(mine.epCmd, mine.epIdx) + ") — " + (rec.name || "WHAT device") + " — Address " + a4(rec.addr);
+  var entries = Array.from(rec.linkRows.values()).filter(function(e){ return entryForFollower(e, mine); })
     .sort(function(x, y){ return x.entry - y.entry; });
-  var st = document.getElementById("ovLinksStatus");
+  var st = document.getElementById("fvLinksStatus");
   var canEdit = changesEnabled && rec.linkReadState === "complete";
   if (rec.linkReadState === "reading") st.textContent = "— verifying readback…";
   else if (rec.linkReadState === "incomplete") st.textContent = "— readback incomplete; showing last verified table";
   else if (rec.linkReadState === "complete") st.textContent = rec.linkReadHow === "count" ? "— complete (count verified)" : "— complete (verified twice)";
   else st.textContent = "";
 
-  var el = document.getElementById("ovLinks");
+  var el = document.getElementById("fvLinks");
   if (!entries.length){
-    el.innerHTML = '<div class="hint">' + (rec.linksVerified ? "Nothing is linked to this output yet." : "Listening for this output's bindings…") + "</div>";
+    el.innerHTML = '<div class="hint">' + (rec.linksVerified ? "This follower follows nothing yet." : "Listening for this follower's link entries…") + "</div>";
   } else {
     el.innerHTML = entries.map(function(e){
       var label;
@@ -1763,7 +1766,7 @@ function renderOutput(){
       } else {
         var mode = (e.flags & FLAG_TOGGLE) ? "toggles from" : ((e.flags & FLAG_INVERT) ? "follows inverted" : "follows");
         label = (mode === "toggles from" ? "Toggles from " : (mode === "follows inverted" ? "Follows inverted " : "Follows ")) +
-          "<b>" + esc(nameOf(e.source)) + ", " + esc(inputLabel(e)) + "</b>." +
+          "<b>" + esc(nameOf(e.source)) + ", " + esc(sourceLabel(e)) + "</b>." +
           ' <span class="hint">' + esc(endpointLabel(e.epCmd, e.epIdx)) + " • Address " + a4(e.source) + " • " + esc(COMMAND_NAMES[e.command] || a4(e.command)) + " ch " + e.channel + "</span>";
       }
       return '<div class="linkrow"><span>' + label + '</span><span class="actions">' +
@@ -1771,10 +1774,10 @@ function renderOutput(){
     }).join("");
   }
 
-  // Add Command: named commands are known to the configurator, but binding
+  // Add Command: named commands are known to the configurator, but link entry
   // is HARD-GATED by the device app's declared can-respond mask (Gary,
   // Dec 11, 2026). Existing entries remain removable. Per Gary's annotated
-  // list they bind to Digital, LED, and FET outputs.
+  // list they follow on Digital, LED, and FET followers.
   var commandAllowed = ["Digital", "LED", "FET", "Display"].indexOf(mine.kind) >= 0;
   document.getElementById("addCommandList").innerHTML = NAMED_COMMANDS.map(function(c){
     var existing = entryFor(entries, function(e){ return e.command === c.mid && e.channel === 1 && e.source === ANY_SOURCE; });
@@ -1790,11 +1793,11 @@ function renderOutput(){
       '</span></div>';
   }).join("");
   document.getElementById("addCommandNote").textContent = !commandAllowed ?
-    "Named commands do not bind directly to a " + mine.kind + " output under the current rules." :
-    (rec.namedRespondMask ? "" : "This device app declares no named-command support, so binding is hard-gated off. Existing entries can still be removed.");
+    "Named commands are not followed directly by a " + mine.kind + " follower under the current rules." :
+    (rec.namedRespondMask ? "" : "This device app declares no named-command support, so following named commands is hard-gated off. Existing entries can still be removed.");
 
   // Add Link: available information, declared by abilities and/or heard,
-  // filtered to families this output can represent.
+  // filtered to families this follower can represent.
   var allowedFamilies = STREAM_COMPATIBILITY[mine.kind] || [];
   var allStreams = catalogStreams();
   // Same-device streams are NOT configurator candidates (Gary, Dec 14,
@@ -1805,7 +1808,7 @@ function renderOutput(){
   var hidden = allStreams.length - rows.length;
   // Heard streams first; declared-but-not-heard candidates grouped at
   // the bottom under their own heading (Gary, Dec 28, 2026). They stay
-  // bindable - a binding can be stored before the stream is ever heard.
+  // followable - a link entry can be stored before the source is ever heard.
   // Button indexes stay positions in rows (_rows), so grouping does not
   // change which row a Follow/REMOVE click acts on.
   function candidateRowHtml(r, i){
@@ -1825,14 +1828,14 @@ function renderOutput(){
     buttons += '<button class="small remove" data-remove-link="' + i + '"' + (canEdit && existing ? "" : " disabled") + '>REMOVE</button>';
     return '<div class="linkrow"><span><b>' + esc(r.label) + '</b>' +
       '<span class="badge' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? " heard" : "") + '">' + ((r.heardAt && Date.now() - r.heardAt <= HEARD_MS) ? "Heard" : "Declared") + '</span>' +
-      ((r.family === "fet" || r.family === "triac" || r.family === "lights" || /Output/.test(r.label)) ? '<span class="badge">Output state</span>' : "") +
+      ((r.family === "fet" || r.family === "triac" || r.family === "lights" || /Output/.test(r.label)) ? '<span class="badge">Actual state</span>' : "") +
       (r.src === view.addr ? '<span class="badge">Same device</span>' : "") +
       '<div class="stream-meta">Address ' + a4(r.src) + " • " + esc(COMMAND_NAMES[r.command] || a4(r.command)) + " • " + esc(detail) + '</div></span>' +
       '<span class="actions">' + buttons + '</span></div>';
   }
   // Group by WHOAMI/device (Gary, Dec 28, 2026): show just device
   // names with an Expand button; expanding shows that device's
-  // binding abilities/streams, heard first, declared-but-not-heard
+  // source abilities/streams, heard first, declared-but-not-heard
   // grouped below inside the device. Expand state persists across
   // the ~1s repaints (addLinkExpanded). Button indexes stay
   // positions in rows (_rows), so grouping changes nothing a
@@ -1848,7 +1851,7 @@ function renderOutput(){
   });
   // '15+' channel entry box (Gary, Dec 28, 2026): a source declaring
   // 15+ of a compatible family gets a channel-number box so the
-  // organic can bind channel 16-254 directly, without waiting to
+  // organic can follow channel 16-254 directly, without waiting to
   // hear it. Declared rows above enumerate 1-15; heard 16+ streams
   // already appear as heard rows.
   var fifteenCount = 0;
@@ -1867,7 +1870,7 @@ function renderOutput(){
         esc(streamLabel(f.command, 15).replace(/ 15$/, "")) + ' 15+</b>' +
         '<span class="badge">15+</span>' +
         '<div class="stream-meta">Address ' + a4(f.src) + " • " + esc(COMMAND_NAMES[f.command] || a4(f.command)) +
-        ' • declares 15 or more — enter a channel 16-254 to bind it directly</div></span>' +
+        ' • declares 15 or more — enter a channel 16-254 to follow it directly</div></span>' +
         '<span class="actions"><input type="number" min="16" max="254" step="1" style="width:84px" ' +
         'placeholder="channel" data-ch15key="' + key + '" value="' + esc(val) + '">' + btns + '</span></div>');
     });
@@ -1902,12 +1905,12 @@ function renderOutput(){
   }
   document.getElementById("addLinkList")._rows = rows;
   document.getElementById("addLinkNote").textContent =
-    (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " output. " : "") +
-    "Same-device streams are app-side connections, not configurator candidates. Output-state RPLY_PHYS/RPLY_VIRT streams are candidates (X-way truth); time, schedule, and network/security messages are not. A binding matches the exact stream command and channel shown.";
-  var paintKey = view.addr + "|" + view.outputCmd + "|" + view.output + "|" + view.outputKind;
-  var firstPaint = paintKey !== lastOutputPaintKey || (rows.length > 0 && !lastOutputPaintHadRows);
-  lastOutputPaintKey = paintKey;
-  lastOutputPaintHadRows = rows.length > 0;
+    (hidden ? hidden + " available stream" + (hidden === 1 ? "" : "s") + " hidden because " + (hidden === 1 ? "it is" : "they are") + " not compatible with a " + mine.kind + " follower. " : "") +
+    "Same-device streams are app-side connections, not configurator candidates. Actual-state RPLY_PHYS/RPLY_VIRT source streams are candidates (X-way truth); time, schedule, and network/security messages are not. A link entry matches the exact source stream command and channel shown.";
+  var paintKey = view.addr + "|" + view.followerCmd + "|" + view.follower + "|" + view.followerKind;
+  var firstPaint = paintKey !== lastFollowerPaintKey || (rows.length > 0 && !lastFollowerPaintHadRows);
+  lastFollowerPaintKey = paintKey;
+  lastFollowerPaintHadRows = rows.length > 0;
   if (firstPaint){
     var ae = document.activeElement;
     var typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT");
@@ -1922,19 +1925,19 @@ function writeBinding(existing, source, command, channel, flags, value, successT
   var rec = nodeRec(view.addr);
   var slot = existing ? existing.entry : freeEntry(rec);
   if (slot < 0){ showMsg("That device's link table is full (16 entries).", true); return; }
-  setEntry(view.addr, slot, view.outputCmd, view.output, source, command, channel, flags, value).then(function(ok){
+  setEntry(view.addr, slot, view.followerCmd, view.follower, source, command, channel, flags, value).then(function(ok){
     if (ok){ showMsg(successText + " (entry " + slot + ")."); askLinks(view.addr); }
   });
 }
-function removeBinding(entry, label){
+function removeLinkEntry(entry, label){
   clearEntry(view.addr, entry).then(function(ok){
-    if (ok){ showMsg("Removed " + label + " from this output."); askLinks(view.addr); }
+    if (ok){ showMsg("Removed " + label + " from this follower."); askLinks(view.addr); }
   });
 }
-document.getElementById("ovLinks").addEventListener("click", function(e){
+document.getElementById("fvLinks").addEventListener("click", function(e){
   var btn = e.target.closest("button[data-clear]");
   if (!btn || view.addr === null || !requireChanges()) return;
-  removeBinding(parseInt(btn.getAttribute("data-clear"), 10), "that binding");
+  removeLinkEntry(parseInt(btn.getAttribute("data-clear"), 10), "that link entry");
 });
 document.getElementById("addLinkList").addEventListener("input", function(e){
   if (e.target.dataset && e.target.dataset.ch15key)
@@ -1958,7 +1961,7 @@ document.getElementById("addLinkList").addEventListener("click", function(e){
     if (!(ch15 >= 1 && ch15 <= 254)){ showMsg("Enter a channel number 16-254 for the 15+ stream first.", true); return; }
     var rec15 = nodeRec(view.addr);
     var entries15 = Array.from(rec15.linkRows.values()).filter(function(x){
-      return x.epCmd === view.outputCmd && x.epIdx === view.output; });
+      return x.epCmd === view.followerCmd && x.epIdx === view.follower; });
     var existing15 = entryFor(entries15, function(x){
       return x.source === src15 && x.command === cmd15 && x.channel === ch15; });
     var inv15 = btn15.getAttribute("data-mode") === "inverted";
@@ -1973,13 +1976,13 @@ document.getElementById("addLinkList").addEventListener("click", function(e){
   var r = rows[parseInt((addBtn || removeBtn).getAttribute(addBtn ? "data-addlink" : "data-remove-link"), 10)];
   if (!r) return;
   var rec = nodeRec(view.addr);
-  var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
-  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
+  var _mine = followerKinds(rec).filter(function(o){ return o.epCmd === view.followerCmd && o.epIdx === view.follower && o.kind === view.followerKind; })[0] || { epCmd: view.followerCmd, epIdx: view.follower, kind: view.followerKind };
+  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForFollower(x, _mine); });
   var existing = entryFor(entries, function(x){
     return !(x.command <= 0x08 && x.channel === 1 && x.source === ANY_SOURCE) && x.source === r.src && x.command === r.command && x.channel === r.channel;
   });
   if (removeBtn){
-    if (existing) removeBinding(existing.entry, nameOf(r.src) + " " + r.label);
+    if (existing) removeLinkEntry(existing.entry, nameOf(r.src) + " " + r.label);
     return;
   }
   var inverted = addBtn.getAttribute("data-mode") === "inverted";
@@ -1992,31 +1995,31 @@ document.getElementById("addCommandList").addEventListener("click", function(e){
   if ((!cmdBtn && !removeBtn) || view.addr === null || !requireChanges()) return;
   var mid = parseInt((cmdBtn || removeBtn).getAttribute(cmdBtn ? "data-cmd" : "data-remove-command"), 10);
   var rec = nodeRec(view.addr);
-  var _mine = outputKinds(rec).filter(function(o){ return o.epCmd === view.outputCmd && o.epIdx === view.output && o.kind === view.outputKind; })[0] || { epCmd: view.outputCmd, epIdx: view.output, kind: view.outputKind };
-  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForOutput(x, _mine); });
+  var _mine = followerKinds(rec).filter(function(o){ return o.epCmd === view.followerCmd && o.epIdx === view.follower && o.kind === view.followerKind; })[0] || { epCmd: view.followerCmd, epIdx: view.follower, kind: view.followerKind };
+  var entries = Array.from(rec.linkRows.values()).filter(function(x){ return entryForFollower(x, _mine); });
   var existing = entryFor(entries, function(x){ return x.command === mid && x.channel === 1 && x.source === ANY_SOURCE; });
   if (removeBtn){
-    if (existing) removeBinding(existing.entry, commandLabel(mid));
+    if (existing) removeLinkEntry(existing.entry, commandLabel(mid));
     return;
   }
   var val = parseInt(cmdBtn.getAttribute("data-val"), 10);
   writeBinding(existing, ANY_SOURCE, mid, 1, val === 0 ? FLAG_INVERT : 0, val,
-    commandLabel(mid) + " → " + valueLabel(val) + " on this output");
+    commandLabel(mid) + " → " + valueLabel(val) + " on this follower");
 });
 
-// ---- Virtual Output (Gary, Dec 16, 2026) ---------------------------------
+// ---- Virtual Source (Gary, Dec 16, 2026) ---------------------------------
 // Bridge-owned software endpoint: the bridge host broadcasts a
 // chosen stream from the bridge address at a set rate, value set /
 // stepped / sequenced. Receivers gate on link tables as for a
-// physical source - bind a real output in Add Link (source =
-// bridge, labeled Virtual Output). Range/relay test instrument.
+// physical source - make a follower follow it in Add Link (source =
+// bridge, labeled Virtual Source). Range/relay test instrument.
 // Settings persist locally and in bridge-shared config; broadcasts
 // survive page reload, stop on Stop/Changes OFF/bridge restart.
 var VIRTUAL_MAX = 16;   // Gary, Dec 23, 2026: at least 16 buttons
-// Bridge virtual outputs are CMD_VIRT commands (Ax page, Dec 28,
+// Bridge Virtual Sources are CMD_VIRT commands (Ax page, Dec 28,
 // 2026; Ax unchanged by the endpoint-command ruling): one command
 // per family, channel byte = index 1-254,
-// no mask banks. Receivers bind the CMD_VIRT stream in their link
+// no mask banks. Followers follow the CMD_VIRT source stream in their link
 // tables exactly as for a physical source.
 var VIRTUAL_FAMILIES = [
   { id: "color", label: "Color Light (CMD_VIRT_RGB)", base: 0xA5 },
@@ -2029,15 +2032,15 @@ var VIRTUAL_FAMILIES = [
 ];
 var VIRTUAL_COLORS = { black:"#000000", white:"#ffffff", red:"#ff0000", green:"#00ff00",
   blue:"#0000ff", yellow:"#ffff00", cyan:"#00ffff", magenta:"#ff00ff", orange:"#ff8000" };
-var virtualOutputs = [];
+var virtualSources = [];
 function virtualBridgeAddr(){
   var found = null;
   nodes.forEach(function(rec){ if (rec.name && /bridge/i.test(rec.name)) found = rec.addr; });
   return found;
 }
-function virtualCommand(vo){
-  if (vo.family === "named") return vo.namedMid;
-  var fam = VIRTUAL_FAMILIES.filter(function(f){ return f.id === vo.family; })[0];
+function virtualCommand(vs){
+  if (vs.family === "named") return vs.namedMid;
+  var fam = VIRTUAL_FAMILIES.filter(function(f){ return f.id === vs.family; })[0];
   return fam ? fam.base : 0xA5;
 }
 function virtualRgb565(hex){
@@ -2046,159 +2049,159 @@ function virtualRgb565(hex){
   var r = (n >> 16) & 0xFF, g = (n >> 8) & 0xFF, b = n & 0xFF;
   return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
-function virtualPayload(vo){
+function virtualPayload(vs){
   // Block [len][cmd][channel][value...]; channel byte, not a mask.
-  var mid = virtualCommand(vo);
-  var channel = Math.max(1, Math.min(254, Math.round(vo.channel) || 1));
-  if (vo.family === "color"){
-    var c = virtualRgb565(vo.color);
+  var mid = virtualCommand(vs);
+  var channel = Math.max(1, Math.min(254, Math.round(vs.channel) || 1));
+  if (vs.family === "color"){
+    var c = virtualRgb565(vs.color);
     // RGB565 little-endian after the channel byte.
     return [6, 5, mid, channel, c & 0xFF, (c >> 8) & 0xFF];
   }
-  if (vo.family === "pwm") return [5, 4, mid, channel, Math.max(0, Math.min(100, Math.round(vo.percent)))];
-  if (vo.family === "named"){
-    if (mid === 0x05 || mid === 0x06) return [4, 3, mid, Math.max(0, Math.min(255, Math.round(vo.percent)))];
+  if (vs.family === "pwm") return [5, 4, mid, channel, Math.max(0, Math.min(100, Math.round(vs.percent)))];
+  if (vs.family === "named"){
+    if (mid === 0x05 || mid === 0x06) return [4, 3, mid, Math.max(0, Math.min(255, Math.round(vs.percent)))];
     return [3, 2, mid];
   }
-  return [5, 4, mid, channel, vo.on ? 100 : 0];   // uint8 percent/state
+  return [5, 4, mid, channel, vs.on ? 100 : 0];   // uint8 percent/state
 }
-function virtualValueText(vo){
-  if (vo.family === "color") return vo.color + " (RGB565 0x" + ("000" + virtualRgb565(vo.color).toString(16)).slice(-4).toUpperCase() + ")";
-  if (vo.family === "pwm") return Math.round(vo.percent) + "%";
-  if (vo.family === "named") return commandLabel(vo.namedMid) + ((vo.namedMid === 0x05 || vo.namedMid === 0x06) ? " X=" + Math.round(vo.percent) : "");
-  return vo.on ? "On" : "Off";
+function virtualValueText(vs){
+  if (vs.family === "color") return vs.color + " (RGB565 0x" + ("000" + virtualRgb565(vs.color).toString(16)).slice(-4).toUpperCase() + ")";
+  if (vs.family === "pwm") return Math.round(vs.percent) + "%";
+  if (vs.family === "named") return commandLabel(vs.namedMid) + ((vs.namedMid === 0x05 || vs.namedMid === 0x06) ? " X=" + Math.round(vs.percent) : "");
+  return vs.on ? "On" : "Off";
 }
-function virtualStatus(vo){
-  var el = document.getElementById("voStatus" + vo.idx);
+function virtualStatus(vs){
+  var el = document.getElementById("vsStatus" + vs.idx);
   if (!el) return;
   var bridge = virtualBridgeAddr();
-  el.textContent = (vo.timer ? "Broadcasting " : "Ready: ") +
-    (COMMAND_NAMES[virtualCommand(vo)] || a4(virtualCommand(vo))) +
-    (vo.family === "named" ? "" : " ch" + vo.channel) + " = " + virtualValueText(vo) +
-    (vo.timer ? " every " + (vo.mode === "list" ? vo.dwellMs : vo.rateMs) + " ms" : "") +
-    ", " + vo.sent + " sent" + (vo.lastAt ? ", last " + new Date(vo.lastAt).toLocaleTimeString() : "") +
+  el.textContent = (vs.timer ? "Broadcasting " : "Ready: ") +
+    (COMMAND_NAMES[virtualCommand(vs)] || a4(virtualCommand(vs))) +
+    (vs.family === "named" ? "" : " ch" + vs.channel) + " = " + virtualValueText(vs) +
+    (vs.timer ? " every " + (vs.mode === "list" ? vs.dwellMs : vs.rateMs) + " ms" : "") +
+    ", " + vs.sent + " sent" + (vs.lastAt ? ", last " + new Date(vs.lastAt).toLocaleTimeString() : "") +
     " · source bridge" + (bridge === null ? " (address not heard yet - census)" : " " + a4(bridge));
   if (typeof renderVirtualButtons === "function") renderVirtualButtons();
-  document.getElementById("voStopAll").style.display =
-    virtualOutputs.some(function(v){ return !!v.timer; }) ? "" : "none";
-  var per100 = virtualOutputs.reduce(function(sum, v){
+  document.getElementById("vsStopAll").style.display =
+    virtualSources.some(function(v){ return !!v.timer; }) ? "" : "none";
+  var per100 = virtualSources.reduce(function(sum, v){
     return sum + (v.timer ? 100 / (v.mode === "list" ? v.dwellMs : v.rateMs) : 0);
   }, 0);
-  document.getElementById("voAirtime").textContent = per100 > 1 ?
-    "Warning: virtual outputs total about " + per100.toFixed(1) + " packets per 100 ms - heavy airtime." : "";
+  document.getElementById("vsAirtime").textContent = per100 > 1 ?
+    "Warning: virtual sources total about " + per100.toFixed(1) + " packets per 100 ms - heavy airtime." : "";
 }
-function virtualSend(vo){
-  sendMsg("FFFF", virtualPayload(vo), "VIRTUAL");
-  vo.sent++; vo.lastAt = Date.now(); virtualStatus(vo);
+function virtualSend(vs){
+  sendMsg("FFFF", virtualPayload(vs), "VIRTUAL");
+  vs.sent++; vs.lastAt = Date.now(); virtualStatus(vs);
 }
-function virtualConfirmNamed(vo){
-  if (vo.family !== "named") return true;
-  return window.confirm("Broadcast " + commandLabel(vo.namedMid) + " to the whole network?");
+function virtualConfirmNamed(vs){
+  if (vs.family !== "named") return true;
+  return window.confirm("Broadcast " + commandLabel(vs.namedMid) + " to the whole network?");
 }
-function virtualApplyStep(vo, delta){
-  if (vo.family === "pwm" || vo.family === "named"){
-    vo.percent += delta;
-    if (vo.autoMode === "wrap") vo.percent = ((vo.percent % 100) + 100) % 100;
+function virtualApplyStep(vs, delta){
+  if (vs.family === "pwm" || vs.family === "named"){
+    vs.percent += delta;
+    if (vs.autoMode === "wrap") vs.percent = ((vs.percent % 100) + 100) % 100;
     // mod 100, not 101 (Gary, Dec 22, 2026): mod-101 wrap made a
     // -10 step drift its offset by 1 every lap (99..9, 100..0, 91..1).
-    else if (vo.autoMode === "bounce"){
-      if (vo.percent > 100){ vo.percent = 200 - vo.percent; vo.stepDir = -1; }
-      if (vo.percent < 0){ vo.percent = -vo.percent; vo.stepDir = 1; }
-    } else vo.percent = Math.max(0, Math.min(100, vo.percent));
-  } else if (vo.family === "color"){
+    else if (vs.autoMode === "bounce"){
+      if (vs.percent > 100){ vs.percent = 200 - vs.percent; vs.stepDir = -1; }
+      if (vs.percent < 0){ vs.percent = -vs.percent; vs.stepDir = 1; }
+    } else vs.percent = Math.max(0, Math.min(100, vs.percent));
+  } else if (vs.family === "color"){
     var names = Object.keys(VIRTUAL_COLORS);
-    var cur = names.filter(function(n){ return VIRTUAL_COLORS[n] === vo.color.toLowerCase(); })[0];
+    var cur = names.filter(function(n){ return VIRTUAL_COLORS[n] === vs.color.toLowerCase(); })[0];
     var i = cur ? names.indexOf(cur) : 0;
     i = ((i + (delta > 0 ? 1 : -1)) % names.length + names.length) % names.length;
-    vo.color = VIRTUAL_COLORS[names[i]];
-  } else vo.on = !vo.on;
-  virtualSyncInputs(vo); virtualStatus(vo);
+    vs.color = VIRTUAL_COLORS[names[i]];
+  } else vs.on = !vs.on;
+  virtualSyncControls(vs); virtualStatus(vs);
 }
-function virtualParseStates(vo){
-  return vo.statesText.split(",").map(function(s){ return s.trim(); }).filter(Boolean).map(function(s){
+function virtualParseStates(vs){
+  return vs.statesText.split(",").map(function(s){ return s.trim(); }).filter(Boolean).map(function(s){
     var low = s.toLowerCase();
-    if (vo.family === "color"){
+    if (vs.family === "color"){
       if (VIRTUAL_COLORS[low]) return VIRTUAL_COLORS[low];
       if (/^#?[0-9a-f]{6}$/.test(low)) return low.charAt(0) === "#" ? low : "#" + low;
       return null;
     }
-    if (vo.family === "named"){
+    if (vs.family === "named"){
       var byLabel = NAMED_COMMANDS.filter(function(c){ return c.label.toLowerCase() === low; })[0];
       if (byLabel) return byLabel.mid;
       var n = parseInt(s, 10); return isNaN(n) ? null : n;
     }
-    if (vo.family === "pwm"){ var p = parseFloat(s); return isNaN(p) ? null : Math.max(0, Math.min(100, p)); }
+    if (vs.family === "pwm"){ var p = parseFloat(s); return isNaN(p) ? null : Math.max(0, Math.min(100, p)); }
     if (["on", "1", "true", "yes"].indexOf(low) >= 0) return true;
     if (["off", "0", "false", "no"].indexOf(low) >= 0) return false;
     return null;
   }).filter(function(v){ return v !== null; });
 }
-function virtualApplyState(vo, v){
-  if (vo.family === "color") vo.color = v;
-  else if (vo.family === "named") vo.namedMid = v;
-  else if (vo.family === "pwm") vo.percent = v;
-  else vo.on = v;
-  virtualSyncInputs(vo);
+function virtualApplyState(vs, v){
+  if (vs.family === "color") vs.color = v;
+  else if (vs.family === "named") vs.namedMid = v;
+  else if (vs.family === "pwm") vs.percent = v;
+  else vs.on = v;
+  virtualSyncControls(vs);
 }
-// Bridge-owned virtual outputs (Gary, Dec 23, 2026): start/stop go
+// Bridge-owned Virtual Sources (Gary, Dec 23, 2026): start/stop go
 // to the bridge machine, which runs the cycle; every page reflects
 // the same state via VIRTUALSTATE events, any device can toggle.
 function virtualApplyBridgeState(state){
-  virtualOutputs.forEach(function(vo){
-    var mode = state ? state[String(vo.idx)] : null;
-    vo.timer = mode ? true : null;   // truthy = running (bridge-owned)
-    vo.mode = mode || null;
-    if (mode) vo.lastMode = mode;
-    virtualStatus(vo);
+  virtualSources.forEach(function(vs){
+    var mode = state ? state[String(vs.idx)] : null;
+    vs.timer = mode ? true : null;   // truthy = running (bridge-owned)
+    vs.mode = mode || null;
+    if (mode) vs.lastMode = mode;
+    virtualStatus(vs);
   });
   renderVirtualButtons();
 }
-function virtualBridgeCall(vo, action, mode){
+function virtualBridgeCall(vs, action, mode){
   fetch("/virtual", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idx: vo.idx, action: action, mode: mode,
-      vo: { family: vo.family, channel: vo.channel, color: vo.color, percent: vo.percent,
-        on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs, autoMode: vo.autoMode,
-        stepInc: vo.stepInc, statesText: vo.statesText, dwellMs: vo.dwellMs, loop: vo.loop } }) })
+    body: JSON.stringify({ idx: vs.idx, action: action, mode: mode,
+      vo: { family: vs.family, channel: vs.channel, color: vs.color, percent: vs.percent,
+        on: vs.on, namedMid: vs.namedMid, rateMs: vs.rateMs, autoMode: vs.autoMode,
+        stepInc: vs.stepInc, statesText: vs.statesText, dwellMs: vs.dwellMs, loop: vs.loop } }) })
     .then(function(r){ return r.json(); })
     .then(function(res){ if (res && res.state) virtualApplyBridgeState(res.state); })
     .catch(function(){});
 }
-function virtualStop(vo){
-  if (vo.mode) { vo.lastMode = vo.mode; voSave(vo); }
-  virtualBridgeCall(vo, "stop");
+function virtualStop(vs){
+  if (vs.mode) { vs.lastMode = vs.mode; vsSave(vs); }
+  virtualBridgeCall(vs, "stop");
 }
-function virtualStopAll(){ virtualOutputs.forEach(virtualStop); }
-function virtualStart(vo, mode){
+function virtualStopAll(){ virtualSources.forEach(virtualStop); }
+function virtualStart(vs, mode){
   if (!requireChanges()) return;
-  if (!virtualConfirmNamed(vo)) return;
-  vo.lastMode = mode; voSave(vo);
-  virtualBridgeCall(vo, "start", mode);
+  if (!virtualConfirmNamed(vs)) return;
+  vs.lastMode = mode; vsSave(vs);
+  virtualBridgeCall(vs, "start", mode);
 }
-function virtualSyncInputs(vo){
-  var q = function(id){ return document.getElementById(id + vo.idx); };
-  if (!q("voFamily")) return;
-  q("voFamily").value = vo.family; q("voChannel").value = vo.channel;
-  q("voColor").value = vo.color; q("voPercent").value = vo.percent;
-  q("voPercentNum").value = Math.round(vo.percent); q("voOn").value = vo.on ? "1" : "0";
-  q("voNamed").value = vo.namedMid;
-  q("voColorWrap").style.display = vo.family === "color" ? "" : "none";
-  q("voPercentWrap").style.display = (vo.family === "pwm" || vo.family === "named") ? "" : "none";
-  q("voOnWrap").style.display = ["digital", "lights", "fet", "triac"].indexOf(vo.family) >= 0 ? "" : "none";
-  q("voNamedWrap").style.display = vo.family === "named" ? "" : "none";
-  q("voChannelWrap").style.display = vo.family === "named" ? "none" : "";
+function virtualSyncControls(vs){
+  var q = function(id){ return document.getElementById(id + vs.idx); };
+  if (!q("vsFamily")) return;
+  q("vsFamily").value = vs.family; q("vsChannel").value = vs.channel;
+  q("vsColor").value = vs.color; q("vsPercent").value = vs.percent;
+  q("vsPercentNum").value = Math.round(vs.percent); q("vsOn").value = vs.on ? "1" : "0";
+  q("vsNamed").value = vs.namedMid;
+  q("vsColorWrap").style.display = vs.family === "color" ? "" : "none";
+  q("vsPercentWrap").style.display = (vs.family === "pwm" || vs.family === "named") ? "" : "none";
+  q("vsOnWrap").style.display = ["digital", "lights", "fet", "triac"].indexOf(vs.family) >= 0 ? "" : "none";
+  q("vsNamedWrap").style.display = vs.family === "named" ? "" : "none";
+  q("vsChannelWrap").style.display = vs.family === "named" ? "none" : "";
 }
 var sharedCfgLoaded = false;
 function sharedCfgSave(){
   if (!sharedCfgLoaded) return;   // never overwrite bridge config before reading it
-  var outputs = [];
-  virtualOutputs.forEach(function(vo){
-    outputs[vo.idx] = { family: vo.family, channel: vo.channel, color: vo.color,
-      percent: vo.percent, on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs,
-      autoMode: vo.autoMode, stepInc: vo.stepInc, statesText: vo.statesText,
-      dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
+  var sources = [];
+  virtualSources.forEach(function(vs){
+    sources[vs.idx] = { family: vs.family, channel: vs.channel, color: vs.color,
+      percent: vs.percent, on: vs.on, namedMid: vs.namedMid, rateMs: vs.rateMs,
+      autoMode: vs.autoMode, stepInc: vs.stepInc, statesText: vs.statesText,
+      dwellMs: vs.dwellMs, loop: vs.loop, lastMode: vs.lastMode || null };
   });
   fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ buttons: virtualButtonCfg, outputs: outputs, alerts: alertCfgAll() }) }).catch(function(){});
+    body: JSON.stringify({ buttons: virtualButtonCfg, outputs: sources, alerts: alertCfgAll() }) }).catch(function(){});   // "outputs" is the stored what_config.json key, kept for compatibility
 }
 function sharedCfgLoad(){
   fetch("/config").then(function(r){ return r.json(); }).then(function(cfg){
@@ -2207,19 +2210,19 @@ function sharedCfgLoad(){
     else { alertCfgShared = alertCfgAll(); }   // migrate this browser's levels up to shared
     try { localStorage.setItem("whatAlertCfg", JSON.stringify(alertCfgAll())); } catch(e){}
     if (cfg && cfg.outputs) cfg.outputs.forEach(function(saved, i){
-      var vo = virtualOutputs[i]; if (!vo || !saved) return;
+      var vs = virtualSources[i]; if (!vs || !saved) return;
       ["family","channel","color","percent","on","namedMid","rateMs","autoMode",
        "stepInc","statesText","dwellMs","loop","lastMode"].forEach(function(k){
-        if (saved[k] !== undefined && saved[k] !== null) vo[k] = saved[k];
+        if (saved[k] !== undefined && saved[k] !== null) vs[k] = saved[k];
       });
-      var q = function(id){ return document.getElementById(id + vo.idx); };
-      if (q("voStates")){ q("voStates").value = vo.statesText; q("voFamily").value = vo.family;
-        q("voChannel").value = vo.channel; q("voColor").value = vo.color;
-        q("voPercent").value = vo.percent; q("voPercentNum").value = vo.percent;
-        q("voOn").value = vo.on ? "1" : "0"; q("voNamed").value = vo.namedMid;
-        q("voRate").value = vo.rateMs; q("voAuto").value = vo.autoMode;
-        q("voStepInc").value = vo.stepInc; q("voDwell").value = vo.dwellMs / 1000;
-        q("voLoop").checked = vo.loop; virtualSyncInputs(vo); virtualStatus(vo); }
+      var q = function(id){ return document.getElementById(id + vs.idx); };
+      if (q("vsStates")){ q("vsStates").value = vs.statesText; q("vsFamily").value = vs.family;
+        q("vsChannel").value = vs.channel; q("vsColor").value = vs.color;
+        q("vsPercent").value = vs.percent; q("vsPercentNum").value = vs.percent;
+        q("vsOn").value = vs.on ? "1" : "0"; q("vsNamed").value = vs.namedMid;
+        q("vsRate").value = vs.rateMs; q("vsAuto").value = vs.autoMode;
+        q("vsStepInc").value = vs.stepInc; q("vsDwell").value = vs.dwellMs / 1000;
+        q("vsLoop").checked = vs.loop; virtualSyncControls(vs); virtualStatus(vs); }
     });
     sharedCfgLoaded = true;
     // settings rows were built from local cfg; rebuild them from shared
@@ -2229,118 +2232,118 @@ function sharedCfgLoad(){
     if (!cfg || !cfg.alerts) sharedCfgSave();   // upload migrated alert levels
   }).catch(function(){ sharedCfgLoaded = true; });
 }
-function voSave(vo){
+function vsSave(vs){
   try {
-    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") || "[]");
-    all[vo.idx] = { family: vo.family, channel: vo.channel, color: vo.color,
-      percent: vo.percent, on: vo.on, namedMid: vo.namedMid, rateMs: vo.rateMs,
-      autoMode: vo.autoMode, stepInc: vo.stepInc, statesText: vo.statesText,
-      dwellMs: vo.dwellMs, loop: vo.loop, lastMode: vo.lastMode || null };
+    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") /* stored key kept */ || "[]");
+    all[vs.idx] = { family: vs.family, channel: vs.channel, color: vs.color,
+      percent: vs.percent, on: vs.on, namedMid: vs.namedMid, rateMs: vs.rateMs,
+      autoMode: vs.autoMode, stepInc: vs.stepInc, statesText: vs.statesText,
+      dwellMs: vs.dwellMs, loop: vs.loop, lastMode: vs.lastMode || null };
     localStorage.setItem("whatVirtualOutputs", JSON.stringify(all));
   } catch(e){}
   sharedCfgSave();
 }
-function voRestore(vo){
+function vsRestore(vs){
   try {
-    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") || "[]");
-    var saved = all[vo.idx]; if (!saved) return;
+    var all = JSON.parse(localStorage.getItem("whatVirtualOutputs") /* stored key kept */ || "[]");
+    var saved = all[vs.idx]; if (!saved) return;
     ["family","channel","color","percent","on","namedMid","rateMs","autoMode",
      "stepInc","statesText","dwellMs","loop","lastMode"].forEach(function(k){
-      if (saved[k] !== undefined && saved[k] !== null) vo[k] = saved[k];
+      if (saved[k] !== undefined && saved[k] !== null) vs[k] = saved[k];
     });
   } catch(e){}
 }
-function virtualReadInputs(vo){
-  var q = function(id){ return document.getElementById(id + vo.idx); };
-  vo.family = q("voFamily").value; vo.channel = parseInt(q("voChannel").value, 10) || 1;
-  vo.color = q("voColor").value; vo.percent = parseFloat(q("voPercentNum").value) || 0;
-  vo.on = q("voOn").value === "1"; vo.namedMid = parseInt(q("voNamed").value, 10) || 0;
-  vo.rateMs = parseInt(q("voRate").value, 10) || 0;
-  vo.autoMode = q("voAuto").value; vo.stepInc = parseFloat(q("voStepInc").value) || 10;
-  vo.statesText = q("voStates").value; vo.dwellMs = Math.max(250, (parseFloat(q("voDwell").value) || 2) * 1000);
-  vo.loop = q("voLoop").checked;
-  voSave(vo);
-  virtualSyncInputs(vo); virtualStatus(vo);
+function virtualReadControls(vs){
+  var q = function(id){ return document.getElementById(id + vs.idx); };
+  vs.family = q("vsFamily").value; vs.channel = parseInt(q("vsChannel").value, 10) || 1;
+  vs.color = q("vsColor").value; vs.percent = parseFloat(q("vsPercentNum").value) || 0;
+  vs.on = q("vsOn").value === "1"; vs.namedMid = parseInt(q("vsNamed").value, 10) || 0;
+  vs.rateMs = parseInt(q("vsRate").value, 10) || 0;
+  vs.autoMode = q("vsAuto").value; vs.stepInc = parseFloat(q("vsStepInc").value) || 10;
+  vs.statesText = q("vsStates").value; vs.dwellMs = Math.max(250, (parseFloat(q("vsDwell").value) || 2) * 1000);
+  vs.loop = q("vsLoop").checked;
+  vsSave(vs);
+  virtualSyncControls(vs); virtualStatus(vs);
 }
 function virtualBuild(){
-  var host = document.getElementById("virtualOutputs");
+  var host = document.getElementById("virtualSources");
   if (!host) return;
   var html = "";
   for (var i = 0; i < VIRTUAL_MAX; i++){
-    var _vo = { idx: i, family: i === 0 ? "color" : "pwm", channel: 1, color: "#ff0000",
+    var _vs = { idx: i, family: i === 0 ? "color" : "pwm", channel: 1, color: "#ff0000",
       percent: 50, on: true, namedMid: 0, rateMs: 1000, autoMode: "off", stepInc: 10, stepDir: 1,
       statesText: i === 0 ? "red, green, blue, white" : "0, 25, 50, 75, 100",
       dwellMs: 2000, loop: true, timer: null, mode: null, lastMode: null, sent: 0, lastAt: 0, states: [], stateIdx: 0 };
-    voRestore(_vo);
-    virtualOutputs.push(_vo);
-    html += '<div class="card" style="background:#fbfbf9"><h2>Virtual Output ' + (i + 1) + '</h2>' +
-      '<div class="row"><label>Stream <select id="voFamily' + i + '">' +
+    vsRestore(_vs);
+    virtualSources.push(_vs);
+    html += '<div class="card" style="background:#fbfbf9"><h2>Virtual Source ' + (i + 1) + '</h2>' +
+      '<div class="row"><label>Stream <select id="vsFamily' + i + '">' +
         VIRTUAL_FAMILIES.map(function(f){ return '<option value="' + f.id + '">' + f.label + '</option>'; }).join("") + '</select></label>' +
-      '<label id="voChannelWrap' + i + '">Channel <input type="number" id="voChannel' + i + '" min="1" max="254" value="1" size="4"></label>' +
-      '<label id="voColorWrap' + i + '">Color <input type="color" id="voColor' + i + '" value="#ff0000"></label>' +
-      '<span id="voPercentWrap' + i + '"><label>Value <input type="range" id="voPercent' + i + '" min="0" max="100" value="50"></label> ' +
-        '<input type="number" id="voPercentNum' + i + '" min="0" max="100" value="50" size="4">%</span>' +
-      '<label id="voOnWrap' + i + '">State <select id="voOn' + i + '"><option value="1">On</option><option value="0">Off</option></select></label>' +
-      '<label id="voNamedWrap' + i + '">Command <select id="voNamed' + i + '">' +
+      '<label id="vsChannelWrap' + i + '">Channel <input type="number" id="vsChannel' + i + '" min="1" max="254" value="1" size="4"></label>' +
+      '<label id="vsColorWrap' + i + '">Color <input type="color" id="vsColor' + i + '" value="#ff0000"></label>' +
+      '<span id="vsPercentWrap' + i + '"><label>Value <input type="range" id="vsPercent' + i + '" min="0" max="100" value="50"></label> ' +
+        '<input type="number" id="vsPercentNum' + i + '" min="0" max="100" value="50" size="4">%</span>' +
+      '<label id="vsOnWrap' + i + '">State <select id="vsOn' + i + '"><option value="1">On</option><option value="0">Off</option></select></label>' +
+      '<label id="vsNamedWrap' + i + '">Command <select id="vsNamed' + i + '">' +
         NAMED_COMMANDS.map(function(c){ return '<option value="' + c.mid + '">' + esc(c.label) + '</option>'; }).join("") + '</select></label></div>' +
-      '<div class="row"><label>Rate <select id="voRate' + i + '">' +
+      '<div class="row"><label>Rate <select id="vsRate' + i + '">' +
         '<option value="0">send once only</option><option value="250">every 250 ms</option>' +
         '<option value="500">every 500 ms</option><option value="1000" selected>every 1 s</option>' +
         '<option value="2000">every 2 s</option><option value="5000">every 5 s</option>' +
         '<option value="10000">every 10 s</option></select></label>' +
-      '<button class="small" data-change="1" id="voSend' + i + '">Send once</button>' +
-      '<button class="small" data-change="1" id="voStart' + i + '">Start</button>' +
-      '<button class="small secondary" id="voStop' + i + '">Stop</button></div>' +
+      '<button class="small" data-change="1" id="vsSend' + i + '">Send once</button>' +
+      '<button class="small" data-change="1" id="vsStart' + i + '">Start</button>' +
+      '<button class="small secondary" id="vsStop' + i + '">Stop</button></div>' +
       '<div class="row"><span class="hint">Step</span>' +
-        [-10,-1,1,10].map(function(d){ return '<button class="small secondary" data-change="1" id="voStep' + i + '_' + d + '">' + (d > 0 ? "+" : "") + d + '</button>'; }).join("") +
-      '<label>auto-step <select id="voAuto' + i + '"><option value="off">off</option><option value="wrap">wrap</option>' +
+        [-10,-1,1,10].map(function(d){ return '<button class="small secondary" data-change="1" id="vsStep' + i + '_' + d + '">' + (d > 0 ? "+" : "") + d + '</button>'; }).join("") +
+      '<label>auto-step <select id="vsAuto' + i + '"><option value="off">off</option><option value="wrap">wrap</option>' +
         '<option value="bounce">bounce</option><option value="stop">stop at ends</option></select></label>' +
-      '<label>by <input type="number" id="voStepInc' + i + '" value="10" size="4"></label></div>' +
-      '<div class="row"><label>States <input id="voStates' + i + '" size="34"></label>' +
-      '<label>dwell <input type="number" id="voDwell' + i + '" value="2" min="0.25" step="0.25" size="4"> s</label>' +
-      '<label><input type="checkbox" id="voLoop' + i + '" checked> loop</label>' +
-      '<button class="small" data-change="1" id="voPlay' + i + '">Play list</button></div>' +
-      '<div class="hint" id="voStatus' + i + '"></div></div>';
+      '<label>by <input type="number" id="vsStepInc' + i + '" value="10" size="4"></label></div>' +
+      '<div class="row"><label>States <input id="vsStates' + i + '" size="34"></label>' +
+      '<label>dwell <input type="number" id="vsDwell' + i + '" value="2" min="0.25" step="0.25" size="4"> s</label>' +
+      '<label><input type="checkbox" id="vsLoop' + i + '" checked> loop</label>' +
+      '<button class="small" data-change="1" id="vsPlay' + i + '">Play list</button></div>' +
+      '<div class="hint" id="vsStatus' + i + '"></div></div>';
   }
   host.innerHTML = html;
-  virtualOutputs.forEach(function(vo){
-    var q = function(id){ return document.getElementById(id + vo.idx); };
-    q("voStates").value = vo.statesText;
-    q("voFamily").value = vo.family; q("voChannel").value = vo.channel;
-    q("voColor").value = vo.color; q("voPercent").value = vo.percent;
-    q("voPercentNum").value = vo.percent; q("voOn").value = vo.on ? "1" : "0";
-    q("voNamed").value = vo.namedMid; q("voRate").value = vo.rateMs;
-    q("voAuto").value = vo.autoMode; q("voStepInc").value = vo.stepInc;
-    q("voDwell").value = vo.dwellMs / 1000; q("voLoop").checked = vo.loop;
-    ["voFamily","voChannel","voColor","voOn","voNamed","voRate","voAuto","voStepInc","voStates","voDwell","voLoop"]
-      .forEach(function(id){ q(id).addEventListener("change", function(){ virtualReadInputs(vo); }); });
-    q("voPercent").addEventListener("input", function(){ q("voPercentNum").value = this.value; virtualReadInputs(vo); });
-    q("voPercentNum").addEventListener("change", function(){ virtualReadInputs(vo); });
-    q("voSend").addEventListener("click", function(){
-      virtualReadInputs(vo);
-      if (!requireChanges() || !virtualConfirmNamed(vo)) return;
-      virtualSend(vo);
+  virtualSources.forEach(function(vs){
+    var q = function(id){ return document.getElementById(id + vs.idx); };
+    q("vsStates").value = vs.statesText;
+    q("vsFamily").value = vs.family; q("vsChannel").value = vs.channel;
+    q("vsColor").value = vs.color; q("vsPercent").value = vs.percent;
+    q("vsPercentNum").value = vs.percent; q("vsOn").value = vs.on ? "1" : "0";
+    q("vsNamed").value = vs.namedMid; q("vsRate").value = vs.rateMs;
+    q("vsAuto").value = vs.autoMode; q("vsStepInc").value = vs.stepInc;
+    q("vsDwell").value = vs.dwellMs / 1000; q("vsLoop").checked = vs.loop;
+    ["vsFamily","vsChannel","vsColor","vsOn","vsNamed","vsRate","vsAuto","vsStepInc","vsStates","vsDwell","vsLoop"]
+      .forEach(function(id){ q(id).addEventListener("change", function(){ virtualReadControls(vs); }); });
+    q("vsPercent").addEventListener("input", function(){ q("vsPercentNum").value = this.value; virtualReadControls(vs); });
+    q("vsPercentNum").addEventListener("change", function(){ virtualReadControls(vs); });
+    q("vsSend").addEventListener("click", function(){
+      virtualReadControls(vs);
+      if (!requireChanges() || !virtualConfirmNamed(vs)) return;
+      virtualSend(vs);
     });
-    q("voStart").addEventListener("click", function(){ virtualReadInputs(vo); virtualStart(vo, "rate"); });
-    q("voPlay").addEventListener("click", function(){ virtualReadInputs(vo); virtualStart(vo, "list"); });
-    q("voStop").addEventListener("click", function(){ virtualStop(vo); });
+    q("vsStart").addEventListener("click", function(){ virtualReadControls(vs); virtualStart(vs, "rate"); });
+    q("vsPlay").addEventListener("click", function(){ virtualReadControls(vs); virtualStart(vs, "list"); });
+    q("vsStop").addEventListener("click", function(){ virtualStop(vs); });
     [-10,-1,1,10].forEach(function(d){
-      document.getElementById("voStep" + vo.idx + "_" + d).addEventListener("click", function(){
-        virtualReadInputs(vo);
+      document.getElementById("vsStep" + vs.idx + "_" + d).addEventListener("click", function(){
+        virtualReadControls(vs);
         if (!requireChanges()) return;
-        virtualApplyStep(vo, d);
+        virtualApplyStep(vs, d);
       });
     });
-    virtualSyncInputs(vo); virtualStatus(vo);
+    virtualSyncControls(vs); virtualStatus(vs);
   });
-  document.getElementById("voStopAll").addEventListener("click", virtualStopAll);
+  document.getElementById("vsStopAll").addEventListener("click", virtualStopAll);
 }
 
 
 // ---- Virtual Buttons on Main (Gary, Dec 17, 2026) ----------------------
 // Configured in Settings; only configured buttons show on Main.
 // Green = bridge cycle running, white = inactive. Press toggles a
-// repeating output; a send-once output just sends.
+// repeating Virtual Source; a send-once source just sends.
 var virtualButtonCfg = [];
 try { virtualButtonCfg = JSON.parse(localStorage.getItem("whatVirtualButtons") || "[]"); } catch(e){ virtualButtonCfg = []; }
 function vbCfg(i){
@@ -2352,19 +2355,19 @@ function vbSave(){ try { localStorage.setItem("whatVirtualButtons", JSON.stringi
 function renderVirtualButtons(){
   var host = document.getElementById("virtualButtons"); if (!host) return;
   var any = false; host.innerHTML = "";
-  virtualOutputs.forEach(function(vo){
-    var cfg = vbCfg(vo.idx); if (!cfg.configured) return; any = true;
+  virtualSources.forEach(function(vs){
+    var cfg = vbCfg(vs.idx); if (!cfg.configured) return; any = true;
     var b = document.createElement("button");
-    b.className = "vbtn" + (vo.timer ? " active" : "");
-    b.textContent = cfg.name; b.setAttribute("aria-pressed", vo.timer ? "true" : "false");
+    b.className = "vbtn" + (vs.timer ? " active" : "");
+    b.textContent = cfg.name; b.setAttribute("aria-pressed", vs.timer ? "true" : "false");
     b.addEventListener("click", function(){
-      virtualReadInputs(vo);
-      if (vo.timer){ virtualStop(vo); return; }
+      virtualReadControls(vs);
+      if (vs.timer){ virtualStop(vs); return; }
       // Main-page button is a user endpoint: press works without Changes,
       // named commands still confirm whole-network broadcast.
-      if (!vo.rateMs){ if (virtualConfirmNamed(vo)) virtualSend(vo); }
+      if (!vs.rateMs){ if (virtualConfirmNamed(vs)) virtualSend(vs); }
       else { var was = changesEnabled; changesEnabled = true;
-        virtualStart(vo, vo.lastMode || "rate"); changesEnabled = was; updateChangeGate(); }
+        virtualStart(vs, vs.lastMode || "rate"); changesEnabled = was; updateChangeGate(); }
       renderVirtualButtons();
     });
     host.appendChild(b);
@@ -2372,16 +2375,16 @@ function renderVirtualButtons(){
   document.getElementById("virtualButtonsEmpty").style.display = any ? "none" : "";
   var sh = document.getElementById("virtualButtonSettings");
   if (sh && !sh.children.length){
-    virtualOutputs.forEach(function(vo){
-      var cfg = vbCfg(vo.idx), row = document.createElement("div"); row.className = "row";
-      row.innerHTML = '<label><input type="checkbox" id="vbCfg' + vo.idx + '"> Configured</label>' +
-        '<label>Name <input id="vbName' + vo.idx + '" maxlength="24" size="18"></label>' +
-        '<span class="hint">Virtual Output ' + (vo.idx + 1) + ' below</span>';
+    virtualSources.forEach(function(vs){
+      var cfg = vbCfg(vs.idx), row = document.createElement("div"); row.className = "row";
+      row.innerHTML = '<label><input type="checkbox" id="vbCfg' + vs.idx + '"> Configured</label>' +
+        '<label>Name <input id="vbName' + vs.idx + '" maxlength="24" size="18"></label>' +
+        '<span class="hint">Virtual Source ' + (vs.idx + 1) + ' below</span>';
       sh.appendChild(row);
-      var cb = row.querySelector("#vbCfg" + vo.idx), nm = row.querySelector("#vbName" + vo.idx);
+      var cb = row.querySelector("#vbCfg" + vs.idx), nm = row.querySelector("#vbName" + vs.idx);
       cb.checked = !!cfg.configured; nm.value = cfg.name;
       cb.addEventListener("change", function(){ cfg.configured = cb.checked; vbSave(); renderVirtualButtons(); });
-      nm.addEventListener("change", function(){ cfg.name = nm.value.trim() || ("Button " + (vo.idx + 1)); nm.value = cfg.name; vbSave(); renderVirtualButtons(); });
+      nm.addEventListener("change", function(){ cfg.name = nm.value.trim() || ("Button " + (vs.idx + 1)); nm.value = cfg.name; vbSave(); renderVirtualButtons(); });
     });
   }
 }
@@ -2451,7 +2454,7 @@ document.getElementById("rawSendBtn").addEventListener("click", function(){
   function rawErr(t){ rawMsg.textContent = t; showMsg(t, true); }
   if (!requireChanges()){ rawMsg.textContent = "Changes are OFF."; return; }
   var dst = document.getElementById("rawDst").value.trim().toUpperCase();
-  if (!/^[0-9A-F]{4}$/.test(dst)){ rawErr("Destination must be 4 hex digits."); return; }
+  if (!/^[0-9A-F]{4}$/.test(dst)){ rawErr("Frame destination must be 4 hex digits."); return; }
   var bytes = parseHexBytes(document.getElementById("rawPayload").value);
   if (!bytes || bytes.length < 3 || bytes.length > 28){ rawErr("Payload must be 3 to 28 hex bytes (length bytes included, e.g. 03 02 00 named, 04 03 F2 64)."); return; }
   if (bytes[0] !== bytes.length || bytes[1] !== bytes.length - 1){
