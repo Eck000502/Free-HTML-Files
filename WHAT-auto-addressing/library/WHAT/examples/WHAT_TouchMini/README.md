@@ -3,15 +3,15 @@
 Touch-screen WHAT member for the Waveshare ESP32-C6-Touch-LCD-1.47
 (JD9853 panel, AXS5106L capacitive touch). Two pages of four monitor
 tiles plus a Settings page: each tile is a virtual button and a
-virtual light monitoring a chosen broadcast stream, bound through
-the WHAT configurator. Information is broadcast; this receiver
-gates on its link table. Sibling of WHAT_DisplayMini (non-touch
+virtual light following a chosen broadcast source through a
+link-table entry made in the WHAT configurator. Information has
+a source and followers. Configuration has a destination. Sibling of WHAT_DisplayMini (non-touch
 ST7789 board) - one sketch per board, no compile-time board
 switches.
 
-Snapshot packaged Dec 31, 2026: app version 26123111
-(`WHAT_TOUCHMINI_VERSION`), against WHAT library 2.0.28
-(`WHAT_SOFTWARE_VERSION` 26123101).
+Snapshot packaged Jan 2, 2027: app version 27010201
+(`WHAT_TOUCHMINI_VERSION`), against WHAT library 2.0.29
+(`WHAT_SOFTWARE_VERSION` 27010201).
 
 ## Canonical source - read this before editing
 
@@ -76,17 +76,17 @@ or with arduino-cli:
 
 with this library and GFX Library for Arduino in the sketchbook
 libraries folder. This snapshot compile-checked clean that way
-(Dec 31, 2026, esp32 core 3.3.12): 488,412 bytes flash (37%),
-37,140 bytes RAM (11%). A clean boot prints
-`WHAT_TouchMini v26123111 ready (rotate 0, blank 3 min)` on serial
+(Jan 2, 2027, esp32 core 3.3.12): 489,818 bytes flash (37%),
+37,156 bytes RAM (11%). A clean boot prints
+`WHAT_TouchMini v27010201 ready (rotate 0, blank 3 min)` on serial
 (version and values follow the stored settings).
 
 ## Clean defaults (fresh / erased NVS)
 
-Nothing is bound and nothing is assumed on first boot:
+No tile follows a source and nothing is assumed on first boot:
 
-- All 8 tiles read **Not Bound** until the configurator binds
-  them; tile endpoints are CMD_VIRT_DISP_04 (AA) index 1..8.
+- All 8 tiles read **No Source** until a follower entry is made
+  in the configurator; tile endpoints are CMD_VIRT_DISP_04 (AA) index 1..8.
 - WHOAMI name `WHAT TouchMini`; declares AI 8 (the tiles' virtual
   channels 1..8) and DISP 2 (the two 4-tile pages), all named
   commands, no RGB (this board has no aura).
@@ -95,7 +95,7 @@ Nothing is bound and nothing is assumed on first boot:
   30 s / 1 m / 3 m / 5 m / 10 m / Never), rotation 0 degrees;
   both persist in NVS (`what-touch`).
 - Per tile: mode Digital toggle, step 10%, value format Auto,
-  custom name / unit / line-2 empty (WHOAMI or Not Bound shows),
+  custom name / unit / line-2 empty (WHOAMI or No Source shows),
   alert thresholds none (-1); these persist in NVS
   (`what-alerts`) once set through the configurator's defined
   settings.
@@ -106,12 +106,12 @@ Nothing is bound and nothing is assumed on first boot:
 ## Use
 
 - Arrows page Monitor 1 -> Monitor 2 -> Settings and wrap.
-- Tap a bound tile to press it: it broadcasts the opposite of the
+- Tap a tile that follows a source to press it: it broadcasts the opposite of the
   value it currently shows. Analog +/- tiles step by their step
   percent instead (configurator-set per tile).
-- Analog pair recipe: an output must bind BOTH stepping tiles'
-  virtual-analog channels, and each tile's feedback must bind to
-  the output's reply / Output State - otherwise Analog- believes
+- Analog pair recipe: a follower endpoint must follow BOTH stepping
+  tiles' virtual-analog source channels, and each tile's feedback
+  must follow the follower's actual-state reply source - otherwise Analog- believes
   0% and clamps.
 - Settings: Network tile lift under 5 s = network (join) press,
   hold 5 s = service page; Set Alerts, Blank Timeout, and Rotate
