@@ -2,6 +2,8 @@
 
 Lives under the WHAT_C6_SerialBridge example so it ships with the WHAT library. Shortcuts at the repository root and WHAT-auto-addressing root point to `dist\WHAT_Configurator.exe` after building.
 
+**Vocabulary (Gary, Jan 2, 2027): Information has a source and followers. Configuration has a destination.** The page therefore shows **Sources** (what a device announces) and **Followers** (endpoints that choose a source to follow), and the bridge's software announcements are **Virtual Sources**. "Destination" is reserved for directed configuration and the literal frame-destination field; broadcast information has followers, not a destination. Stored keys (`whatVirtualOutputs`, the `outputs` key in `what_config.json`, the `/virtual` request's `vo` key) keep their old names for compatibility.
+
 ## Summary
 
 The computer interface for a WHAT network, in three dumb pieces:
@@ -129,7 +131,7 @@ value in decimal; the payload is verbatim, its own length byte first.
 SEND <dst4> <payload hex bytes>
 ```
 
-`dst4` is the WHAT destination (FFFF = broadcast). The payload is the
+`dst4` is the literal frame destination (FFFF = broadcast information, which has followers, not a destination; a specific address is for directed configuration). The payload is the
 complete WHAT message exactly as on the wire (formats below).
 
 > **Protocol decision, flagged:** the destination rides in the SEND
@@ -186,10 +188,10 @@ value is the count of that ability on the node, saturating at 15):
 | 4 | LED | 10 | DISP |
 | 5 | RGB | 11–15 | reserved |
 
-### Link table (per-output entries; handlers in z_WHAT.ino)
+### Link table (per-follower entries; handlers in the WHAT library)
 
 Table size is 16 entries (WHAT_MAX_LINK_ENTRIES); this hardware has 3
-outputs (NUM_OUTPUTS).
+FET follower endpoints (NUM_OUTPUTS, a legacy library name).
 
 - **GET_LINK_ENTRY_03** `0xF062`, total 5: data = `[selector]` — an
   entry number, or `0xFF` for all. Directed: that unit answers (a
@@ -198,20 +200,20 @@ outputs (NUM_OUTPUTS).
   jitter + 40 ms spacing.
 - **REPLY_LINK_ENTRY_03** `0xF063`, total 12, one packet per entry,
   directed back to the asker, in SET's layout. Entry `0xFF` = end of
-  that unit's list (its other fields are blank: output FF, source
+  that unit's list (its other fields are blank: endpoint FF, source
   FFFF, command FFFF, channel FF, flags FF).
 - **SET_LINK_ENTRY_03** `0xF061`, total 12, **directed only**. Data:
 
   | Byte | Field |
   |---|---|
   | 4 | entry number (0–15) |
-  | 5 | output |
+  | 5 | follower endpoint |
   | 6–7 | source address, **low byte first** |
   | 8–9 | command (message ID), **low byte first** |
   | 10 | channel |
   | 11 | flags |
 
-  A source of `0xFFFF` clears the entry. Otherwise an output ≥ the
+  A source of `0xFFFF` clears the entry. Otherwise a follower endpoint ≥ the
   node's NUM_OUTPUTS is refused. The write persists to EEPROM in the
   handler. There is no reply to a SET — read the entry back with GET to
   confirm.
@@ -233,9 +235,9 @@ inside a link entry are low byte first (`Rx_SET_LINK_ENTRY_03` reads
 - **Links** — "Get links" sends GET_LINK_ENTRY (all) and renders the
   REPLY_LINK_ENTRY packets as a table until the end-of-list marker.
   Each row has a Clear button (a SET with source FFFF). The form below
-  composes a SET_LINK_ENTRY for any entry/output/source/command/
+  composes a SET_LINK_ENTRY for any entry/follower/source/command/
   channel/flags.
-- **Raw send** — destination + payload hex, with the length bytes
+- **Raw send** — frame destination + payload hex, with the length bytes
   checked in the page before sending (the server and the unit check
   them again).
 - **Raw traffic log** — every line from the unit (TAP lines, ERR,
