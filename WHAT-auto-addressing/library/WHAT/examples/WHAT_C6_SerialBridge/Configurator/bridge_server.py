@@ -8,7 +8,7 @@ relays between the page and one WHAT bridge unit plugged into this PC.
     this host   --(HTTP + Server-Sent Events)--> any browser in the house
 
 The bridge host owns the COM port, shared page configuration
-(what_config.json), Virtual Output cycles, history replay, and QR
+(what_config.json), Virtual Source cycles, history replay, and QR
 connect info; browsers provide census, decode, and link editing.
 The USB unit relays network traffic and signs clear-lost requests
 in firmware. Packaged exe bundles WHAT_Configurator.html at build
@@ -66,9 +66,9 @@ def resource_path(name):
     return Path(__file__).resolve().parent / name
 
 
-BRIDGE_SERVER_VERSION = "26123102"   # YYMMDD##; bump on any change here (independent of configurator PAGE_BUILD)
+BRIDGE_SERVER_VERSION = "27010201"   # Jan 2, 2027: Virtual Source vocabulary; stored/HTTP keys kept   # YYMMDD##; bump on any change here (independent of configurator PAGE_BUILD)
 PAGE_FILE = resource_path("WHAT_Configurator.html")
-# Shared page config (virtual buttons/outputs) lives on the bridge
+# Shared page config (virtual buttons/sources; stored "outputs" key kept) lives on the bridge
 # machine, next to the exe/script, so every browser - laptop, phone,
 # Mrs.E - sees the same buttons (Gary, Dec 23, 2026). NOT in the
 # PyInstaller bundle: it must survive rebuilds.
@@ -214,14 +214,14 @@ class Bridge:
             self.clients.discard(q)
 
 
-# Bridge virtual outputs are CMD_VIRT commands (Ax page, Gary,
+# Bridge Virtual Sources are CMD_VIRT commands (Ax page, Gary,
 # Dec 28, 2026; Ax unchanged by the endpoint-command ruling):
 # low nibble = ability, channel byte = index 1-254, block
 # [len][cmd][channel][value...]. No mask banks.
 # color=CMD_VIRT_RGB_05, pwm=CMD_VIRT_PWM_04, digital=CMD_VIRT_DI_04,
 # lights=CMD_VIRT_LED_04, fet=CMD_VIRT_FET_LOW_04, triac=CMD_VIRT_TRIAC_04.
 # Endpoint-command ruling (Gary, Dec 28, 2026) does not change
-# this host's behaviour: link entries name an output by
+# this host's behaviour: link entries name a follower endpoint by
 # (endpoint-command, endpoint-index) - e.g. Tile 1.1 = CMD_VIRT_DISP
 # 0xAA/01, FET_LOW3 = CMD_PHYS_FET_LOW 0x76/03, aura = 0x75/01 -
 # in SET_LINK_ENTRY (F2 61) data [entry#, endpoint-command,
@@ -231,8 +231,9 @@ class Bridge:
 # gates on them; the bridge relays SEND/TAP bytes opaque (its
 # payload check admits 12-byte SET_LINK block and max-length
 # 30-byte FB04 text-setting blocks (24-char text); FA/FB opaque),
-# and its own virtual outputs are broadcast streams, not link
-# endpoints. ESCAPE LAW: a command byte > 0xEF means another
+# and its own Virtual Sources are broadcast source streams, not follower
+# endpoints. Information has a source and followers. Configuration
+# has a destination. ESCAPE LAW: a command byte > 0xEF means another
 # command byte follows (two-byte command, e.g. F2 61) - the page
 # parses that in REPLY_LINK; the opaque relay needs no change.
 VIRTUAL_FAMILIES = {"color":0xA5,"pwm":0xA9,"digital":0xA2,"lights":0xA4,"fet":0xA6,"triac":0xA8}
@@ -242,24 +243,24 @@ def _rgb565(hexcolor):
     try: n = int(str(hexcolor).lstrip("#"), 16)
     except ValueError: n = 0xFFFFFF
     return (((n>>16)&0xFF)>>3)<<11 | (((n>>8)&0xFF)>>2)<<5 | ((n&0xFF)>>3)
-def _vo_payload(vo):
-    fam = vo.get("family","color")
-    ch = max(1, min(254, int(vo.get("channel",1))))   # channel byte, not a mask
+def _vs_payload(vs):
+    fam = vs.get("family","color")
+    ch = max(1, min(254, int(vs.get("channel",1))))   # channel byte, not a mask
     if fam == "named":
-        mid = int(vo.get("namedMid",0))
-        if mid in (5,6): return [4,3,mid,max(0,min(255,round(vo.get("percent",0))))]
+        mid = int(vs.get("namedMid",0))
+        if mid in (5,6): return [4,3,mid,max(0,min(255,round(vs.get("percent",0))))]
         return [3,2,mid]
     mid = VIRTUAL_FAMILIES.get(fam,0xA5)
     if fam == "color":
-        c = _rgb565(vo.get("color","#ffffff")); return [6,5,mid,ch,c&0xFF,(c>>8)&0xFF]   # RGB565 LE
-    if fam == "pwm": return [5,4,mid,ch,max(0,min(100,round(vo.get("percent",0))))]
-    return [5,4,mid,ch,100 if vo.get("on") else 0]   # uint8 percent/state
-def _vo_states(vo):
+        c = _rgb565(vs.get("color","#ffffff")); return [6,5,mid,ch,c&0xFF,(c>>8)&0xFF]   # RGB565 LE
+    if fam == "pwm": return [5,4,mid,ch,max(0,min(100,round(vs.get("percent",0))))]
+    return [5,4,mid,ch,100 if vs.get("on") else 0]   # uint8 percent/state
+def _vs_states(vs):
     out=[]
-    for raw in str(vo.get("statesText","")).split(","):
+    for raw in str(vs.get("statesText","")).split(","):
         t=raw.strip(); low=t.lower()
         if not t: continue
-        fam=vo.get("family","color")
+        fam=vs.get("family","color")
         if fam=="color":
             if low in VIRTUAL_COLORS: out.append(VIRTUAL_COLORS[low])
             elif len(low.lstrip("#"))==6:
@@ -277,7 +278,7 @@ def _vo_states(vo):
     return out
 
 class VirtualEngine:
-    """Bridge-owned virtual outputs (Gary, Dec 23, 2026): the cycle
+    """Bridge-owned Virtual Sources (Gary, Dec 23, 2026): the cycle
     runs on the bridge machine, not in a browser page, so every
     device sees the same button state and any device can toggle."""
     def __init__(self, bridge):
@@ -294,42 +295,42 @@ class VirtualEngine:
             r = self.running.pop(idx, None)
         if r: r["stop"].set()
         self._announce()
-    def start(self, idx, mode, vo):
+    def start(self, idx, mode, vs):
         self.stop(idx)
         stop = threading.Event()
         with self.lock:
             self.running[idx] = {"mode": mode, "stop": stop}
-        threading.Thread(target=self._run, args=(idx, mode, dict(vo), stop), daemon=True).start()
+        threading.Thread(target=self._run, args=(idx, mode, dict(vs), stop), daemon=True).start()
         self._announce()
-    def _run(self, idx, mode, vo, stop):
+    def _run(self, idx, mode, vs, stop):
         if mode == "list":
-            states = _vo_states(vo)
+            states = _vs_states(vs)
             if not states:
                 self.stop(idx); return
             i = 0
             while not stop.is_set():
                 v = states[i % len(states)]; i += 1
-                fam = vo.get("family","color")
-                if fam=="color": vo["color"]=v
-                elif fam=="pwm": vo["percent"]=v
-                elif fam=="named": vo["namedMid"]=v
-                else: vo["on"]=v
-                self.bridge.send_message("FFFF", _vo_payload(vo))
-                if i >= len(states) and not vo.get("loop", True): break
-                stop.wait(max(0.25, vo.get("dwellMs",2000)/1000.0))
+                fam = vs.get("family","color")
+                if fam=="color": vs["color"]=v
+                elif fam=="pwm": vs["percent"]=v
+                elif fam=="named": vs["namedMid"]=v
+                else: vs["on"]=v
+                self.bridge.send_message("FFFF", _vs_payload(vs))
+                if i >= len(states) and not vs.get("loop", True): break
+                stop.wait(max(0.25, vs.get("dwellMs",2000)/1000.0))
         else:
-            rate = vo.get("rateMs",1000)
+            rate = vs.get("rateMs",1000)
             if not rate:
-                self.bridge.send_message("FFFF", _vo_payload(vo))
+                self.bridge.send_message("FFFF", _vs_payload(vs))
             else:
                 while not stop.is_set():
-                    self.bridge.send_message("FFFF", _vo_payload(vo))
+                    self.bridge.send_message("FFFF", _vs_payload(vs))
                     # auto-step percent: bridge implements wrap/stop only;
                     # bounce is NOT implemented here (percent clamps in payload)
-                    if vo.get("family") in ("pwm","named") and vo.get("autoMode") not in (None,"off"):
-                        vo["percent"] = vo.get("percent",0) + vo.get("stepInc",10)
-                        if vo["autoMode"]=="wrap": vo["percent"] %= 100
-                        elif vo["autoMode"]=="stop": vo["percent"]=max(0,min(100,vo["percent"]))
+                    if vs.get("family") in ("pwm","named") and vs.get("autoMode") not in (None,"off"):
+                        vs["percent"] = vs.get("percent",0) + vs.get("stepInc",10)
+                        if vs["autoMode"]=="wrap": vs["percent"] %= 100
+                        elif vs["autoMode"]=="stop": vs["percent"]=max(0,min(100,vs["percent"]))
                     stop.wait(rate/1000.0)
         with self.lock:
             if self.running.get(idx,{}).get("stop") is stop:
@@ -494,7 +495,7 @@ def make_handler(bridge):
                     if req.get("action") == "stop":
                         bridge.virtual.stop(idx)
                     else:
-                        bridge.virtual.start(idx, req.get("mode") or "rate", req.get("vo") or {})
+                        bridge.virtual.start(idx, req.get("mode") or "rate", req.get("vo") or req.get("vs") or {})
                     self._reply(200, json.dumps({"ok": True, "state": bridge.virtual.state()}))
                 except (ValueError, TypeError) as exc:
                     self._reply(400, json.dumps({"ok": False, "error": str(exc)}))
