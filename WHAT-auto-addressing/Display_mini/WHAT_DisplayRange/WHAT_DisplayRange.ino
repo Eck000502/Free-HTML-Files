@@ -1,4 +1,4 @@
-#define WHAT_DISPLAYRANGE_VERSION 27010101   // Jan 1, 2027 (Gary): abandon sequencer is the library helper now (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck); gblVirtualButtonDown library-owned. Prior 26123101   // Dec 31, 2026: comment audit only. Prior 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
+#define WHAT_DISPLAYRANGE_VERSION 27010201   // Jan 2, 2027 (Gary): source/follower vocabulary (No Source glass label); behavior unchanged. Prior Jan 1, 2027 (Gary): abandon sequencer is the library helper now (WHAT_StartAbandonGesture/WHAT_AbandonGestureCheck); gblVirtualButtonDown library-owned. Prior 26123101   // Dec 31, 2026: comment audit only. Prior 26122803   // Revision: YYMMDD## - bump ## on any change to this file.
 
 // ***************************
 // TableOfContents:
@@ -17,18 +17,18 @@
 // board, and an EXAMPLE of the declared/undeclared split (Gary's
 // design, Dec 26, 2026):
 //   Page 1 "Tiles"    - DECLARED. DISP 1 = one page of four
-//     generic monitor tiles, endpoints AA/1..4, bindable in the
-//     configurator, grey "Not Bound" until bound, honored as
-//     monitors if bound. This is the WHAT-convention page.
+//     generic monitor tiles, follower endpoints AA/1..4, followable in the
+//     configurator, grey "No Source" until following a source, honored as
+//     monitors while following. This is the WHAT-convention page.
 //   Page 2 "Range"    - UNDECLARED app page. Normal page
 //     furniture (up/down arrows, same geometry, so touch never
 //     strands the user) but the four tiles are instrument
-//     OUTPUTS, not controls: RGB color, COM5 RSSI, COM9 RSSI,
+//     readouts, not controls or follower endpoints: RGB color, COM5 RSSI, COM9 RSSI,
 //     age/copies. Pressing them means nothing, so they are not
 //     declared and the configurator never offers them.
 //   Page 3 "Settings" - network button/light tile, own address,
 //     parent. The network button lives on the setup screen.
-// Declared = bindable. Undeclared = app meaning. A future app may
+// Declared = a follower endpoint the configurator may link. Undeclared = app meaning. A future app may
 // own the whole glass in a completely app-specific way and pull
 // in only the network button/light and the page frame; this app
 // is the worked example of that boundary.
@@ -37,7 +37,7 @@
 // COM9 is a child of founder COM5 (0000). The display joins as a
 // child of COM9 (power everything else off, boot display as
 // preemie, press COM9's network button to accept it). Display
-// RGB 1 is bound once in the configurator to COM5's RGB / Virtual RGB stream - COM5's Range app beacons that color every 500 ms whether
+// RGB 1 follows COM5's RGB / Virtual RGB source (set once in the configurator) - COM5's Range app beacons that color every 500 ms whether
 // anyone listens or not, so no configurator or virtual button
 // is needed while walking. Clean rig: COM5 + COM9 + display
 // only. NOTE Jan 1, 2027: leaves retransmit broadcast now, so a
@@ -66,7 +66,7 @@
 // RSSI reaches the app through the monitor tap (WHAT_SetTapEnabled,
 // WHAT_TapFrame.rssi) - no library change needed. RSSI is
 // diagnostic only, never a parent-choice input (Gary's ruling).
-// Information stays broadcast; this receiver gates on its own
+// Information has a source and followers. Configuration has a destination; this follower gates on its own
 // link table.
 // BOOT: short press cycles pages; hold = network button (join
 // allow / link ritual hold). No stat reset - power cycle is
@@ -114,10 +114,10 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0 /*rotation set later*/,
 // TOC Declaration
 // WHAT this app declares, and what it deliberately does not:
 //   RGB 1   - endpoint CMD_PHYS_RGB_05 index 1 (75/1), the aura.
-//             Bind to COM5 Color Light 1.
+//             Make RGB 1 follow COM5 Color Light 1.
 //   DISP 1  - page 1, four generic tiles, endpoints AA/1..4.
 //   Page 2 (Range instrument) and page 3 (Settings) declare
-//   NOTHING. Their tiles are app outputs; no link entry may
+//   NOTHING. Their tiles are app readouts; no link entry may
 //   name them, and the validator below refuses any endpoint
 //   outside RGB 1 + the four declared tiles.
 // BOOT_PAGE: the app decides which page shows first. Undefined
@@ -151,7 +151,7 @@ void tileGeometry(int idx, int *x, int *y) {
 }
 // btn_hitTest: edge primitive for the future touch panel - given
 // a touch point on the displayed page, return the tile slot, the
-// arrow hit (4=up, 5=down), or -1. Instrument tiles are outputs,
+// arrow hit (4=up, 5=down), or -1. Instrument tiles are readouts,
 // so a tile hit on page 2 does nothing; the arrows always work.
 int btn_hitTest(int tx, int ty) {
   for (int i = 0; i < 4; i++) {
@@ -175,21 +175,21 @@ static WHAT_LinkEntry appLinkTable[APP_LINK_ENTRIES];
 
 // Page 1 generic monitor tiles (declared DISP 1).
 struct MonitorTile {
-  bool bound;
-  char name[12];          // source address label, or "Not Bound"
+  bool following;
+  char name[12];          // source address label, or "No Source"
   char sub[8];            // channel label
   char value[16];
   unsigned long lastHeardMs;   // 0 = never; grey after 25 s
 };
 MonitorTile tiles[4] = {
-  {false, "Not Bound", "", "--", 0},
-  {false, "Not Bound", "", "--", 0},
-  {false, "Not Bound", "", "--", 0},
-  {false, "Not Bound", "", "--", 0},
+  {false, "No Source", "", "--", 0},
+  {false, "No Source", "", "--", 0},
+  {false, "No Source", "", "--", 0},
+  {false, "No Source", "", "--", 0},
 };
 
-// Page 2 RGB output tile (undeclared; paints the RGB 1 stream).
-bool rgbBound = false;             // an entry names RGB 1 (75/1)
+// Page 2 RGB follower readout (page undeclared; paints what declared RGB 1 follows).
+bool rgbFollowing = false;             // an entry names RGB 1 (75/1)
 uint16_t rgbColor565 = 0;          // last color heard
 bool rgbHaveColor = false;
 unsigned long rgbLastHeardMs = 0;  // 0 = never
@@ -237,12 +237,12 @@ void drawArrows(void) {
   gfx->fillTriangle(ARROW_X + 32, 150, ARROW_X + 14, 114, ARROW_X + 50, 114, 0xFFFF);
 }
 
-// Page 1: generic monitor tile. Grey + last value when unbound
+// Page 1: generic monitor tile. Grey + last value with no source
 // or silent 25 s (DisplayMini convention).
 void Show_tileMonitor(int idx) {
   int x, y; tileGeometry(idx, &x, &y);
   MonitorTile &t = tiles[idx];
-  bool silent = (!t.bound || t.lastHeardMs == 0 ||
+  bool silent = (!t.following || t.lastHeardMs == 0 ||
                  millis() - t.lastHeardMs > 25000UL);
   uint16_t bg = silent ? 0x7BEF : 0x19A7;
   if (!silent && strcmp(t.value, "ON") == 0) bg = 0x2544;
@@ -271,22 +271,22 @@ uint16_t glassColor565(uint16_t c) {
   return (uint16_t)(((g >> 1) << 11) | (r << 6) | b);
 }
 
-// Page 2 tile 1: RGB output. Bound+fresh paints the heard color
+// Page 2 tile 1: RGB readout. Following and fresh paints the heard color
 // full tile; silent greys but keeps the last color as a chip so
 // the walk-away moment still shows what was last received.
 void Show_tileRgb(void) {
   int x, y; tileGeometry(0, &x, &y);
-  bool silent = (!rgbBound || !rgbHaveColor ||
+  bool silent = (!rgbFollowing || !rgbHaveColor ||
                  millis() - rgbLastHeardMs > 25000UL);
   tileFrame(0, silent ? 0x7BEF : glassColor565(rgbColor565));
   tileTitle(0, "RGB");
   gfx->setTextSize(2);
   gfx->setCursor(x + 8, y + 30);
-  if (!rgbBound) gfx->print("Not Bound");
+  if (!rgbFollowing) gfx->print("No Source");
   else if (!rgbHaveColor) gfx->print("waiting..");
   else gfx->printf("from %04X", rgbSource);
   gfx->setCursor(x + 8, y + 54);
-  if (rgbBound && rgbHaveColor)
+  if (rgbFollowing && rgbHaveColor)
     gfx->printf("%s %lus", silent ? "silent" : "live",
                 (millis() - rgbLastHeardMs) / 1000UL);
   if (silent && rgbHaveColor)   // last color chip
@@ -414,7 +414,7 @@ void drawScreen(void) {
 bool App_ValidateLinkEntry(uint8_t _endpointCommand, uint8_t _endpointIndex, uint16_t, uint16_t _command, uint8_t _channel, uint8_t)
 {
   // RGB 1 (75/1) takes the color stream, channel 1. Nothing else may
-  // name the instrument: page 2/3 tiles are undeclared outputs.
+  // name the instrument: page 2/3 tiles are undeclared readouts.
   if ((_endpointCommand == CMD_PHYS_RGB_05) && (_endpointIndex == 1) &&
       WHAT_CMD_IS_FAMILY(_command) &&
       (WHAT_CMD_ABILITY(_command) == ABILITY_RGB) && (_channel == 1))
@@ -435,7 +435,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
     rgbHaveColor = true;
     rgbLastHeardMs = millis();
     rgbSource = _source;
-    // Aura mirrors the tile (assignable RGB output, Gary Dec 21).
+    // Aura mirrors the tile (assignable RGB follower endpoint driving the physical aura LED, Gary Dec 21).
     neopixelWrite(RGB_LED, ((_value >> 11) & 0x1F) << 3,
                   ((_value >> 5) & 0x3F) << 2, (_value & 0x1F) << 3);
     if (page == 1) Show_tileRgb();
@@ -445,7 +445,7 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
       (_endpointIndex >= 1) && (_endpointIndex <= 4)) {
     int ti = _endpointIndex - 1;
     MonitorTile &t = tiles[ti];
-    t.bound = true;
+    t.following = true;
     t.lastHeardMs = millis();      // freshness: every match refreshes
     if (WHAT_CMD_ABILITY(_command) == ABILITY_PWM || WHAT_CMD_ABILITY(_command) == ABILITY_TRIAC ||
         WHAT_CMD_ABILITY(_command) == ABILITY_AI)
@@ -460,13 +460,13 @@ void App_OnLinkMatch(uint8_t, uint8_t _endpointCommand, uint8_t _endpointIndex, 
   }
 }
 
-// Bound state derives from the stored link table, checked once a
-// second so a configurator bind/remove shows live (DisplayMini
+// Following state derives from the stored link table, checked once a
+// second so a configurator link/unlink shows live (DisplayMini
 // convention, Dec 23, 2026). Inherited entries from another app
-// that name declared endpoints are legitimate bindings here and
+// that name declared endpoints are legitimate follower links here and
 // show as such; entries naming undeclared endpoints were never
 // valid in this app and the validator refuses new ones.
-void refreshBindings(void)
+void refreshFollowers(void)
 {
   bool rgbFound = false;
   for (int e = 0; e < APP_LINK_ENTRIES; e++) {
@@ -477,9 +477,9 @@ void refreshBindings(void)
       break;
     }
   }
-  if (rgbFound != rgbBound) {
-    rgbBound = rgbFound;
-    Serial.printf("rgb tile %s\n", rgbBound ? "bound" : "Not Bound");
+  if (rgbFound != rgbFollowing) {
+    rgbFollowing = rgbFound;
+    Serial.printf("rgb tile %s\n", rgbFollowing ? "following" : "No Source");
     if (page == 1) Show_tileRgb();
   }
   for (int ti = 0; ti < 4; ti++) {
@@ -488,27 +488,27 @@ void refreshBindings(void)
       WHAT_LinkEntry &en = appLinkTable[e];
       if (en.endpointCommand == CMD_VIRT_DISP_04 && en.endpointIndex == ti + 1 &&
           en.source != 0xFFFF) {
-        if (!tiles[ti].bound) {
+        if (!tiles[ti].following) {
           snprintf(tiles[ti].name, sizeof(tiles[ti].name), "%04X", en.source);
           snprintf(tiles[ti].sub, sizeof(tiles[ti].sub), "ch%u", en.channel);
           snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
           tiles[ti].lastHeardMs = 0;
-          Serial.printf("tile %d bound <- %04X cmd %02X ch %u\n",
+          Serial.printf("tile %d following source %04X cmd %02X ch %u\n",
                         ti, en.source, en.command, en.channel);
         }
         found = true;
         break;
       }
     }
-    if (!found && tiles[ti].bound) {
-      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "Not Bound");
+    if (!found && tiles[ti].following) {
+      snprintf(tiles[ti].name, sizeof(tiles[ti].name), "No Source");
       tiles[ti].sub[0] = 0;
       snprintf(tiles[ti].value, sizeof(tiles[ti].value), "--");
       tiles[ti].lastHeardMs = 0;
-      Serial.printf("tile %d unbound\n", ti);
+      Serial.printf("tile %d not following\n", ti);
     }
-    if (found != tiles[ti].bound) {
-      tiles[ti].bound = found;
+    if (found != tiles[ti].following) {
+      tiles[ti].following = found;
       if (page == 0) Show_tileMonitor(ti);
     }
   }
@@ -656,7 +656,7 @@ void setup() {
   pinMode(BOOT_BTN, INPUT_PULLUP);
   ledcAttach(LCD_BL, 5000, 8);
   ledcWrite(LCD_BL, 0);
-  neopixelWrite(RGB_LED, 0, 0, 0);   // aura: assignable output, NOT network light
+  neopixelWrite(RGB_LED, 0, 0, 0);   // aura: assignable RGB follower endpoint, NOT network light
 
   if (!gfx->begin(80000000)) {
     Serial.println("LCD begin failed");
@@ -672,7 +672,7 @@ void setup() {
   WHAT_SetLinkValidateRoutine(&App_ValidateLinkEntry);
   WHAT_SetTapEnabled(true);   // copy watch: tap frames carry rssi + counter
   WHAT_begin();
-  refreshBindings();          // tiles follow the stored link table
+  refreshFollowers();          // tiles follow the stored link table
   drawScreen();
   ledcWrite(LCD_BL, BL_DUTY); // never blanks: range tester
   Serial.printf("WHAT_DisplayRange v%d ready (boot page %d, no blanking)\n",
@@ -723,8 +723,8 @@ void loop() {
       Show_tileSettings(1);   // copies readout
     }
   }
-  static unsigned long _bindCheckMs = 0;
-  if (now - _bindCheckMs > 1000) { _bindCheckMs = now; refreshBindings(); }
+  static unsigned long _followerCheckMs = 0;
+  if (now - _followerCheckMs > 1000) { _followerCheckMs = now; refreshFollowers(); }
 
   // Serial heartbeat for a tethered log: one line per 5 s.
   static unsigned long _logMs = 0;
@@ -743,7 +743,7 @@ void loop() {
                   (unsigned long)hopCom9.filedCount,
                   lastColorMs ? (now - lastColorMs) / 1000UL : 0UL,
                   (unsigned long)colorFrames, (unsigned long)extraCopies,
-                  rgbBound ? (rgbHaveColor ? "live" : "bound") : "Not Bound");
+                  rgbFollowing ? (rgbHaveColor ? "live" : "following") : "No Source");
   }
   delay(10);
 }
